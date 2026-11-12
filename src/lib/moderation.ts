@@ -1,0 +1,86 @@
+import {
+	DisplayContext,
+	getDisplayRestrictions,
+	ModerationCauseType,
+	moderatePost,
+	moderateProfile,
+	type DisplayRestrictions,
+	type ModerationCause,
+	type ModerationOptions
+} from '@atcute/bluesky-moderation';
+
+export type { DisplayRestrictions };
+export const NONE: DisplayRestrictions = {
+	noOverride: false,
+	filters: [],
+	blurs: [],
+	alerts: [],
+	informs: []
+};
+
+const postContexts = {
+	list: DisplayContext.ContentList,
+	view: DisplayContext.ContentView,
+	media: DisplayContext.ContentMedia
+} as const;
+const profileContexts = {
+	list: DisplayContext.ProfileList,
+	view: DisplayContext.ProfileView,
+	media: DisplayContext.ProfileMedia,
+	bio: DisplayContext.ProfileBio
+} as const;
+
+// Malformed or unexpected views must never break rendering.
+export function postUi(post: unknown, context: keyof typeof postContexts, options: ModerationOptions) {
+	try {
+		return getDisplayRestrictions(moderatePost(post as any, options), postContexts[context]);
+	} catch {
+		return NONE;
+	}
+}
+export function profileUi(
+	profile: unknown,
+	context: keyof typeof profileContexts,
+	options: ModerationOptions
+) {
+	try {
+		return getDisplayRestrictions(moderateProfile(profile as any, options), profileContexts[context]);
+	} catch {
+		return NONE;
+	}
+}
+
+const labelNames: Record<string, string> = {
+	porn: 'Adult content',
+	sexual: 'Sexually suggestive',
+	nudity: 'Nudity',
+	'graphic-media': 'Graphic media',
+	gore: 'Graphic media',
+	'!hide': 'Hidden by moderators',
+	'!warn': 'Content warning',
+	'!no-unauthenticated': 'Sign-in required'
+};
+
+export function causeLabel(cause: ModerationCause | undefined): string {
+	if (!cause) return 'Content warning';
+	switch (cause.type) {
+		case ModerationCauseType.Blocking:
+			return cause.source ? `Blocked by list “${cause.source.name}”` : 'Blocked account';
+		case ModerationCauseType.BlockedBy:
+			return 'This account has blocked you';
+		case ModerationCauseType.MutedPermanent:
+			return cause.source ? `Muted by list “${cause.source.name}”` : 'Muted account';
+		case ModerationCauseType.MutedTemporary:
+			return 'Muted account';
+		case ModerationCauseType.MutedKeyword:
+			return 'Muted word';
+		case ModerationCauseType.Hidden:
+			return 'Post hidden by you';
+		case ModerationCauseType.Label: {
+			const def = cause.labelDef;
+			const locale = def.locales.find((l) => l.lang === 'en') ?? def.locales[0];
+			return locale?.name || labelNames[def.identifier] || def.identifier;
+		}
+	}
+	return 'Content warning';
+}

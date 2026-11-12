@@ -1,0 +1,193 @@
+<script lang="ts">
+	import './layout.css';
+	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import {
+		AccountMenu,
+		IconButton,
+		Icon,
+		IconRail,
+		LoginDialog,
+		PhotoLightbox,
+		createActorSearch,
+		type IconRailItem
+	} from '@atmo-dev/kit';
+	import {
+		Bell,
+		Bookmark,
+		House,
+		List,
+		LogIn,
+		MessageCircle,
+		Rss,
+		Search,
+		Settings,
+		SquarePen,
+		UserRound
+	} from '@sketchyicons/svelte';
+	import favicon from '#lib/assets/favicon.svg';
+	import { auth } from '#lib/atproto.js';
+	import Composer from '#lib/components/Composer.svelte';
+	import { navigated } from '#lib/components/PageHeader.svelte';
+	import Reporter from '#lib/components/Reporter.svelte';
+	import Spinner from '#lib/components/Spinner.svelte';
+	import Toaster from '#lib/components/Toaster.svelte';
+	import { session } from '#lib/state/session.svelte.js';
+	import { compose, composer, drawer, lightbox } from '#lib/state/ui.svelte.js';
+	import { profileHref } from '#lib/util/uri.js';
+	import type { LayoutProps } from './$types';
+
+	let { children }: LayoutProps = $props();
+
+	const small = new MediaQuery('(width < 40rem)', false);
+	const searchActors = createActorSearch();
+
+	onMount(() => session.start());
+	afterNavigate((navigation) => {
+		if (navigation.from && navigation.type !== 'popstate') navigated();
+	});
+
+	let path = $derived(page.url.pathname);
+	let own = $derived(session.profile ? profileHref(session.profile) : '/');
+	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
+
+	let items = $derived.by((): IconRailItem[] => {
+		const home = { label: 'Home', icon: House, href: '/', active: path === '/' };
+		const search = { label: 'Search', icon: Search, href: '/search', active: at('/search') };
+		const feeds = { label: 'Feeds', icon: Rss, href: '/feeds', active: at('/feeds') };
+		const settings = {
+			label: 'Settings',
+			icon: Settings,
+			href: '/settings',
+			active: at('/settings') || at('/moderation')
+		};
+		if (!session.signedIn) return [home, search, feeds, settings];
+		return [
+			home,
+			search,
+			{
+				label: 'Notifications',
+				icon: Bell,
+				href: '/notifications',
+				active: at('/notifications'),
+				badge: session.unreadNotifications || false
+			},
+			{
+				label: 'Messages',
+				icon: MessageCircle,
+				href: '/messages',
+				active: at('/messages'),
+				badge: session.unreadMessages || false
+			},
+			feeds,
+			{ label: 'Lists', icon: List, href: '/lists', active: at('/lists') },
+			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
+			{
+				label: 'Profile',
+				icon: UserRound,
+				href: own,
+				active: !!session.profile && decodeURIComponent(path) === decodeURIComponent(own)
+			},
+			settings,
+			{
+				label: 'New post',
+				icon: SquarePen,
+				primary: true,
+				variant: 'primary',
+				onclick: () => compose()
+			}
+		];
+	});
+	// The bottom bar holds the five main destinations; the rest live in the drawer.
+	let bar = $derived(
+		session.signedIn
+			? items.filter((i) => ['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label))
+			: items
+	);
+	// Conversations use the full height, so the bar would cover the message field.
+	let immersive = $derived(/^\/messages\/.+/.test(path));
+</script>
+
+<svelte:head>
+	<link rel="icon" href={favicon} />
+	<title>Atmo Social</title>
+</svelte:head>
+
+{#snippet account({ expanded, close }: { expanded: boolean; close: () => void })}
+	{#if session.profile}
+		<AccountMenu
+			name={session.profile.displayName || session.profile.handle}
+			handle={session.profile.handle}
+			avatar={session.profile.avatar}
+			profileHref={own}
+			{expanded}
+			onprofile={close}
+			onsignout={() => {
+				close();
+				void session.signOut();
+			}}
+		/>
+	{:else if session.ready && !session.signedIn}
+		<IconButton
+			label="Sign in"
+			onclick={() => {
+				close();
+				session.loginOpen = true;
+			}}><Icon img={LogIn} /></IconButton
+		>
+	{/if}
+{/snippet}
+
+{#if small.current}
+	{#if !immersive}<IconRail label="Navigation" items={bar} />{/if}
+	<IconRail label="Menu" mobile="drawer" bind:open={drawer.open} {items} footer={account} />
+{:else}
+	<IconRail label="Navigation" {items} footer={account} />
+{/if}
+
+<div class="sm:pl-18">
+	<main
+		class="mx-auto min-h-dvh w-full max-w-[600px] border-x line max-sm:border-x-0 {immersive
+			? ''
+			: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
+	>
+		{#if session.ready}
+			{@render children()}
+		{:else}
+			<Spinner class="pt-24" />
+		{/if}
+	</main>
+</div>
+
+{#if small.current && session.signedIn && !immersive && !composer.open}
+	<IconButton
+		label="New post"
+		variant="primary"
+		size="lg"
+		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full"
+		onclick={() => compose()}><Icon img={SquarePen} size={22} /></IconButton
+	>
+{/if}
+
+<LoginDialog
+	bind:open={session.loginOpen}
+	{searchActors}
+	persistRecentAccounts
+	showApps={false}
+	login={async (identifier) => {
+		await auth.login(identifier, { returnTo: page.url.pathname + page.url.search });
+		return true;
+	}}
+	signup={async () => {
+		await auth.signup({ returnTo: page.url.pathname + page.url.search });
+		return true;
+	}}
+/>
+<PhotoLightbox photos={lightbox.photos} bind:open={lightbox.open} bind:index={lightbox.index} />
+{#if session.signedIn}
+	<Composer />
+	<Reporter />
+{/if}
+<Toaster />

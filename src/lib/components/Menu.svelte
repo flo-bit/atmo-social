@@ -1,0 +1,71 @@
+<script lang="ts" module>
+	import type { IconNode } from '@sketchyicons/svelte';
+	export type MenuItem = {
+		label: string;
+		icon?: IconNode;
+		onselect?: () => void;
+		href?: string;
+		destructive?: boolean;
+		/** Starts a new visual group. */
+		separated?: boolean;
+	};
+</script>
+
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { DropdownMenu } from 'bits-ui';
+	import { Button, Icon } from '@atmo-dev/kit';
+
+	let {
+		items,
+		label,
+		trigger,
+		align = 'end',
+		open = $bindable(false)
+	}: {
+		items: readonly (MenuItem | false | null | undefined)[];
+		label: string;
+		trigger: Snippet<[{ props: Record<string, unknown> }]>;
+		align?: 'start' | 'center' | 'end';
+		open?: boolean;
+	} = $props();
+	let visible = $derived(items.filter((item): item is MenuItem => !!item));
+</script>
+
+<DropdownMenu.Root bind:open>
+	<DropdownMenu.Trigger>
+		{#snippet child({ props })}{@render trigger({ props })}{/snippet}
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Portal>
+		<DropdownMenu.Content
+			{align}
+			sideOffset={6}
+			collisionPadding={12}
+			loop
+			aria-label={label}
+			class="z-60 max-h-[min(28rem,calc(100dvh-2rem))] w-60 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-panel border page p-1.5 font-sans text-base-950 outline-none line dark:text-base-50"
+		>
+			{#each visible as item (item.label)}
+				{#if item.separated}<DropdownMenu.Separator class="mx-2 my-1.5 border-t line" />{/if}
+				<DropdownMenu.Item onSelect={item.onselect} textValue={item.label}>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							href={item.href}
+							variant="ghost"
+							class="min-h-10 w-full justify-start gap-3 px-3 text-sm text-base-950 outline-none data-highlighted:recess dark:text-base-50 {item.destructive
+								? 'red text-accent-700 dark:text-accent-300'
+								: ''}"
+						>
+							{#if item.icon}<Icon
+									img={item.icon}
+									size={18}
+									class={item.destructive ? '' : 'muted'}
+								/>{/if}{item.label}
+						</Button>
+					{/snippet}
+				</DropdownMenu.Item>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Portal>
+</DropdownMenu.Root>

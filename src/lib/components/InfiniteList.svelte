@@ -1,0 +1,67 @@
+<script lang="ts" generics="T">
+	import type { Snippet } from 'svelte';
+	import { Button } from '@atmo-dev/kit';
+	import type { Pager } from '#lib/state/pager.svelte.js';
+	import Spinner from './Spinner.svelte';
+
+	let {
+		pager,
+		item,
+		key,
+		empty = 'Nothing here yet',
+		end = false
+	}: {
+		pager: Pager<T>;
+		/** Omit when the caller renders rows itself and only needs pagination. */
+		item?: Snippet<[T, number]>;
+		key?: (item: T, index: number) => string;
+		empty?: string;
+		/** Show an end marker after the last page. */
+		end?: boolean;
+	} = $props();
+
+	let sentinel = $state<HTMLElement>();
+
+	$effect(() => {
+		if (!pager.loaded && !pager.loading && !pager.error) void pager.more();
+	});
+	$effect(() => {
+		const node = sentinel;
+		const current = pager;
+		if (!node) return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((e) => e.isIntersecting) && !current.error) void current.more();
+			},
+			{ rootMargin: '800px 0px' }
+		);
+		observer.observe(node);
+		return () => observer.disconnect();
+	});
+	// A short page can leave the sentinel in view without a new intersection event.
+	$effect(() => {
+		void pager.items;
+		const node = sentinel;
+		if (!node || pager.loading || pager.done || pager.error || !pager.loaded) return;
+		if (node.getBoundingClientRect().top < innerHeight + 800) void pager.more();
+	});
+</script>
+
+{#if item}
+	{#each pager.items as entry, index (key ? key(entry, index) : index)}
+		{@render item(entry, index)}
+	{/each}
+{/if}
+
+{#if pager.error}
+	<div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
+		<p class="text-sm muted">{pager.error}</p>
+		<Button variant="secondary" size="sm" onclick={() => pager.more()}>Try again</Button>
+	</div>
+{:else if pager.empty && pager.done}
+	<p class="px-6 py-14 text-center text-sm muted">{empty}</p>
+{:else if !pager.done}
+	<div bind:this={sentinel}><Spinner /></div>
+{:else if end && pager.items.length}
+	<p class="py-10 text-center text-xs muted">End of list</p>
+{/if}

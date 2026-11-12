@@ -1,0 +1,127 @@
+import { Client, simpleFetchHandler, type FetchHandler } from '@atcute/client';
+import type { XRPCProcedures, XRPCQueries } from '@atcute/lexicons/ambient';
+import type {
+	InferOutput,
+	XRPCLexBodyParam,
+	XRPCProcedureMetadata,
+	XRPCQueryMetadata
+} from '@atcute/lexicons/validations';
+import type {} from '@atcute/bluesky';
+import type {} from '@atcute/atproto';
+
+export const APPVIEW = 'did:web:api.bsky.app#bsky_appview';
+export const CHAT = 'did:web:api.bsky.chat#bsky_chat';
+export const BSKY_LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+
+type QueryOutput<K extends keyof XRPCQueries> =
+	XRPCQueries[K] extends XRPCQueryMetadata<any, infer B extends XRPCLexBodyParam, any>
+		? InferOutput<B['schema']>
+		: unknown;
+type ProcedureOutput<K extends keyof XRPCProcedures> =
+	XRPCProcedures[K] extends XRPCProcedureMetadata<any, any, infer B extends XRPCLexBodyParam, any>
+		? InferOutput<B['schema']>
+		: unknown;
+
+export class ApiError extends Error {
+	constructor(
+		public error: string,
+		message: string | undefined,
+		public status: number
+	) {
+		super(message || error);
+	}
+}
+
+type Clients = { appview: Client; chat: Client; pds: Client; base: FetchHandler };
+
+let labelers: string[] = [BSKY_LABELER];
+const labeled =
+	(handler: FetchHandler): FetchHandler =>
+	(pathname, init) => {
+		const headers = new Headers(init.headers);
+		headers.set(
+			'atproto-accept-labelers',
+			labelers.map((did) => (did === BSKY_LABELER ? `${did};redact` : did)).join(', ')
+		);
+		return handler(pathname, { ...init, headers });
+	};
+
+const publicClient = new Client({
+	handler: labeled(simpleFetchHandler({ service: 'https://public.api.bsky.app' }))
+});
+let clients: Clients | null = null;
+
+/** Called by the session when the signed-in account changes. */
+export function setHandler(handler: { handle: FetchHandler } | null) {
+	if (!handler) {
+		clients = null;
+		return;
+	}
+	const base: FetchHandler = (pathname, init) => handler.handle(pathname, init);
+	clients = {
+		appview: new Client({ handler: labeled(base), proxy: APPVIEW }),
+		chat: new Client({ handler: base, proxy: CHAT }),
+		pds: new Client({ handler: base }),
+		base
+	};
+}
+export function setLabelers(dids: string[]) {
+	labelers = [...new Set([BSKY_LABELER, ...dids])].slice(0, 20);
+}
+export const signedIn = () => clients !== null;
+
+function pick(nsid: string): Client {
+	if (!clients) {
+		if (!nsid.startsWith('app.bsky.')) throw new ApiError('AuthRequired', 'Sign in to continue', 401);
+		return publicClient;
+	}
+	if (nsid.startsWith('chat.bsky.')) return clients.chat;
+	if (nsid.startsWith('com.atproto.')) return clients.pds;
+	return clients.appview;
+}
+
+type Options = { signal?: AbortSignal; proxy?: `${string}#${string}` };
+
+export async function get<K extends keyof XRPCQueries & string>(
+	nsid: K,
+	params: Record<string, unknown> = {},
+	options: Options = {}
+): Promise<QueryOutput<K>> {
+	// Drop undefined values so optional parameters can be passed through unconditionally.
+	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+	const client = pick(nsid) as Client<any, any>;
+	const res = await client.get(nsid, { params: clean, signal: options.signal });
+	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
+	return res.data as QueryOutput<K>;
+}
+
+export async function post<K extends keyof XRPCProcedures & string>(
+	nsid: K,
+	input?: Record<string, unknown> | Blob,
+	options: Options & { params?: Record<string, unknown> } = {}
+): Promise<ProcedureOutput<K>> {
+	const client = (
+		options.proxy && clients
+			? new Client({ handler: clients.base, proxy: options.proxy as any })
+			: pick(nsid)
+	) as Client<any, any>;
+	const res = await client.post(nsid, {
+		input,
+		params: options.params,
+		signal: options.signal,
+		// Many procedures return no body, which the JSON format rejects.
+		as: 'blob'
+	});
+	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
+	const body = res.data as Blob;
+	return (body.size ? JSON.parse(await body.text()) : undefined) as ProcedureOutput<K>;
+}
+
+export function errorMessage(e: unknown): string {
+	if (e instanceof ApiError) {
+		if (e.status === 401) return 'Sign in to continue';
+		return e.message;
+	}
+	if (e instanceof Error) return e.name === 'TypeError' ? 'Network error' : e.message;
+	return 'Something went wrong';
+}

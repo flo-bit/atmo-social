@@ -1,0 +1,155 @@
+<script lang="ts">
+	import type { AppBskyFeedDefs } from '@atcute/bluesky';
+	import { goto } from '$app/navigation';
+	import { Icon } from '@atmo-dev/kit';
+	import { Pin, Repeat2 } from '@sketchyicons/svelte';
+	import { causeLabel, postUi } from '#lib/moderation.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { isDeleted } from '#lib/state/shadow.svelte.js';
+	import { ago, displayName, fullDate } from '#lib/util/format.js';
+	import { postHref, profileHref } from '#lib/util/uri.js';
+	import Text from '../Text.svelte';
+	import UserAvatar from '../UserAvatar.svelte';
+	import Embed from './Embed.svelte';
+	import PostActions from './PostActions.svelte';
+
+	let {
+		post,
+		reason,
+		replyTo,
+		lineAbove = false,
+		lineBelow = false,
+		border = true,
+		context = 'list'
+	}: {
+		post: AppBskyFeedDefs.PostView;
+		/** Repost or pin attribution from a feed. */
+		reason?: any;
+		/** Author being replied to, when the parent is not rendered above. */
+		replyTo?: { did: string; handle: string; displayName?: string };
+		lineAbove?: boolean;
+		lineBelow?: boolean;
+		border?: boolean;
+		/** Thread views apply the more lenient content-view moderation. */
+		context?: 'list' | 'view';
+	} = $props();
+
+	let record = $derived(post.record as { text?: string; facets?: unknown; createdAt?: string });
+	let href = $derived(postHref(post));
+	let ui = $derived(postUi(post, context, session.moderation));
+	let media = $derived(postUi(post, 'media', session.moderation));
+	let revealed = $state(false);
+	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
+
+	function open(event: MouseEvent) {
+		const target = event.target as HTMLElement;
+		if (target.closest('a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]')) return;
+		if (getSelection()?.toString()) return;
+		if (event.metaKey || event.ctrlKey) window.open(href, '_blank');
+		else void goto(href);
+	}
+	function key(event: KeyboardEvent) {
+		if (event.key === 'Enter' && event.target === event.currentTarget) void goto(href);
+	}
+</script>
+
+{#if !isDeleted(post.uri)}
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+	<article
+		class="relative cursor-pointer px-4 line hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {border &&
+		!lineBelow
+			? 'border-b'
+			: ''}"
+		tabindex="0"
+		onclick={open}
+		onkeydown={key}
+	>
+		{#if reason?.$type === 'app.bsky.feed.defs#reasonRepost'}
+			<a
+				href={profileHref(reason.by)}
+				class="flex items-center gap-2 pt-2.5 pl-[30px] text-[13px] font-medium muted hover:underline"
+			>
+				<Icon img={Repeat2} size={14} />
+				<span class="truncate">Reposted by {displayName(reason.by)}</span>
+			</a>
+		{:else if reason?.$type === 'app.bsky.feed.defs#reasonPin'}
+			<p class="flex items-center gap-2 pt-2.5 pl-[30px] text-[13px] font-medium muted">
+				<Icon img={Pin} size={14} /> Pinned
+			</p>
+		{/if}
+
+		<div class="flex gap-3">
+			<div class="flex shrink-0 flex-col items-center">
+				<div class="h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"></div>
+				<UserAvatar profile={post.author} />
+				{#if lineBelow}<div class="mt-1 w-0.5 flex-1 bg-base-300 dark:bg-base-700"></div>{/if}
+			</div>
+
+			<div class="min-w-0 flex-1 pt-3 pb-2.5">
+				<div class="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-snug">
+					<a href={profileHref(post.author)} class="min-w-0 truncate hover:underline">
+						<span class="font-semibold">{displayName(post.author)}</span>
+						<span class="muted">@{post.author.handle}</span>
+					</a>
+					<span class="muted" aria-hidden="true">·</span>
+					<a
+						{href}
+						class="shrink-0 muted hover:underline"
+						title={fullDate(record.createdAt ?? post.indexedAt)}
+						>{ago(record.createdAt ?? post.indexedAt)}</a
+					>
+				</div>
+
+				{#if replyTo}
+					<p class="text-[13px] muted">
+						Replying to
+						<a href={profileHref(replyTo)} class="hover:underline">{displayName(replyTo)}</a>
+					</p>
+				{/if}
+
+				{#if ui.blurs.length}
+					<div
+						data-no-nav
+						class="mt-1.5 flex items-center justify-between gap-3 rounded-ui border px-3 py-2 line"
+					>
+						<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
+						{#if !ui.noOverride}
+							<button
+								type="button"
+								class="cursor-pointer text-sm font-medium action hover:underline"
+								onclick={() => (revealed = !revealed)}>{revealed ? 'Hide' : 'Show'}</button
+							>
+						{/if}
+					</div>
+				{/if}
+
+				{#if !collapsed}
+					{#if record.text}
+						<Text
+							text={record.text}
+							facets={record.facets}
+							class="mt-0.5 text-[15px] leading-snug"
+						/>
+					{/if}
+					{#if post.embed}
+						<div class="mt-2">
+							<Embed
+								embed={post.embed}
+								blurMedia={media.blurs.length > 0}
+								blurLabel={causeLabel(media.blurs[0])}
+								noOverride={media.noOverride}
+							/>
+						</div>
+					{/if}
+					{#if ui.alerts.length || ui.informs.length}
+						<p class="mt-1.5 text-xs muted">
+							{[...ui.alerts, ...ui.informs].map(causeLabel).join(' · ')}
+						</p>
+					{/if}
+				{/if}
+
+				<PostActions {post} />
+			</div>
+		</div>
+	</article>
+{/if}

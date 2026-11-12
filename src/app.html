@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" class="zinc blue">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<script>
+			// Apply the saved appearance before first paint.
+			try {
+				const t = JSON.parse(localStorage.getItem('atmo-social:theme') || '{}');
+				const c = document.documentElement.classList;
+				if (t.accent) (c.remove('blue'), c.add(t.accent));
+				if (t.base) (c.remove('zinc'), c.add(t.base));
+				if (t.mode === 'light' || t.mode === 'dark') c.add(t.mode);
+			} catch {}
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="false" class="atmo min-h-dvh">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

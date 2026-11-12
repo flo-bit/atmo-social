@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+@import '@atmo-dev/kit/theme.css';
+
+@utility muted {
+	color: light-dark(var(--base-600), var(--base-400));
+}
+@utility line {
+	border-color: light-dark(
+		var(--base-300),
+		color-mix(in srgb, var(--base-800) 80%, var(--base-950))
+	);
+}
+@utility recess {
+	background-color: light-dark(
+		color-mix(in srgb, var(--base-100) 75%, var(--base-200)),
+		var(--base-950)
+	);
+}
+@utility page {
+	background-color: light-dark(var(--base-50), var(--base-925));
+}
+@utility action {
+	color: light-dark(var(--accent-700), var(--accent-300));
+}
+
+body {
+	background-color: light-dark(var(--base-50), var(--base-925));
+	color: light-dark(var(--base-950), var(--base-50));
+	overflow-y: scroll;
+}
+
+/* Kit tabs as a page-level bar: one scrollable row above full-width content. */
+.tabs-bar > [role='tablist'] {
+	flex-wrap: nowrap;
+	width: auto;
+	margin: 0.625rem 0.75rem;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.tabs-bar > [role='tablist'] > * {
+	flex-shrink: 0;
+}
+.tabs-bar > [role='tabpanel'] {
+	padding-top: 0;
+	border-top: 1px solid
+		light-dark(var(--base-300), color-mix(in srgb, var(--base-800) 80%, var(--base-950)));
+}
