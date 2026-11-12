@@ -2,7 +2,14 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { Button, Icon } from '@atmo-dev/kit';
 	import { ArrowUp } from '@sketchyicons/svelte';
-	import { feedPager, peekLatest, rowKey, sourceKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
+	import {
+		feedPager,
+		peekLatest,
+		rowKey,
+		sourceKey,
+		type FeedItem,
+		type FeedSource
+	} from '#lib/feeds.js';
 	import { postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import InfiniteList from '../InfiniteList.svelte';
@@ -115,11 +122,7 @@
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}
 	{#if row.parent}
-		<PostItem
-			post={row.parent}
-			lineBelow
-			replyTo={row.item.reply?.grandparentAuthor}
-		/>
+		<PostItem post={row.parent} lineBelow replyTo={row.item.reply?.grandparentAuthor} />
 		<PostItem post={row.item.post} lineAbove />
 	{:else}
 		<PostItem post={row.item.post} reason={row.item.reason} replyTo={row.replyTo} />

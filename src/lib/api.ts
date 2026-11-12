@@ -72,7 +72,8 @@ export const signedIn = () => clients !== null;
 
 function pick(nsid: string): Client {
 	if (!clients) {
-		if (!nsid.startsWith('app.bsky.')) throw new ApiError('AuthRequired', 'Sign in to continue', 401);
+		if (!nsid.startsWith('app.bsky.'))
+			throw new ApiError('AuthRequired', 'Sign in to continue', 401);
 		return publicClient;
 	}
 	if (nsid.startsWith('chat.bsky.')) return clients.chat;

@@ -99,7 +99,9 @@
 				<Label for="list-purpose">Type</Label>
 				<Select id="list-purpose" bind:value={purpose}>
 					<option value="app.bsky.graph.defs#curatelist">List — a feed of chosen accounts</option>
-					<option value="app.bsky.graph.defs#modlist">Moderation list — mute or block in bulk</option>
+					<option value="app.bsky.graph.defs#modlist"
+						>Moderation list — mute or block in bulk</option
+					>
 				</Select>
 			</div>
 		{/if}

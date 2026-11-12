@@ -66,7 +66,13 @@
 </script>
 
 <Modal bind:open title="Add people">
-	<Input type="search" bind:value={q} placeholder="Search accounts" aria-label="Search accounts" data-autofocus />
+	<Input
+		type="search"
+		bind:value={q}
+		placeholder="Search accounts"
+		aria-label="Search accounts"
+		data-autofocus
+	/>
 	<ul class="mt-3 grid gap-1">
 		{#each results as profile (profile.did)}
 			{@const done = members.has(profile.did) || added.includes(profile.did)}

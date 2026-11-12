@@ -31,7 +31,11 @@
 	let like = $state<string | null>();
 	let liked = $derived(like !== undefined ? like : (view?.viewer?.like ?? null));
 	let likeCount = $derived(
-		Math.max(0, (view?.likeCount ?? 0) + (liked && !view?.viewer?.like ? 1 : !liked && view?.viewer?.like ? -1 : 0))
+		Math.max(
+			0,
+			(view?.likeCount ?? 0) +
+				(liked && !view?.viewer?.like ? 1 : !liked && view?.viewer?.like ? -1 : 0)
+		)
 	);
 	let busy = false;
 	async function toggleLike() {
@@ -59,9 +63,14 @@
 	}
 </script>
 
-<svelte:head>{#if view}<title>{view.displayName} · Atmo Social</title>{/if}</svelte:head>
+<svelte:head
+	>{#if view}<title>{view.displayName} · Atmo Social</title>{/if}</svelte:head
+>
 
-<PageHeader title={view?.displayName ?? 'Feed'} subtitle={view ? `by @${view.creator.handle}` : undefined}>
+<PageHeader
+	title={view?.displayName ?? 'Feed'}
+	subtitle={view ? `by @${view.creator.handle}` : undefined}
+>
 	{#if view}
 		<IconButton label="Share" onclick={() => share(page.url.pathname)}>
 			<Icon img={Share} size={18} />
@@ -70,7 +79,7 @@
 </PageHeader>
 
 {#if view}
-	<section class="border-b px-4 py-4 line" aria-label="About this feed">
+	<section class="border-b line px-4 py-4" aria-label="About this feed">
 		<div class="flex items-center gap-3">
 			{#if view.avatar}
 				<img src={view.avatar} alt="" class="size-14 shrink-0 rounded-xl object-cover" />
@@ -126,7 +135,7 @@
 		</div>
 	</section>
 	{#if feed.data && !feed.data.isOnline}
-		<p class="border-b px-4 py-3 text-sm line muted">This feed is currently offline.</p>
+		<p class="border-b line px-4 py-3 text-sm muted">This feed is currently offline.</p>
 	{/if}
 	<PostFeed source={{ type: 'feed', uri: view.uri }} empty="This feed is empty" poll />
 {:else if feed.error}

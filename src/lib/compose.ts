@@ -42,10 +42,16 @@ function loadImage(file: Blob | File): Promise<HTMLImageElement> {
 }
 
 /** Scale and re-encode an image to fit the record's blob size limit. */
-export async function prepareImage(file: File): Promise<{ blob: Blob; width: number; height: number }> {
+export async function prepareImage(
+	file: File
+): Promise<{ blob: Blob; width: number; height: number }> {
 	const image = await loadImage(file);
-	let { naturalWidth: width, naturalHeight: height } = image;
-	if (file.size <= MAX_IMAGE_BYTES && Math.max(width, height) <= MAX_IMAGE_SIDE && file.type !== 'image/heic')
+	const { naturalWidth: width, naturalHeight: height } = image;
+	if (
+		file.size <= MAX_IMAGE_BYTES &&
+		Math.max(width, height) <= MAX_IMAGE_SIDE &&
+		file.type !== 'image/heic'
+	)
 		return { blob: file, width, height };
 	let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
 	for (let quality = 0.9; ; quality -= 0.1) {
@@ -75,7 +81,10 @@ export function videoSize(file: File): Promise<{ width: number; height: number }
 	return new Promise((resolve) => {
 		const video = document.createElement('video');
 		const url = URL.createObjectURL(file);
-		const done = (width: number, height: number) => (URL.revokeObjectURL(url), resolve({ width, height }));
+		const done = (width: number, height: number) => (
+			URL.revokeObjectURL(url),
+			resolve({ width, height })
+		);
 		video.onloadedmetadata = () => done(video.videoWidth, video.videoHeight);
 		video.onerror = () => done(0, 0);
 		video.src = url;
@@ -120,7 +129,10 @@ async function uploadVideo(file: File, onstatus: (text: string) => void): Promis
 }
 
 /** Link preview metadata for a URL in the post text. */
-export async function fetchLinkCard(uri: string, signal?: AbortSignal): Promise<LinkCard | undefined> {
+export async function fetchLinkCard(
+	uri: string,
+	signal?: AbortSignal
+): Promise<LinkCard | undefined> {
 	try {
 		const res = await fetch(`https://cardyb.bsky.app/v1/extract?url=${encodeURIComponent(uri)}`, {
 			signal
@@ -194,7 +206,9 @@ export async function publish(draft: Draft, onstatus: (text: string) => void): P
 
 	const record = draft.quote && { $type: 'app.bsky.embed.record', record: ref(draft.quote) };
 	const embed =
-		record && media ? { $type: 'app.bsky.embed.recordWithMedia', record, media } : (record ?? media);
+		record && media
+			? { $type: 'app.bsky.embed.recordWithMedia', record, media }
+			: (record ?? media);
 
 	let reply: Record<string, unknown> | undefined;
 	if (draft.replyTo) {
@@ -239,7 +253,15 @@ export async function publish(draft: Draft, onstatus: (text: string) => void): P
 				allow:
 					draft.replies === 'nobody'
 						? []
-						: [rule(draft.replies === 'mentioned' ? 'mention' : draft.replies === 'followers' ? 'follower' : 'following')],
+						: [
+								rule(
+									draft.replies === 'mentioned'
+										? 'mention'
+										: draft.replies === 'followers'
+											? 'follower'
+											: 'following'
+								)
+							],
 				createdAt
 			}
 		});

@@ -19,13 +19,10 @@
 	import { compact } from '#lib/util/format.js';
 
 	let q = $derived(page.url.searchParams.get('q')?.trim() ?? '');
-	let text = $state('');
+	// Follows the query through navigation, and is editable in between.
+	let text = $derived(page.url.searchParams.get('q') ?? '');
 	// Post search needs an account; signed-out visitors start with people.
 	let tab = $state(session.signedIn ? 'top' : 'people');
-	// Keep the field in sync when the query changes through navigation.
-	$effect(() => {
-		text = page.url.searchParams.get('q') ?? '';
-	});
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -129,7 +126,7 @@
 	</Tabs>
 {:else}
 	{#if trends?.data?.trends.length}
-		<section class="border-b py-4 line">
+		<section class="border-b line py-4">
 			<Subheading class="px-4">Trending</Subheading>
 			<ol class="mt-2">
 				{#each trends.data.trends as trend, index (trend.topic)}

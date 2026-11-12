@@ -3,7 +3,17 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button, Icon, IconButton, Tabs } from '@atmo-dev/kit';
-	import { Ellipsis, Flag, List, Pencil, Pin, Plus, Share, Trash2, UserPlus } from '@sketchyicons/svelte';
+	import {
+		Ellipsis,
+		Flag,
+		List,
+		Pencil,
+		Pin,
+		Plus,
+		Share,
+		Trash2,
+		UserPlus
+	} from '@sketchyicons/svelte';
 	import { createRecord, deleteRecord, share } from '#lib/actions.js';
 	import { errorMessage, get, post, resolveDid } from '#lib/api.js';
 	import AddMembers from '#lib/components/AddMembers.svelte';
@@ -27,7 +37,9 @@
 	let rkey = $derived(page.params.rkey!);
 	let uri = $derived(resolveDid(actor).then((did) => atUri(did, 'app.bsky.graph.list', rkey)));
 	let info = $derived(
-		query(`list:${actor}/${rkey}`, async () => get('app.bsky.graph.getList', { list: await uri, limit: 1 }))
+		query(`list:${actor}/${rkey}`, async () =>
+			get('app.bsky.graph.getList', { list: await uri, limit: 1 })
+		)
 	);
 	let list = $derived(info.data?.list);
 	let mine = $derived(!!list && list.creator.did === session.did);
@@ -113,7 +125,9 @@
 	}
 </script>
 
-<svelte:head>{#if list}<title>{list.name} · Atmo Social</title>{/if}</svelte:head>
+<svelte:head
+	>{#if list}<title>{list.name} · Atmo Social</title>{/if}</svelte:head
+>
 
 <PageHeader title={list?.name ?? 'List'} subtitle={list ? `by @${list.creator.handle}` : undefined}>
 	{#if list}
@@ -143,7 +157,7 @@
 </PageHeader>
 
 {#if list}
-	<section class="border-b px-4 py-4 line" aria-label="About this list">
+	<section class="border-b line px-4 py-4" aria-label="About this list">
 		<div class="flex items-center gap-3">
 			{#if list.avatar}
 				<img src={list.avatar} alt="" class="size-14 shrink-0 rounded-xl object-cover" />
@@ -202,7 +216,9 @@
 				{#if mine}
 					<ProfileRow profile={entry.subject} bio={false}>
 						{#snippet action()}
-							<Button size="sm" variant="secondary" onclick={() => removeMember(entry)}>Remove</Button>
+							<Button size="sm" variant="secondary" onclick={() => removeMember(entry)}
+								>Remove</Button
+							>
 						{/snippet}
 					</ProfileRow>
 				{:else}
@@ -225,7 +241,10 @@
 			{#snippet children(value)}
 				{#if value === tab}
 					{#if value === 'posts'}
-						<PostFeed source={{ type: 'list', uri: list.uri }} empty="No posts from this list yet" />
+						<PostFeed
+							source={{ type: 'list', uri: list.uri }}
+							empty="No posts from this list yet"
+						/>
 					{:else}
 						{@render people()}
 					{/if}

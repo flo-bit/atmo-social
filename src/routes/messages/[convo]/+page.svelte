@@ -2,7 +2,14 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button, Icon, IconButton, Textarea, editorJsonToBlueskyPost, textToDoc } from '@atmo-dev/kit';
+	import {
+		Button,
+		Icon,
+		IconButton,
+		Textarea,
+		editorJsonToBlueskyPost,
+		textToDoc
+	} from '@atmo-dev/kit';
 	import { BellOff, Copy, Ellipsis, LogOut, Send, Trash2, UserRound } from '@sketchyicons/svelte';
 	import { copy } from '#lib/actions.js';
 	import { errorMessage, get, post } from '#lib/api.js';
@@ -275,7 +282,11 @@
 						isMessage(previous) &&
 						previous.sender.did === message.sender.did &&
 						Date.parse(message.sentAt) - Date.parse(previous.sentAt) < 5 * 60_000}
-					<div class="group flex items-end gap-2 {mine ? 'flex-row-reverse' : ''} {grouped ? 'mt-0.5' : 'mt-3'}">
+					<div
+						class="group flex items-end gap-2 {mine ? 'flex-row-reverse' : ''} {grouped
+							? 'mt-0.5'
+							: 'mt-3'}"
+					>
 						{#if !mine && convo && convo.members.length > 2}
 							<span class="w-7 shrink-0">
 								{#if author && !grouped}<UserAvatar profile={author} size={28} />{/if}
@@ -300,7 +311,7 @@
 									{#each reactions(message) as reaction (reaction.value)}
 										<button
 											type="button"
-											class="cursor-pointer rounded-full border px-2 py-0.5 text-xs line {reaction.mine
+											class="cursor-pointer rounded-full border line px-2 py-0.5 text-xs {reaction.mine
 												? 'recess'
 												: ''}"
 											aria-pressed={reaction.mine}
@@ -339,7 +350,7 @@
 									{...props}
 									type="button"
 									aria-label="Message actions"
-									class="cursor-pointer rounded-full p-1.5 opacity-0 muted group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-sm:opacity-60"
+									class="cursor-pointer rounded-full p-1.5 muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-sm:opacity-60"
 								>
 									<Icon img={Ellipsis} size={16} />
 								</button>
@@ -347,7 +358,7 @@
 						</Menu>
 					</div>
 				{:else if message.$type === 'chat.bsky.convo.defs#deletedMessageView'}
-					<p class="mt-3 text-sm italic muted {mine ? 'text-right' : ''}">Message deleted</p>
+					<p class="mt-3 text-sm muted italic {mine ? 'text-right' : ''}">Message deleted</p>
 				{/if}
 			{/each}
 			{#if !messages.length}
@@ -355,7 +366,9 @@
 			{/if}
 		</div>
 
-		<div class="sticky bottom-0 border-t page px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] line">
+		<div
+			class="sticky bottom-0 border-t line page px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+		>
 			{#if convo?.status === 'request'}
 				<div class="flex items-center justify-between gap-3">
 					<p class="text-sm muted">Accept this request to reply.</p>
@@ -379,7 +392,7 @@
 						maxlength={1000}
 						placeholder="Write a message"
 						aria-label="Message"
-						class="max-h-40 min-h-11 flex-1 resize-none field-sizing-content"
+						class="field-sizing-content max-h-40 min-h-11 flex-1 resize-none"
 						onkeydown={keydown}
 					/>
 					<IconButton

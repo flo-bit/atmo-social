@@ -59,7 +59,8 @@
 	});
 
 	let sort = $derived(session.prefs.threadSort);
-	const time = (p: PostView) => Date.parse((p.record as { createdAt?: string }).createdAt ?? p.indexedAt);
+	const time = (p: PostView) =>
+		Date.parse((p.record as { createdAt?: string }).createdAt ?? p.indexedAt);
 
 	function ordered(replies: unknown[] | undefined, op: string): ThreadPost[] {
 		const visible = (replies ?? [])
@@ -67,7 +68,8 @@
 			.filter(
 				(r) => !isDeleted(r.post.uri) && !postUi(r.post, 'view', session.moderation).filters.length
 			);
-		const rank = (r: ThreadPost) => (r.post.author.did === op ? 0 : r.post.author.did === session.did ? 1 : 2);
+		const rank = (r: ThreadPost) =>
+			r.post.author.did === op ? 0 : r.post.author.did === session.did ? 1 : 2;
 		return visible.sort((a, b) => {
 			if (rank(a) !== rank(b)) return rank(a) - rank(b);
 			if (sort === 'oldest') return time(a.post) - time(b.post);
@@ -126,9 +128,11 @@
 </script>
 
 <svelte:head>
-	{#if root}<title>{root.post.author.displayName || root.post.author.handle}: “{(
+	{#if root}<title
+			>{root.post.author.displayName || root.post.author.handle}: “{(
 				(root.post.record as { text?: string }).text ?? ''
-			).slice(0, 80)}” · Atmo Social</title>{/if}
+			).slice(0, 80)}” · Atmo Social</title
+		>{/if}
 </svelte:head>
 
 <PageHeader title="Post">
@@ -149,7 +153,9 @@
 
 {#if root}
 	{#if parents.gap}
-		<p class="border-b px-4 py-3 text-sm line muted">Earlier posts in this thread are unavailable.</p>
+		<p class="border-b line px-4 py-3 text-sm muted">
+			Earlier posts in this thread are unavailable.
+		</p>
 	{/if}
 	{#each parents.posts as parent, index (parent.uri)}
 		<PostItem post={parent} context="view" lineAbove={index > 0} lineBelow />
@@ -157,7 +163,7 @@
 
 	<div bind:this={anchor}>
 		{#if isDeleted(root.post.uri)}
-			<p class="border-b px-4 py-10 text-center text-sm line muted">This post was deleted.</p>
+			<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>
 		{:else}
 			<PostAnchor
 				post={root.post}
@@ -170,7 +176,7 @@
 	{#if session.profile && !root.post.viewer?.replyDisabled && !isDeleted(root.post.uri)}
 		<button
 			type="button"
-			class="flex w-full cursor-pointer items-center gap-3 border-b px-4 py-3 text-left line hover:recess"
+			class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
 			onclick={() => compose({ replyTo: root.post, onpost: () => thread.reload() })}
 		>
 			<UserAvatar profile={session.profile} size={32} link={false} />
@@ -190,7 +196,7 @@
 			{#if row.more}
 				<a
 					href={postHref(row.post)}
-					class="block border-b py-2.5 pr-4 pl-[70px] text-sm action line hover:underline"
+					class="block border-b line py-2.5 pr-4 pl-[70px] text-sm action hover:underline"
 				>
 					Read {row.more} more {row.more === 1 ? 'reply' : 'replies'}
 				</a>

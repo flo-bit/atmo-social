@@ -33,7 +33,7 @@
 	}
 </script>
 
-<header class="sticky top-0 z-30 border-b page line">
+<header class="sticky top-0 z-30 border-b line page">
 	<div class="flex h-14 items-center gap-2 px-3">
 		{#if root}
 			<IconButton label="Open navigation" class="sm:hidden" onclick={() => (drawer.open = true)}>

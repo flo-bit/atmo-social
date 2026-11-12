@@ -1,54 +1,78 @@
-# sv
+# Atmo Social
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A social client for the Atmosphere, written in Svelte 5 with
+[Atmo Kit](https://github.com/flo-bit/atmo-kit). It talks to the Bluesky AppView and chat
+service directly from the browser; there is no server component.
 
-## Creating a project
+## What it covers
 
-If you're seeing this, you've probably already done this step. Congrats!
+- Home with pinned feed tabs, new-post indicator, and Following-feed preferences
+- Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
+  replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
+- Threads with ancestors, sorted reply chains and reply sorting
+- Composer with mentions, links, tags, up to four images with descriptions, video, link
+  previews, quotes, reply rules, quote rules and content warnings
+- Profiles with tabs, follow/mute/block, list membership, editing and messaging
+- Search (posts, people, feeds), trending topics, hashtags
+- Notifications with grouping and a mentions filter
+- Feeds (saved, pinned, reordering, discovery) and feed pages
+- Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
+- Direct messages with reactions, requests and unread counts
+- Saved posts, appearance, languages, content filters, muted words, muted/blocked accounts
+- Moderation labels, mutes, blocks and muted words applied everywhere content is shown
 
-```sh
-# create a new project
-npx sv create my-app
-```
+Signed-out visitors can browse public content; anything that needs an account opens sign-in.
 
-To recreate this project with the same configuration:
+Not included: multiple accounts, drafts, post threads in one composer, GIF picker, push
+notifications, notification settings, group-chat management, labeler subscriptions,
+starter-pack creation, and account management (handle, email, app passwords).
 
-```sh
-# recreate this project
-pnpm dlx sv@1.3.0 create --template minimal --types ts --add prettier eslint tailwindcss="plugins:none" vitest="usages:unit" sveltekit-adapter="adapter:static" --install pnpm atmo-social-svelte
-```
+## Development
 
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+Node 24 and pnpm.
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+pnpm install
+pnpm dev
 ```
 
-## Building
-
-To create a production version of your app:
+Open the printed `http://127.0.0.1:5173` address, not `localhost`: sign-in uses a loopback
+OAuth client, which requires the literal IP. Set `PORT` to use another port.
 
 ```sh
-npm run build
+pnpm check        # types
+pnpm lint         # prettier + eslint
+pnpm test         # unit tests
+pnpm build        # static build in build/
+pnpm test:smoke   # signed-out browser test against a running app (default :5173),
+                  # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
 ```
 
-You can preview the production build with `npm run preview`.
+## Deployment
+
+The build is a static single-page app. Serve `build/` from the site root with `200.html`
+as the fallback for unknown paths.
+
+Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
+the prerendered `/oauth-client-metadata.json`:
+
+```sh
+VITE_ORIGIN=https://social.example.com pnpm build
+```
+
+| Variable            | Purpose                                                  |
+| ------------------- | -------------------------------------------------------- |
+| `VITE_ORIGIN`       | Public origin, no trailing slash. Required for sign-in.  |
+| `VITE_REPORT_EMAIL` | Optional mailbox offered as a fallback in report dialogs |
+
+Sessions, including tokens, are kept in the browser's storage, so the origin must be
+protected against script injection. The app requests the `atproto`, `transition:generic`
+and `transition:chat.bsky` scopes.
+
+## Structure
+
+- `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling
+- `src/lib/state/` — session and preferences, cached lists and queries, optimistic
+  overrides for likes, follows and similar
+- `src/lib/components/` — app-specific UI built from Kit components
+- `src/routes/` — screens; paths match bsky.app, so its links can be opened here

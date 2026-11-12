@@ -15,7 +15,9 @@
 
 	let creator = $derived(list && 'creator' in list ? list.creator : pack?.creator);
 	let uri = $derived(list?.uri ?? pack?.uri ?? '');
-	let title = $derived(list?.name ?? (pack?.record as { name?: string } | undefined)?.name ?? 'Untitled');
+	let title = $derived(
+		list?.name ?? (pack?.record as { name?: string } | undefined)?.name ?? 'Untitled'
+	);
 	let description = $derived(
 		list && 'description' in list
 			? list.description
@@ -30,7 +32,7 @@
 	);
 </script>
 
-<a href={recordHref(uri, creator)} class="flex gap-3 border-b px-4 py-3 line hover:recess">
+<a href={recordHref(uri, creator)} class="flex gap-3 border-b line px-4 py-3 hover:recess">
 	{#if list?.avatar}
 		<img src={list.avatar} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg object-cover" />
 	{:else}

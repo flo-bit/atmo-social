@@ -41,12 +41,17 @@
 	);
 </script>
 
-<svelte:head>{#if record?.name}<title>{record.name} · Atmo Social</title>{/if}</svelte:head>
+<svelte:head
+	>{#if record?.name}<title>{record.name} · Atmo Social</title>{/if}</svelte:head
+>
 
-<PageHeader title={record?.name ?? 'Starter pack'} subtitle={view ? `by @${view.creator.handle}` : undefined} />
+<PageHeader
+	title={record?.name ?? 'Starter pack'}
+	subtitle={view ? `by @${view.creator.handle}` : undefined}
+/>
 
 {#if view}
-	<section class="border-b px-4 py-4 line">
+	<section class="border-b line px-4 py-4">
 		<h2 class="text-lg leading-tight font-semibold">{record?.name}</h2>
 		<p class="text-sm muted">
 			Starter pack by

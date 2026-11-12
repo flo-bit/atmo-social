@@ -103,7 +103,9 @@
 	// The bottom bar holds the five main destinations; the rest live in the drawer.
 	let bar = $derived(
 		session.signedIn
-			? items.filter((i) => ['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label))
+			? items.filter((i) =>
+					['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label)
+				)
 			: items
 	);
 	// Conversations use the full height, so the bar would cover the message field.

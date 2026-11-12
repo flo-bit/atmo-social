@@ -92,8 +92,20 @@
 			void save();
 		}}
 	>
-		<input bind:this={bannerInput} type="file" accept="image/*" hidden onchange={(e) => (banner = pick(e) ?? banner)} />
-		<input bind:this={avatarInput} type="file" accept="image/*" hidden onchange={(e) => (avatar = pick(e) ?? avatar)} />
+		<input
+			bind:this={bannerInput}
+			type="file"
+			accept="image/*"
+			hidden
+			onchange={(e) => (banner = pick(e) ?? banner)}
+		/>
+		<input
+			bind:this={avatarInput}
+			type="file"
+			accept="image/*"
+			hidden
+			onchange={(e) => (avatar = pick(e) ?? avatar)}
+		/>
 		<div>
 			<button
 				type="button"
@@ -111,7 +123,11 @@
 				aria-label="Change avatar"
 				onclick={() => avatarInput?.click()}
 			>
-				<Avatar name={displayName || profile.handle} src={avatar?.url ?? profile.avatar} size={72} />
+				<Avatar
+					name={displayName || profile.handle}
+					src={avatar?.url ?? profile.avatar}
+					size={72}
+				/>
 			</button>
 		</div>
 		<div class="grid gap-1.5">

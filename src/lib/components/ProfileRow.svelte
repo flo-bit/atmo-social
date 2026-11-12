@@ -20,7 +20,7 @@
 	let description = $derived(profile.description);
 </script>
 
-<div class="flex gap-3 border-b px-4 py-3 line">
+<div class="flex gap-3 border-b line px-4 py-3">
 	<UserAvatar {profile} />
 	<div class="min-w-0 flex-1">
 		<div class="flex items-center gap-3">

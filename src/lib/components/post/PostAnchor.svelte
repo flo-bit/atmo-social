@@ -33,14 +33,18 @@
 	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
 	let counts = $derived(
 		[
-			{ n: shadow.repostCount, label: plural(shadow.repostCount, 'repost'), href: `${href}/reposted-by` },
+			{
+				n: shadow.repostCount,
+				label: plural(shadow.repostCount, 'repost'),
+				href: `${href}/reposted-by`
+			},
 			{ n: shadow.quoteCount, label: plural(shadow.quoteCount, 'quote'), href: `${href}/quotes` },
 			{ n: shadow.likeCount, label: plural(shadow.likeCount, 'like'), href: `${href}/liked-by` }
 		].filter((c) => c.n > 0)
 	);
 </script>
 
-<article class="border-b px-4 line">
+<article class="border-b line px-4">
 	<div class="flex items-center gap-3">
 		<div class="flex flex-col items-center self-stretch">
 			<div class="h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"></div>
@@ -56,7 +60,7 @@
 	</div>
 
 	{#if ui.blurs.length}
-		<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border px-3 py-2 line">
+		<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2">
 			<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
 			{#if !ui.noOverride}
 				<button
@@ -95,7 +99,7 @@
 	{/if}
 
 	{#if counts.length}
-		<div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t py-3 text-sm line">
+		<div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t line py-3 text-sm">
 			{#each counts as count (count.label)}
 				<a href={count.href} class="hover:underline">
 					<span class="font-semibold">{compact(count.n)}</span>
@@ -105,7 +109,7 @@
 		</div>
 	{/if}
 
-	<div class="border-t py-1 line {counts.length ? '' : 'mt-3'}">
+	<div class="border-t line py-1 {counts.length ? '' : 'mt-3'}">
 		<PostActions {post} large {onreply} />
 	</div>
 </article>

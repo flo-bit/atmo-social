@@ -26,7 +26,10 @@ test('home shows the public feed and opens a thread', async () => {
 		const before = await page.evaluate(() => scrollY);
 		assert.ok(before > 500);
 		const target = page.locator('article').nth(4);
-		await target.locator('p').first().click({ position: { x: 5, y: 5 } });
+		await target
+			.locator('p')
+			.first()
+			.click({ position: { x: 5, y: 5 } });
 		await page.waitForURL(/\/profile\/.+\/post\//);
 		await page.getByRole('heading', { name: 'Post' }).waitFor();
 		await page.goBack();
@@ -64,7 +67,10 @@ test('post menu, profile tabs and follower list work', async () => {
 		await page.keyboard.press('Escape');
 		await page.getByRole('tab', { name: 'Media' }).click();
 		await page.waitForSelector('article');
-		await page.getByRole('link', { name: /followers/ }).first().click();
+		await page
+			.getByRole('link', { name: /followers/ })
+			.first()
+			.click();
 		await page.waitForURL(/\/followers$/);
 		await page.getByRole('button', { name: 'Follow' }).first().waitFor();
 		assert.deepEqual(errors, []);
@@ -94,7 +100,10 @@ test('search finds accounts and feeds when signed out', async () => {
 		await page.getByRole('searchbox', { name: 'Search' }).fill('bsky.app');
 		await page.keyboard.press('Enter');
 		await page.waitForURL(/q=bsky\.app/);
-		await page.getByRole('link', { name: /@bsky\.app/ }).first().waitFor();
+		await page
+			.getByRole('link', { name: /@bsky\.app/ })
+			.first()
+			.waitFor();
 		await page.getByRole('tab', { name: 'Feeds' }).click();
 		await page.getByRole('tab', { name: 'Top' }).click();
 		await page.getByText('Sign in to search posts').waitFor();

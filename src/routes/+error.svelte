@@ -7,7 +7,9 @@
 <PageHeader title={page.status === 404 ? 'Not found' : 'Error'} />
 <div class="flex flex-col items-center gap-4 px-6 py-16 text-center">
 	<p class="text-sm muted">
-		{page.status === 404 ? 'This page does not exist.' : (page.error?.message ?? 'Something went wrong.')}
+		{page.status === 404
+			? 'This page does not exist.'
+			: (page.error?.message ?? 'Something went wrong.')}
 	</p>
 	<Button href="/" variant="secondary">Go home</Button>
 </div>

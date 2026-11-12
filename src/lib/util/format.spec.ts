@@ -26,12 +26,20 @@ describe('uri', () => {
 		});
 		expect(parseAtUri('https://example.com')).toBeNull();
 		expect(
-			postHref({ uri: 'at://did:plc:abc/app.bsky.feed.post/3k', author: { did: 'did:plc:abc', handle: 'a.test' } })
+			postHref({
+				uri: 'at://did:plc:abc/app.bsky.feed.post/3k',
+				author: { did: 'did:plc:abc', handle: 'a.test' }
+			})
 		).toBe('/profile/a.test/post/3k');
 		expect(
-			postHref({ uri: 'at://did:plc:abc/app.bsky.feed.post/3k', author: { did: 'did:plc:abc', handle: 'handle.invalid' } })
+			postHref({
+				uri: 'at://did:plc:abc/app.bsky.feed.post/3k',
+				author: { did: 'did:plc:abc', handle: 'handle.invalid' }
+			})
 		).toBe('/profile/did%3Aplc%3Aabc/post/3k');
-		expect(recordHref('at://did:plc:abc/app.bsky.graph.list/x')).toBe('/profile/did%3Aplc%3Aabc/lists/x');
+		expect(recordHref('at://did:plc:abc/app.bsky.graph.list/x')).toBe(
+			'/profile/did%3Aplc%3Aabc/lists/x'
+		);
 	});
 	it('keeps bsky.app links in the app', () => {
 		expect(localHref('https://bsky.app/profile/a.test/post/3k')).toBe('/profile/a.test/post/3k');

@@ -12,10 +12,34 @@
 
 	// Configurable built-in labels; the adult ones only apply once adult content is enabled.
 	const labels = [
-		{ id: 'porn', name: 'Adult content', description: 'Explicit sexual images', adult: true, fallback: 'hide' },
-		{ id: 'sexual', name: 'Sexually suggestive', description: 'Not explicit', adult: true, fallback: 'warn' },
-		{ id: 'graphic-media', name: 'Graphic media', description: 'Violence and gore', adult: true, fallback: 'warn' },
-		{ id: 'nudity', name: 'Non-sexual nudity', description: 'Artistic or everyday nudity', adult: false, fallback: 'ignore' }
+		{
+			id: 'porn',
+			name: 'Adult content',
+			description: 'Explicit sexual images',
+			adult: true,
+			fallback: 'hide'
+		},
+		{
+			id: 'sexual',
+			name: 'Sexually suggestive',
+			description: 'Not explicit',
+			adult: true,
+			fallback: 'warn'
+		},
+		{
+			id: 'graphic-media',
+			name: 'Graphic media',
+			description: 'Violence and gore',
+			adult: true,
+			fallback: 'warn'
+		},
+		{
+			id: 'nudity',
+			name: 'Non-sexual nudity',
+			description: 'Artistic or everyday nudity',
+			adult: false,
+			fallback: 'ignore'
+		}
 	] as const;
 
 	const visibility = (id: string, fallback: string) => {
@@ -61,7 +85,7 @@
 	/>
 	{#each labels as label (label.id)}
 		{@const locked = label.adult && !session.prefs.adultContentEnabled}
-		<div class="flex items-center gap-4 border-b px-4 py-3 line">
+		<div class="flex items-center gap-4 border-b line px-4 py-3">
 			<div class="min-w-0 flex-1">
 				<p class="text-[15px]">{label.name}</p>
 				<p class="text-sm muted">{label.description}</p>

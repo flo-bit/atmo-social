@@ -40,8 +40,11 @@
 			{@const url = safeWebUrl(node.url)}
 			{@const local = url ? localHref(url) : undefined}
 			{#if local}<a href={local} class={link}>{plain(node)}</a>
-			{:else if url}<a href={url} target="_blank" rel="noopener noreferrer nofollow ugc" class={link}
-					>{plain(node)}</a
+			{:else if url}<a
+					href={url}
+					target="_blank"
+					rel="noopener noreferrer nofollow ugc"
+					class={link}>{plain(node)}</a
 				>
 			{:else}{plain(node)}{/if}
 		{:else}{plain(node)}{/if}

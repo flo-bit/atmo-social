@@ -1,7 +1,14 @@
 <script lang="ts">
 	import type { AppBskyActorDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
-	import { Avatar, Badge, Button, Icon, IconButton, blueskyProfileToProfileData } from '@atmo-dev/kit';
+	import {
+		Avatar,
+		Badge,
+		Button,
+		Icon,
+		IconButton,
+		blueskyProfileToProfileData
+	} from '@atmo-dev/kit';
 	import {
 		Ban,
 		Ellipsis,
@@ -89,7 +96,9 @@
 			</button>
 			<div class="flex items-center gap-2 pt-3">
 				{#if mine}
-					<Button size="sm" variant="secondary" onclick={() => (editing = true)}>Edit profile</Button>
+					<Button size="sm" variant="secondary" onclick={() => (editing = true)}
+						>Edit profile</Button
+					>
 				{:else}
 					{#if canMessage}
 						<IconButton label="Message" size="sm" variant="secondary" onclick={message}>

@@ -13,7 +13,9 @@ const current = (raw: RawPref[]): SavedFeed[] => {
 async function change(fn: (items: SavedFeed[]) => SavedFeed[]) {
 	if (!session.require()) return;
 	try {
-		await session.updatePrefs((raw) => setPref(raw, 'savedFeedsPrefV2', { items: fn(current(raw)) }));
+		await session.updatePrefs((raw) =>
+			setPref(raw, 'savedFeedsPrefV2', { items: fn(current(raw)) })
+		);
 	} catch (e) {
 		toast(errorMessage(e));
 	}

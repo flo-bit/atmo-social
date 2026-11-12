@@ -31,7 +31,7 @@
 	<a
 		data-no-nav
 		href={recordHref(record.uri, creator)}
-		class="flex items-center gap-3 rounded-ui border p-3 line hover:recess"
+		class="flex items-center gap-3 rounded-ui border line p-3 hover:recess"
 	>
 		{#if image}
 			<img src={image} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg object-cover" />

@@ -82,7 +82,9 @@
 
 <PageHeader title="Messages" root>
 	{#if session.signedIn}
-		<Button size="sm" onclick={() => (starting = true)}><Icon img={Plus} size={15} /> New chat</Button>
+		<Button size="sm" onclick={() => (starting = true)}
+			><Icon img={Plus} size={15} /> New chat</Button
+		>
 	{/if}
 </PageHeader>
 
@@ -107,7 +109,7 @@
 						{@const first = others(convo)[0]}
 						<a
 							href="/messages/{convo.id}"
-							class="flex items-center gap-3 border-b px-4 py-3 line hover:recess"
+							class="flex items-center gap-3 border-b line px-4 py-3 hover:recess"
 						>
 							<UserAvatar profile={first} size={46} link={false} />
 							<span class="min-w-0 flex-1">
@@ -141,7 +143,13 @@
 	</Tabs>
 
 	<Modal bind:open={starting} title="New chat">
-		<Input type="search" bind:value={q} placeholder="Search accounts" aria-label="Search accounts" data-autofocus />
+		<Input
+			type="search"
+			bind:value={q}
+			placeholder="Search accounts"
+			aria-label="Search accounts"
+			data-autofocus
+		/>
 		<ul class="mt-3 grid gap-1">
 			{#each results as profile (profile.did)}
 				<li>

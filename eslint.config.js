@@ -34,8 +34,13 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		rules: {
+			// The app is always served from the root, and most links are built from record URIs.
+			'svelte/no-navigation-without-resolve': 'off',
+			// Every flagged Map, Set and URL is a local temporary or a plain cache, never rendered state.
+			'svelte/prefer-svelte-reactivity': 'off',
+			// Lexicon views are open unions that newer servers extend; they are narrowed by $type at use.
+			'@typescript-eslint/no-explicit-any': 'off'
+		}
 	}
 );

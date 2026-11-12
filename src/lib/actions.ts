@@ -9,7 +9,11 @@ import { parseAtUri } from './util/uri.js';
 type PostView = AppBskyFeedDefs.PostView;
 import type { Profile } from './types.js';
 
-export async function createRecord(collection: string, record: Record<string, unknown>, rkey?: string) {
+export async function createRecord(
+	collection: string,
+	record: Record<string, unknown>,
+	rkey?: string
+) {
 	return call('com.atproto.repo.createRecord', {
 		repo: session.did!,
 		collection,
@@ -17,7 +21,12 @@ export async function createRecord(collection: string, record: Record<string, un
 		record: { $type: collection, ...record }
 	});
 }
-export async function putRecord(collection: string, rkey: string, record: Record<string, unknown>, swapRecord?: string) {
+export async function putRecord(
+	collection: string,
+	rkey: string,
+	record: Record<string, unknown>,
+	swapRecord?: string
+) {
 	return call('com.atproto.repo.putRecord', {
 		repo: session.did!,
 		collection,
@@ -29,13 +38,21 @@ export async function putRecord(collection: string, rkey: string, record: Record
 export async function deleteRecord(uri: string) {
 	const p = parseAtUri(uri);
 	if (!p) throw new Error('Invalid record');
-	await call('com.atproto.repo.deleteRecord', { repo: p.repo, collection: p.collection, rkey: p.rkey });
+	await call('com.atproto.repo.deleteRecord', {
+		repo: p.repo,
+		collection: p.collection,
+		rkey: p.rkey
+	});
 }
 const now = () => new Date().toISOString();
 const ref = (post: PostView) => ({ uri: post.uri, cid: post.cid });
 
 /** Apply an optimistic change, run the request, and roll back with a message if it fails. */
-async function optimistic<T>(apply: () => void, revert: () => void, run: () => Promise<T>): Promise<T | undefined> {
+async function optimistic<T>(
+	apply: () => void,
+	revert: () => void,
+	run: () => Promise<T>
+): Promise<T | undefined> {
 	apply();
 	try {
 		return await run();
@@ -175,7 +192,10 @@ export async function toggleMute(profile: Profile) {
 	await optimistic(
 		() => patchProfile(profile.did, { muted: !muted }),
 		() => patchProfile(profile.did, { muted }),
-		() => call(muted ? 'app.bsky.graph.unmuteActor' : 'app.bsky.graph.muteActor', { actor: profile.did })
+		() =>
+			call(muted ? 'app.bsky.graph.unmuteActor' : 'app.bsky.graph.muteActor', {
+				actor: profile.did
+			})
 	);
 	toast(muted ? 'Account unmuted' : 'Account muted');
 }

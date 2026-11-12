@@ -89,13 +89,12 @@
 
 <div
 	data-no-nav
-	class="relative overflow-hidden rounded-ui border bg-black line"
+	class="relative overflow-hidden rounded-ui border line bg-black"
 	style="aspect-ratio:{ratio};max-height:32rem"
 >
 	{#if failed}
 		<div class="grid size-full place-items-center text-sm text-white/70">Video unavailable</div>
 	{:else}
-		<!-- svelte-ignore a11y_media_has_caption -->
 		<video
 			bind:this={video}
 			{poster}

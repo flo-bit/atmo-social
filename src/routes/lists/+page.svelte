@@ -28,7 +28,9 @@
 
 <PageHeader title="Lists" root>
 	{#if session.signedIn}
-		<Button size="sm" onclick={() => (creating = true)}><Icon img={Plus} size={15} /> New list</Button>
+		<Button size="sm" onclick={() => (creating = true)}
+			><Icon img={Plus} size={15} /> New list</Button
+		>
 	{/if}
 </PageHeader>
 

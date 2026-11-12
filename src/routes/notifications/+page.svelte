@@ -80,7 +80,9 @@
 							<div class={entry.unread ? 'bg-accent-500/5' : ''}>
 								<PostItem
 									post={entry.post}
-									replyTo={entry.reason === 'reply' && session.profile ? session.profile : undefined}
+									replyTo={entry.reason === 'reply' && session.profile
+										? session.profile
+										: undefined}
 								/>
 							</div>
 						{:else}
@@ -92,7 +94,7 @@
 									: entry.authors.length === 1
 										? profileHref(first)
 										: '#'}
-								class="flex gap-3 border-b px-4 py-3 line hover:recess {entry.unread
+								class="flex gap-3 border-b line px-4 py-3 hover:recess {entry.unread
 									? 'bg-accent-500/5'
 									: ''}"
 							>

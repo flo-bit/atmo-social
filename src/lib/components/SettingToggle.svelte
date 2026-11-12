@@ -16,7 +16,7 @@
 	} = $props();
 </script>
 
-<label class="flex cursor-pointer items-center gap-4 border-b px-4 py-3 line hover:recess">
+<label class="flex cursor-pointer items-center gap-4 border-b line px-4 py-3 hover:recess">
 	<span class="min-w-0 flex-1">
 		<span class="block text-[15px]">{label}</span>
 		{#if description}<span class="mt-0.5 block text-sm leading-snug muted">{description}</span>{/if}

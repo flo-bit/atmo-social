@@ -13,7 +13,14 @@ export const composer = $state<{
 	onpost?: (uri: string) => void;
 }>({ open: false, text: '' });
 
-export function compose(options: { replyTo?: PostView; quote?: PostView; text?: string; onpost?: (uri: string) => void } = {}) {
+export function compose(
+	options: {
+		replyTo?: PostView;
+		quote?: PostView;
+		text?: string;
+		onpost?: (uri: string) => void;
+	} = {}
+) {
 	if (!session.require()) return;
 	composer.replyTo = options.replyTo;
 	composer.quote = options.quote;

@@ -51,9 +51,14 @@
 <PageHeader title="Muted words and tags" />
 
 {#if session.signedIn}
-	<form class="grid gap-3 border-b px-4 py-4 line" onsubmit={add}>
+	<form class="grid gap-3 border-b line px-4 py-4" onsubmit={add}>
 		<div class="flex gap-2">
-			<Input bind:value placeholder="Word, phrase or #tag" aria-label="Word to mute" maxlength={100} />
+			<Input
+				bind:value
+				placeholder="Word, phrase or #tag"
+				aria-label="Word to mute"
+				maxlength={100}
+			/>
 			<Button type="submit" disabled={!value.trim()}>Mute</Button>
 		</div>
 		<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
@@ -78,7 +83,7 @@
 	</form>
 
 	{#each session.prefs.mutedWords as word (word.id ?? word.value)}
-		<div class="flex items-center gap-3 border-b py-2.5 pr-2 pl-4 line">
+		<div class="flex items-center gap-3 border-b line py-2.5 pr-2 pl-4">
 			<div class="min-w-0 flex-1">
 				<p class="truncate text-[15px] font-medium">{word.value}</p>
 				<p class="text-xs muted">

@@ -1,4 +1,7 @@
-const compactFormat = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const compactFormat = new Intl.NumberFormat('en', {
+	notation: 'compact',
+	maximumFractionDigits: 1
+});
 export const compact = (n: number | undefined) => compactFormat.format(n ?? 0);
 export const plural = (n: number, one: string, many = one + 's') => (n === 1 ? one : many);
 
@@ -29,7 +32,11 @@ export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
 }
 export function day(iso: string): string {
-	return new Date(iso).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
+	return new Date(iso).toLocaleDateString('en', {
+		weekday: 'short',
+		month: 'short',
+		day: 'numeric'
+	});
 }
 export const displayName = (a: { displayName?: string; handle: string }) =>
 	a.displayName?.trim() || a.handle;

@@ -10,6 +10,7 @@
 		createActorSearch,
 		editorJsonToBlueskyPost,
 		graphemeLength,
+		type Editor,
 		type JSONContent
 	} from '@atmo-dev/kit';
 	import { Film, Image as ImageIcon, X } from '@sketchyicons/svelte';
@@ -49,6 +50,11 @@
 	let error = $state('');
 	let imageInput = $state<HTMLInputElement>();
 	let videoInput = $state<HTMLInputElement>();
+	let editor = $state<Editor | null>(null);
+	// The editor mounts after the dialog opens, so focus follows it.
+	$effect(() => {
+		if (composer.open && editor) editor.commands.focus('end');
+	});
 
 	// Fresh state for every opening.
 	let wasOpen = false;
@@ -185,12 +191,18 @@
 	}
 </script>
 
-<Modal bind:open={composer.open} {title} dismissible={!busy} class="max-w-xl p-5 sm:p-6 [&>header]:mb-4">
+<Modal
+	bind:open={composer.open}
+	{title}
+	dismissible={!busy}
+	class="max-w-xl p-5 sm:p-6 [&>header]:mb-4"
+	onOpenAutoFocus={(event) => event.preventDefault()}
+>
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div onpaste={paste} ondrop={drop} ondragover={(e) => e.preventDefault()} onkeydown={keydown}>
 		{#if composer.replyTo}
 			{@const parent = composer.replyTo}
-			<div class="mb-4 flex gap-3 border-b pb-4 line">
+			<div class="mb-4 flex gap-3 border-b line pb-4">
 				<UserAvatar profile={parent.author} size={36} link={false} />
 				<div class="min-w-0 text-sm">
 					<p class="truncate font-semibold">{displayName(parent.author)}</p>
@@ -203,9 +215,10 @@
 
 		<div class="flex gap-3">
 			{#if session.profile}<UserAvatar profile={session.profile} size={36} link={false} />{/if}
-			<div class="min-w-0 flex-1" data-autofocus>
+			<div class="min-w-0 flex-1">
 				<PostComposer
 					bind:value={text}
+					bind:editor
 					{searchActors}
 					maxLength={MAX}
 					disabled={busy}
@@ -245,7 +258,7 @@
 
 		{#if video}
 			<div class="mt-3">
-				<div class="relative overflow-hidden rounded-ui border bg-black line">
+				<div class="relative overflow-hidden rounded-ui border line bg-black">
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video src={video.url} controls class="max-h-72 w-full"></video>
 					<IconButton
@@ -270,7 +283,7 @@
 		{/if}
 
 		{#if link}
-			<div class="mt-3 flex items-center gap-3 rounded-ui border p-2.5 line">
+			<div class="mt-3 flex items-center gap-3 rounded-ui border line p-2.5">
 				{#if link.image}
 					<img src={link.image} alt="" class="size-14 shrink-0 rounded-lg object-cover" />
 				{/if}
@@ -306,7 +319,7 @@
 		{#if error}<p class="red mt-3 text-sm action" role="alert">{error}</p>{/if}
 		{#if missingAlt}<p class="mt-3 text-sm muted">Add a description to every image to post.</p>{/if}
 
-		<div class="mt-4 flex flex-wrap items-center gap-2 border-t pt-4 line">
+		<div class="mt-4 flex flex-wrap items-center gap-2 border-t line pt-4">
 			<input
 				bind:this={imageInput}
 				type="file"

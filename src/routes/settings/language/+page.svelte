@@ -4,16 +4,39 @@
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
 
 	const codes = [
-		'en', 'de', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'fi', 'nb', 'cs', 'tr', 'uk',
-		'ru', 'el', 'he', 'ar', 'fa', 'hi', 'id', 'th', 'vi', 'ko', 'ja', 'zh'
+		'en',
+		'de',
+		'es',
+		'fr',
+		'it',
+		'pt',
+		'nl',
+		'pl',
+		'sv',
+		'da',
+		'fi',
+		'nb',
+		'cs',
+		'tr',
+		'uk',
+		'ru',
+		'el',
+		'he',
+		'ar',
+		'fa',
+		'hi',
+		'id',
+		'th',
+		'vi',
+		'ko',
+		'ja',
+		'zh'
 	];
 	const names = new Intl.DisplayNames(['en'], { type: 'language' });
 	const browser = navigator.language.split('-')[0];
 
 	function toggle(code: string, on: boolean) {
-		const next = on
-			? [...settings.languages, code]
-			: settings.languages.filter((c) => c !== code);
+		const next = on ? [...settings.languages, code] : settings.languages.filter((c) => c !== code);
 		saveSettings({ languages: next.slice(0, 3) });
 	}
 </script>

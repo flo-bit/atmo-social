@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { Subheading, ToggleGroup, ToggleGroupItem, accentColors, baseColors } from '@atmo-dev/kit';
+	import {
+		Subheading,
+		ToggleGroup,
+		ToggleGroupItem,
+		accentColors,
+		baseColors
+	} from '@atmo-dev/kit';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { setTheme, theme, type Theme } from '#lib/state/ui.svelte.js';
 </script>

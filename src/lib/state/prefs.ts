@@ -8,7 +8,12 @@ import type { AppBskyActorDefs } from '@atcute/bluesky';
 export const DISCOVER = 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot';
 
 export type RawPref = { $type: string; [key: string]: any };
-export type SavedFeed = { id: string; type: 'feed' | 'list' | 'timeline'; value: string; pinned: boolean };
+export type SavedFeed = {
+	id: string;
+	type: 'feed' | 'list' | 'timeline';
+	value: string;
+	pinned: boolean;
+};
 export type MutedWord = AppBskyActorDefs.MutedWord;
 export type LabelVisibility = 'ignore' | 'show' | 'warn' | 'hide';
 export type FeedViewPrefs = {
@@ -68,14 +73,19 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 					? LabelPreference.Warn
 					: LabelPreference.Ignore;
 		if (labelerDid) {
-			const byLabeler = moderation.prefsByLabelers as Record<string, { labelPrefs: Record<string, LabelPreference> }>;
+			const byLabeler = moderation.prefsByLabelers as Record<
+				string,
+				{ labelPrefs: Record<string, LabelPreference> }
+			>;
 			(byLabeler[labelerDid] ??= { labelPrefs: {} }).labelPrefs[label] = pref;
 		} else moderation.globalLabelPrefs![label] = pref;
 	}
 
 	return {
 		raw,
-		savedFeeds: saved?.length ? saved.filter((f) => ['feed', 'list', 'timeline'].includes(f.type)) : defaultFeeds(),
+		savedFeeds: saved?.length
+			? saved.filter((f) => ['feed', 'list', 'timeline'].includes(f.type))
+			: defaultFeeds(),
 		adultContentEnabled,
 		labels,
 		labelers: ((find(raw, 'labelersPref')?.labelers ?? []) as { did: string }[]).map((l) => l.did),
@@ -93,7 +103,12 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 }
 
 /** Replace (or add) the single preference of a type, preserving everything else. */
-export function setPref(raw: RawPref[], type: string, value: Record<string, unknown> | null, match?: (p: RawPref) => boolean) {
+export function setPref(
+	raw: RawPref[],
+	type: string,
+	value: Record<string, unknown> | null,
+	match?: (p: RawPref) => boolean
+) {
 	const $type = `app.bsky.actor.defs#${type}`;
 	const rest = raw.filter((p) => !(p.$type === $type && (!match || match(p))));
 	return value ? [...rest, { $type, ...value }] : rest;

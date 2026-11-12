@@ -10,7 +10,12 @@ export const others = (convo: Convo) => {
 };
 export function convoName(convo: Convo): string {
 	const group = convo.kind as { name?: string } | undefined;
-	return group?.name || others(convo).map((m) => m.displayName || m.handle).join(', ');
+	return (
+		group?.name ||
+		others(convo)
+			.map((m) => m.displayName || m.handle)
+			.join(', ')
+	);
 }
 export function preview(message: Convo['lastMessage'], convo: Convo): string {
 	if (!message) return 'No messages yet';
@@ -18,6 +23,10 @@ export function preview(message: Convo['lastMessage'], convo: Convo): string {
 	if (message.$type !== 'chat.bsky.convo.defs#messageView') return 'Conversation updated';
 	const mine = message.sender.did === session.did;
 	const sender = convo.members.find((m) => m.did === message.sender.did);
-	const prefix = mine ? 'You: ' : convo.members.length > 2 && sender ? `${sender.displayName || sender.handle}: ` : '';
+	const prefix = mine
+		? 'You: '
+		: convo.members.length > 2 && sender
+			? `${sender.displayName || sender.handle}: `
+			: '';
 	return prefix + (message.text || (message.embed ? 'Shared a post' : ''));
 }

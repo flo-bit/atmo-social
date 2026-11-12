@@ -86,14 +86,16 @@
 
 <PageHeader
 	title={data ? data.displayName || data.handle : 'Profile'}
-	subtitle={data ? `${compact(data.postsCount)} ${plural(data.postsCount ?? 0, 'post')}` : undefined}
+	subtitle={data
+		? `${compact(data.postsCount)} ${plural(data.postsCount ?? 0, 'post')}`
+		: undefined}
 	root={mine}
 />
 
 {#if data && shadow}
 	<ProfileHeader profile={data} onchanged={() => profile.reload()} />
 	{#if shadow.blocking || shadow.blockedBy}
-		<p class="border-t px-6 py-14 text-center text-sm line muted">
+		<p class="border-t line px-6 py-14 text-center text-sm muted">
 			{shadow.blocking ? 'You have blocked this account.' : 'This account has blocked you.'}
 		</p>
 	{:else}

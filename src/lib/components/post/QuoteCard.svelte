@@ -29,7 +29,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div data-quote class="cursor-pointer rounded-ui border p-3 line hover:recess" onclick={open}>
+<div data-quote class="cursor-pointer rounded-ui border line p-3 hover:recess" onclick={open}>
 	{#if hidden && !revealed}
 		<div class="flex items-center justify-between gap-3">
 			<span class="text-sm muted">{causeLabel(ui.blurs[0] ?? ui.filters[0])}</span>
@@ -44,14 +44,18 @@
 	{:else}
 		<div class="flex min-w-0 items-center gap-2 text-sm">
 			<UserAvatar profile={record.author} size={18} link={false} />
-			<a href={href} class="min-w-0 truncate">
+			<a {href} class="min-w-0 truncate">
 				<span class="font-medium">{displayName(record.author)}</span>
 				<span class="muted">@{record.author.handle}</span>
 			</a>
 			<span class="shrink-0 muted">· {ago(value.createdAt ?? record.indexedAt)}</span>
 		</div>
 		{#if value.text}
-			<Text text={value.text} facets={value.facets} class="mt-1 line-clamp-6 text-sm leading-snug" />
+			<Text
+				text={value.text}
+				facets={value.facets}
+				class="mt-1 line-clamp-6 text-sm leading-snug"
+			/>
 		{/if}
 		{#if record.embeds?.[0]}
 			<div class="mt-2">

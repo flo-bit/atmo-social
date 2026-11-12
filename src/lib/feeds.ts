@@ -45,7 +45,11 @@ async function fetchPage(source: FeedSource, cursor: string | undefined): Promis
 			return { items: r.feed, cursor: r.cursor };
 		}
 		case 'likes': {
-			const r = await get('app.bsky.feed.getActorLikes', { actor: source.actor, limit: LIMIT, cursor });
+			const r = await get('app.bsky.feed.getActorLikes', {
+				actor: source.actor,
+				limit: LIMIT,
+				cursor
+			});
 			return { items: r.feed, cursor: r.cursor };
 		}
 		case 'search': {

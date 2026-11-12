@@ -28,7 +28,10 @@
 </script>
 
 {#snippet gate()}
-	<div data-no-nav class="flex items-center justify-between gap-3 rounded-ui border px-3 py-2.5 line">
+	<div
+		data-no-nav
+		class="flex items-center justify-between gap-3 rounded-ui border line px-3 py-2.5"
+	>
 		<span class="text-sm muted">{blurLabel}</span>
 		{#if !noOverride}
 			<button
@@ -87,7 +90,7 @@
 		{#if !nested}<QuoteCard record={embed.record} />{/if}
 	{:else if ['app.bsky.embed.record#viewNotFound', 'app.bsky.embed.record#viewBlocked', 'app.bsky.embed.record#viewDetached'].includes(embed.record?.$type)}
 		{#if !nested}
-			<p class="rounded-ui border px-3 py-2.5 text-sm line muted">
+			<p class="rounded-ui border line px-3 py-2.5 text-sm muted">
 				{embed.record.$type.endsWith('viewBlocked')
 					? 'Blocked post'
 					: embed.record.$type.endsWith('viewDetached')

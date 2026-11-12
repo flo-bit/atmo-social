@@ -34,7 +34,10 @@
 		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 text-[13px] muted hover:text-base-950 disabled:cursor-default disabled:opacity-40 dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
 
-<div data-no-nav class="flex items-center justify-between {large ? 'px-2 py-1' : 'mt-1.5 max-w-md'}">
+<div
+	data-no-nav
+	class="flex items-center justify-between {large ? 'px-2 py-1' : 'mt-1.5 max-w-md'}"
+>
 	<button
 		type="button"
 		class={button}

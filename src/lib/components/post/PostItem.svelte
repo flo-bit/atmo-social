@@ -43,7 +43,8 @@
 
 	function open(event: MouseEvent) {
 		const target = event.target as HTMLElement;
-		if (target.closest('a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]')) return;
+		if (target.closest('a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]'))
+			return;
 		if (getSelection()?.toString()) return;
 		if (event.metaKey || event.ctrlKey) window.open(href, '_blank');
 		else void goto(href);
@@ -56,7 +57,7 @@
 {#if !isDeleted(post.uri)}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<article
-		class="relative cursor-pointer px-4 line hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {border &&
+		class="relative cursor-pointer line px-4 hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {border &&
 		!lineBelow
 			? 'border-b'
 			: ''}"
@@ -110,7 +111,7 @@
 				{#if ui.blurs.length}
 					<div
 						data-no-nav
-						class="mt-1.5 flex items-center justify-between gap-3 rounded-ui border px-3 py-2 line"
+						class="mt-1.5 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2"
 					>
 						<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
 						{#if !ui.noOverride}

@@ -15,7 +15,7 @@
 <PageHeader title="Settings" root />
 
 {#if session.profile}
-	<div class="flex items-center gap-3 border-b px-4 py-4 line">
+	<div class="flex items-center gap-3 border-b line px-4 py-4">
 		<UserAvatar profile={session.profile} size={52} />
 		<a href={profileHref(session.profile)} class="min-w-0 flex-1">
 			<span class="block truncate font-semibold">{displayName(session.profile)}</span>
@@ -24,7 +24,7 @@
 		<Button variant="secondary" size="sm" onclick={() => session.signOut()}>Sign out</Button>
 	</div>
 {:else if !session.signedIn}
-	<div class="flex items-center justify-between gap-3 border-b px-4 py-4 line">
+	<div class="flex items-center justify-between gap-3 border-b line px-4 py-4">
 		<p class="text-sm muted">Not signed in</p>
 		<Button size="sm" onclick={() => (session.loginOpen = true)}>Sign in</Button>
 	</div>

@@ -31,7 +31,11 @@ const profileContexts = {
 } as const;
 
 // Malformed or unexpected views must never break rendering.
-export function postUi(post: unknown, context: keyof typeof postContexts, options: ModerationOptions) {
+export function postUi(
+	post: unknown,
+	context: keyof typeof postContexts,
+	options: ModerationOptions
+) {
 	try {
 		return getDisplayRestrictions(moderatePost(post as any, options), postContexts[context]);
 	} catch {
@@ -44,7 +48,10 @@ export function profileUi(
 	options: ModerationOptions
 ) {
 	try {
-		return getDisplayRestrictions(moderateProfile(profile as any, options), profileContexts[context]);
+		return getDisplayRestrictions(
+			moderateProfile(profile as any, options),
+			profileContexts[context]
+		);
 	} catch {
 		return NONE;
 	}
