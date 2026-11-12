@@ -1,0 +1,46 @@
+<script lang="ts">
+	import type { AppBskyFeedDefs } from '@atcute/bluesky';
+	import { Icon, IconButton } from '@atmo-dev/kit';
+	import { Pin, Plus, Rss } from '@sketchyicons/svelte';
+	import { removeFeed, savedFeed, saveFeed } from '#lib/saved-feeds.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { compact } from '#lib/util/format.js';
+	import { recordHref } from '#lib/util/uri.js';
+
+	let { feed }: { feed: AppBskyFeedDefs.GeneratorView } = $props();
+	let saved = $derived(savedFeed(feed.uri));
+</script>
+
+<div class="flex gap-3 border-b px-4 py-3 line">
+	<a href={recordHref(feed.uri, feed.creator)} class="flex min-w-0 flex-1 gap-3">
+		{#if feed.avatar}
+			<img src={feed.avatar} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg object-cover" />
+		{:else}
+			<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
+				<Icon img={Rss} size={20} />
+			</span>
+		{/if}
+		<span class="min-w-0 flex-1">
+			<span class="block truncate text-[15px] leading-snug font-semibold">{feed.displayName}</span>
+			<span class="block truncate text-sm muted">
+				by @{feed.creator.handle}{feed.likeCount ? ` · ${compact(feed.likeCount)} likes` : ''}
+			</span>
+			{#if feed.description}
+				<span class="mt-1 line-clamp-2 block text-sm leading-snug wrap-anywhere"
+					>{feed.description}</span
+				>
+			{/if}
+		</span>
+	</a>
+	{#if session.signedIn}
+		<IconButton
+			label={saved ? 'Remove from my feeds' : 'Add to my feeds'}
+			size="sm"
+			class={saved ? 'action' : ''}
+			aria-pressed={!!saved}
+			onclick={() => (saved ? removeFeed(feed.uri) : saveFeed(feed.uri, 'feed', true))}
+		>
+			<Icon img={saved ? Pin : Plus} size={18} />
+		</IconButton>
+	{/if}
+</div>

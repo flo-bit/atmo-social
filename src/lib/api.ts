@@ -125,3 +125,23 @@ export function errorMessage(e: unknown): string {
 	if (e instanceof Error) return e.name === 'TypeError' ? 'Network error' : e.message;
 	return 'Something went wrong';
 }
+
+const dids = new Map<string, Promise<string>>();
+/** Resolve a handle from a route to its DID; record URIs are only reliable with DIDs. */
+export function resolveDid(actor: string): Promise<string> {
+	if (actor.startsWith('did:')) return Promise.resolve(actor);
+	let pending = dids.get(actor);
+	if (!pending) {
+		pending = fetch(
+			`https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(actor)}`
+		).then(async (res) => {
+			const body = await res.json().catch(() => ({}));
+			if (!res.ok || typeof body.did !== 'string')
+				throw new ApiError('NotFound', 'Account not found', res.status);
+			return body.did as string;
+		});
+		pending.catch(() => dids.delete(actor));
+		dids.set(actor, pending);
+	}
+	return pending;
+}

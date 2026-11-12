@@ -28,7 +28,7 @@
 		onreply?: (uri: string) => void;
 	} = $props();
 
-	let state = $derived(postState(post));
+	let shadow = $derived(postState(post));
 	let size = $derived(large ? 20 : 17);
 	const button =
 		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 text-[13px] muted hover:text-base-950 disabled:cursor-default disabled:opacity-40 dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
@@ -38,12 +38,12 @@
 	<button
 		type="button"
 		class={button}
-		aria-label="Reply ({state.replyCount})"
+		aria-label="Reply ({shadow.replyCount})"
 		disabled={post.viewer?.replyDisabled}
 		onclick={() => compose({ replyTo: post, onpost: onreply })}
 	>
 		<Icon img={MessageCircle} {size} />
-		{#if state.replyCount && !large}<span>{compact(state.replyCount)}</span>{/if}
+		{#if shadow.replyCount && !large}<span>{compact(shadow.replyCount)}</span>{/if}
 	</button>
 
 	<Menu
@@ -51,7 +51,7 @@
 		align="start"
 		items={[
 			{
-				label: state.repost ? 'Undo repost' : 'Repost',
+				label: shadow.repost ? 'Undo repost' : 'Repost',
 				icon: Repeat2,
 				onselect: () => toggleRepost(post)
 			},
@@ -66,42 +66,42 @@
 			<button
 				{...props}
 				type="button"
-				class="{button} {state.repost ? 'action' : ''}"
-				aria-label="Repost or quote ({state.repostCount})"
-				aria-pressed={!!state.repost}
+				class="{button} {shadow.repost ? 'action' : ''}"
+				aria-label="Repost or quote ({shadow.repostCount})"
+				aria-pressed={!!shadow.repost}
 			>
 				<Icon img={Repeat2} {size} />
-				{#if state.repostCount && !large}<span>{compact(state.repostCount)}</span>{/if}
+				{#if shadow.repostCount && !large}<span>{compact(shadow.repostCount)}</span>{/if}
 			</button>
 		{/snippet}
 	</Menu>
 
 	<button
 		type="button"
-		class="{button} {state.like ? 'red action' : ''}"
-		aria-label="Like ({state.likeCount})"
-		aria-pressed={!!state.like}
+		class="{button} {shadow.like ? 'red action' : ''}"
+		aria-label="Like ({shadow.likeCount})"
+		aria-pressed={!!shadow.like}
 		onclick={() => toggleLike(post)}
 	>
-		<Icon img={Heart} {size} fill={state.like ? 'currentColor' : 'none'} />
-		{#if state.likeCount && !large}<span>{compact(state.likeCount)}</span>{/if}
+		<Icon img={Heart} {size} fill={shadow.like ? 'currentColor' : 'none'} />
+		{#if shadow.likeCount && !large}<span>{compact(shadow.likeCount)}</span>{/if}
 	</button>
 
 	<button
 		type="button"
-		class="{button} {state.bookmarked ? 'action' : ''}"
-		aria-label={state.bookmarked ? 'Remove from saved' : 'Save'}
-		aria-pressed={state.bookmarked}
+		class="{button} {shadow.bookmarked ? 'action' : ''}"
+		aria-label={shadow.bookmarked ? 'Remove from saved' : 'Save'}
+		aria-pressed={shadow.bookmarked}
 		onclick={() => toggleBookmark(post)}
 	>
-		<Icon img={Bookmark} {size} fill={state.bookmarked ? 'currentColor' : 'none'} />
+		<Icon img={Bookmark} {size} fill={shadow.bookmarked ? 'currentColor' : 'none'} />
 	</button>
 
 	<button type="button" class={button} aria-label="Share" onclick={() => share(postHref(post))}>
 		<Icon img={Share} {size} />
 	</button>
 
-	<Menu label="More" items={postMenu(post, state)}>
+	<Menu label="More" items={postMenu(post, shadow)}>
 		{#snippet trigger({ props })}
 			<button {...props} type="button" class={button} aria-label="More">
 				<Icon img={Ellipsis} {size} />

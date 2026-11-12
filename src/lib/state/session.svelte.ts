@@ -7,6 +7,8 @@ import {
 import { auth } from '../atproto.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
+import { dropQueries } from './query.svelte.js';
+import { clearShadows } from './shadow.svelte.js';
 import { parsePrefs, type Prefs, type RawPref } from './prefs.js';
 import { toast } from './toast.svelte.js';
 
@@ -54,6 +56,8 @@ class Session {
 			setHandler(user.agent);
 			if (changed) {
 				dropPagers();
+				dropQueries();
+				clearShadows();
 				this.did = user.did;
 				this.profile = null;
 				this.prefs = parsePrefs([]);

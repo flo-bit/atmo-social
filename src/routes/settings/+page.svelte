@@ -1,0 +1,44 @@
+<script lang="ts">
+	import { Button } from '@atmo-dev/kit';
+	import { Image, Languages, ListFilter, Palette, ShieldCheck } from '@sketchyicons/svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
+	import SettingLink from '#lib/components/SettingLink.svelte';
+	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { session } from '#lib/state/session.svelte.js';
+	import { theme } from '#lib/state/ui.svelte.js';
+	import { displayName } from '#lib/util/format.js';
+	import { profileHref } from '#lib/util/uri.js';
+</script>
+
+<svelte:head><title>Settings · Atmo Social</title></svelte:head>
+
+<PageHeader title="Settings" root />
+
+{#if session.profile}
+	<div class="flex items-center gap-3 border-b px-4 py-4 line">
+		<UserAvatar profile={session.profile} size={52} />
+		<a href={profileHref(session.profile)} class="min-w-0 flex-1">
+			<span class="block truncate font-semibold">{displayName(session.profile)}</span>
+			<span class="block truncate text-sm muted">@{session.profile.handle}</span>
+		</a>
+		<Button variant="secondary" size="sm" onclick={() => session.signOut()}>Sign out</Button>
+	</div>
+{:else if !session.signedIn}
+	<div class="flex items-center justify-between gap-3 border-b px-4 py-4 line">
+		<p class="text-sm muted">Not signed in</p>
+		<Button size="sm" onclick={() => (session.loginOpen = true)}>Sign in</Button>
+	</div>
+{/if}
+
+<SettingLink
+	href="/settings/appearance"
+	label="Appearance"
+	icon={Palette}
+	detail={theme.mode === 'system' ? 'System' : theme.mode === 'dark' ? 'Dark' : 'Light'}
+/>
+<SettingLink href="/settings/content-and-media" label="Content and media" icon={Image} />
+{#if session.signedIn}
+	<SettingLink href="/settings/following-feed" label="Following feed" icon={ListFilter} />
+	<SettingLink href="/settings/language" label="Languages" icon={Languages} />
+	<SettingLink href="/moderation" label="Moderation" icon={ShieldCheck} />
+{/if}

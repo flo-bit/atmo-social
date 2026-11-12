@@ -1,4 +1,4 @@
-import type { AppBskyActorDefs, AppBskyFeedDefs } from '@atcute/bluesky';
+import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { errorMessage, post as call } from './api.js';
 import { patchPost, patchProfile, postState, profileState } from './state/shadow.svelte.js';
 import { session } from './state/session.svelte.js';
@@ -7,7 +7,7 @@ import { toast } from './state/toast.svelte.js';
 import { parseAtUri } from './util/uri.js';
 
 type PostView = AppBskyFeedDefs.PostView;
-type Profile = AppBskyActorDefs.ProfileViewBasic | AppBskyActorDefs.ProfileView;
+import type { Profile } from './types.js';
 
 export async function createRecord(collection: string, record: Record<string, unknown>, rkey?: string) {
 	return call('com.atproto.repo.createRecord', {

@@ -1,5 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { AppBskyActorDefs, AppBskyFeedDefs } from '@atcute/bluesky';
+import type { AppBskyFeedDefs } from '@atcute/bluesky';
+import type { Profile } from '../types.js';
 
 /**
  * Local overrides for viewer state. Server views are immutable snapshots that appear in many
@@ -57,12 +58,7 @@ export function postState(post: AppBskyFeedDefs.PostView) {
 }
 export const isDeleted = (uri: string) => posts.get(uri)?.deleted === true;
 
-type AnyProfile =
-	| AppBskyActorDefs.ProfileViewBasic
-	| AppBskyActorDefs.ProfileView
-	| AppBskyActorDefs.ProfileViewDetailed;
-
-export function profileState(profile: AnyProfile) {
+export function profileState(profile: Profile) {
 	const s = profiles.get(profile.did);
 	const viewer = profile.viewer;
 	const following = s?.following !== undefined ? s.following : (viewer?.following ?? null);
@@ -73,8 +69,8 @@ export function profileState(profile: AnyProfile) {
 		blockedBy: viewer?.blockedBy ?? false,
 		muted: s?.muted ?? viewer?.muted ?? false,
 		followersCount:
-			'followersCount' in profile
-				? adjust(profile.followersCount, viewer?.following, following)
-				: undefined
+			profile.followersCount === undefined
+				? undefined
+				: adjust(profile.followersCount, viewer?.following, following)
 	};
 }
