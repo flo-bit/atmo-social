@@ -23,9 +23,11 @@ test('home shows the public feed and opens a thread', async () => {
 		// Scroll, open a post, go back: the list and scroll position are restored.
 		await page.mouse.wheel(0, 1500);
 		await page.waitForTimeout(500);
+		const target = page.locator('article').nth(4);
+		// Measure once the click target is in view; clicking would otherwise scroll first.
+		await target.scrollIntoViewIfNeeded();
 		const before = await page.evaluate(() => scrollY);
 		assert.ok(before > 500);
-		const target = page.locator('article').nth(4);
 		await target
 			.locator('p')
 			.first()
