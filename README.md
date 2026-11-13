@@ -83,6 +83,23 @@ Screens render from cache first and refresh in the background.
   mouse press, loads the threads of posts being read, and warms the main tabs after start.
   It backs off when the browser asks to save data.
 
+## Link embeds
+
+Links to known kinds of records are shown as richer embeds instead of a link card. They
+are matched on the URL alone, so they work for posts made from any client, and each one
+is loaded only when it first appears.
+
+- **Events**: atmo.rsvp event links show date, place and attendees, with RSVP buttons.
+- **Tangled strings**: shared code snippets, syntax-highlighted.
+
+To add one, create a folder in `src/lib/embeds/` whose `index.ts` exports an
+`EmbedHandler` (a URL matcher plus a lazily imported component that receives
+`EmbedProps`), and list it in `src/lib/embeds/registry.ts`. If the content cannot be
+loaded, the component calls `onfail()` and the ordinary link card is shown.
+
+Post text also renders `inline code` and fenced code blocks, highlighted with
+highlight.js grammars (`src/lib/code/`, `CodeBlock.svelte`).
+
 ## Structure
 
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling

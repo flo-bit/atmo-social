@@ -1,5 +1,8 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
 	import { ExternalEmbed, resolveExternalEmbed, safeHttpUrl } from '@atmo-dev/kit';
+	import { matchEmbed } from '#lib/embeds/registry.js';
+	import type { EmbedProps } from '#lib/embeds/types.js';
 	import { localHref } from '#lib/util/uri.js';
 
 	let {
@@ -29,10 +32,33 @@
 		}
 	});
 	let failed = $state(false);
+
+	// Links to known kinds of records get a richer embed; see lib/embeds/registry.ts.
+	let unavailable = $state('');
+	let custom = $derived(unavailable === external.uri ? null : matchEmbed(external));
+	let Custom = $state.raw<Component<EmbedProps<any>> | null>(null);
+	$effect(() => {
+		const match = custom;
+		Custom = null;
+		if (!match) return;
+		let cancelled = false;
+		match.handler
+			.load()
+			.then((module) => !cancelled && (Custom = module.default))
+			.catch(() => !cancelled && (unavailable = external.uri));
+		return () => {
+			cancelled = true;
+		};
+	});
 	let image = $derived(!failed && embed.image ? safeHttpUrl(embed.image) : undefined);
 </script>
 
-{#if player}
+{#if custom && Custom}
+	<Custom ref={custom.ref} {external} onfail={() => (unavailable = external.uri)} />
+{:else if custom && !unavailable}
+	<!-- The embed's code is on its way; hold a place rather than flash the plain card. -->
+	<div class="h-36 animate-pulse rounded-ui border line recess motion-reduce:animate-none"></div>
+{:else if player}
 	<div data-no-nav><ExternalEmbed {embed} /></div>
 {:else if url}
 	<a

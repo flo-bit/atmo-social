@@ -57,6 +57,7 @@
 		</div>
 		{#if value.text}
 			<Text
+				blocks={false}
 				text={value.text}
 				facets={value.facets}
 				class="mt-1 line-clamp-6 text-sm leading-snug"
