@@ -3,6 +3,10 @@
 	export type MenuItem = {
 		label: string;
 		icon?: IconNode;
+		/** Small picture shown instead of the icon, e.g. a feed's avatar. */
+		image?: string;
+		/** Marks the current choice in a list of options. */
+		checked?: boolean;
 		onselect?: () => void;
 		href?: string;
 		destructive?: boolean;
@@ -15,6 +19,7 @@
 	import type { Snippet } from 'svelte';
 	import { DropdownMenu } from 'bits-ui';
 	import { Button, Icon } from '@atmo-dev/kit';
+	import { Check } from '@sketchyicons/svelte';
 
 	let {
 		items,
@@ -53,15 +58,21 @@
 							{...props}
 							href={item.href}
 							variant="ghost"
-							class="min-h-10 w-full justify-start gap-3 px-3 text-sm text-base-950 outline-none data-highlighted:recess dark:text-base-50 {item.destructive
+							class="min-h-10 w-full justify-start gap-3 px-3 py-2 text-sm text-base-950 outline-none data-highlighted:recess dark:text-base-50 {item.destructive
 								? 'red text-accent-700 dark:text-accent-300'
 								: ''}"
 						>
-							{#if item.icon}<Icon
-									img={item.icon}
-									size={18}
-									class={item.destructive ? '' : 'muted'}
-								/>{/if}{item.label}
+							{#if item.image}
+								<img src={item.image} alt="" class="size-6 shrink-0 rounded-md object-cover" />
+							{:else if item.icon}
+								<span
+									class="grid size-6 shrink-0 place-items-center {item.destructive ? '' : 'muted'}"
+								>
+									<Icon img={item.icon} size={18} />
+								</span>
+							{/if}
+							<span class="min-w-0 flex-1 text-left leading-snug">{item.label}</span>
+							{#if item.checked}<Icon img={Check} size={17} class="shrink-0 action" />{/if}
 						</Button>
 					{/snippet}
 				</DropdownMenu.Item>

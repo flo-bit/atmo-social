@@ -10,6 +10,7 @@
 		type FeedItem,
 		type FeedSource
 	} from '#lib/feeds.js';
+	import type { Feedback } from '#lib/feed-feedback.js';
 	import { postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import InfiniteList from '../InfiniteList.svelte';
@@ -104,6 +105,11 @@
 		return () => clearInterval(timer);
 	});
 
+	const feedbackFor = (item: FeedItem): Feedback | undefined =>
+		source.type === 'feed'
+			? { feed: source.uri, feedContext: item.feedContext, reqId: item.reqId }
+			: undefined;
+
 	export async function refresh() {
 		hasNew = false;
 		scrollTo({ top: 0 });
@@ -125,9 +131,14 @@
 {#each rows as row (row.key)}
 	{#if row.parent}
 		<PostItem post={row.parent} lineBelow replyTo={row.item.reply?.grandparentAuthor} />
-		<PostItem post={row.item.post} lineAbove />
+		<PostItem post={row.item.post} lineAbove feedback={feedbackFor(row.item)} />
 	{:else}
-		<PostItem post={row.item.post} reason={row.item.reason} replyTo={row.replyTo} />
+		<PostItem
+			post={row.item.post}
+			reason={row.item.reason}
+			replyTo={row.replyTo}
+			feedback={feedbackFor(row.item)}
+		/>
 	{/if}
 {/each}
 <InfiniteList {pager} {empty} />

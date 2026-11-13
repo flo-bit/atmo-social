@@ -21,7 +21,6 @@
 		LogIn,
 		Menu,
 		MessageCircle,
-		Rss,
 		Search,
 		Settings,
 		SquarePen,
@@ -78,19 +77,13 @@
 	let items = $derived.by((): IconRailItem[] => {
 		const home = { label: 'Home', icon: House, href: '/', active: path === '/' };
 		const search = { label: 'Search', icon: Search, href: '/search', active: at('/search') };
-		const feeds = {
-			label: 'Feeds',
-			icon: Rss,
-			href: '/feeds',
-			active: at('/feeds') || at('/lists')
-		};
 		const settings = {
 			label: 'Settings',
 			icon: Settings,
 			href: '/settings',
 			active: at('/settings') || at('/moderation')
 		};
-		if (!session.signedIn) return [home, search, feeds, settings];
+		if (!session.signedIn) return [home, search, settings];
 		return [
 			home,
 			search,
@@ -108,7 +101,6 @@
 				active: at('/messages'),
 				badge: session.unreadMessages || false
 			},
-			feeds,
 			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
 			{
 				label: 'Profile',

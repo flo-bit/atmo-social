@@ -41,7 +41,8 @@ body {
 /* Kit tabs as a page-level bar: one scrollable row above full-width content. */
 .tabs-bar > [role='tablist'] {
 	flex-wrap: nowrap;
-	width: auto;
+	width: fit-content;
+	max-width: calc(100% - 1.5rem);
 	margin: 0.625rem 0.75rem;
 	overflow-x: auto;
 	scrollbar-width: none;
@@ -51,6 +52,8 @@ body {
 }
 .tabs-bar > [role='tabpanel'] {
 	padding-top: 0;
+	/* Switching to a shorter tab must not pull the page up. */
+	min-height: 100dvh;
 	border-top: 1px solid
 		light-dark(var(--base-300), color-mix(in srgb, var(--base-800) 80%, var(--base-950)));
 }

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { ExternalEmbed } from '@atmo-dev/kit';
 	import Embed from './Embed.svelte';
 	import Gallery from './Gallery.svelte';
 	import Images from './Images.svelte';
+	import LinkEmbed from './LinkEmbed.svelte';
 	import Video from './Video.svelte';
 	import QuoteCard from './QuoteCard.svelte';
 	import RecordCard from './RecordCard.svelte';
@@ -75,17 +75,7 @@
 		</div>
 	{/if}
 {:else if type === 'app.bsky.embed.external#view'}
-	<div data-no-nav>
-		<ExternalEmbed
-			embed={{
-				type: 'external',
-				uri: embed.external.uri,
-				title: embed.external.title,
-				description: embed.external.description,
-				image: gated ? undefined : embed.external.thumb
-			}}
-		/>
-	</div>
+	<LinkEmbed external={embed.external} hideImage={gated} />
 {:else if type === 'app.bsky.embed.record#view'}
 	{#if embed.record?.$type === 'app.bsky.embed.record#viewRecord'}
 		{#if !nested}<QuoteCard record={embed.record} />{/if}

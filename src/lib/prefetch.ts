@@ -231,15 +231,17 @@ const saveData = () =>
 	(navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
 let observer: IntersectionObserver | undefined;
-const watched = new WeakMap<Element, { post: PostView; timer?: ReturnType<typeof setTimeout> }>();
+const watched = new WeakMap<
+	Element,
+	{ post: PostView; onread?: () => void; timer?: ReturnType<typeof setTimeout> }
+>();
 
 /**
- * Attachment for a post row: once it has been on screen for a moment, load its thread so
- * opening it needs no request.
+ * Attachment for a post row: once it has been on screen for a moment, it counts as read
+ * (`onread`) and its thread is loaded so opening it needs no request.
  */
-export function prefetchWhenRead(post: PostView) {
+export function whenRead(post: PostView, onread?: () => void) {
 	return (node: Element) => {
-		if (saveData()) return;
 		observer ??= new IntersectionObserver(
 			(entries) => {
 				for (const entry of entries) {
@@ -250,8 +252,9 @@ export function prefetchWhenRead(post: PostView) {
 					state.timer = setTimeout(() => {
 						observer!.unobserve(entry.target);
 						const { post } = state;
+						state.onread?.();
 						const rkey = parseAtUri(post.uri)?.rkey;
-						if (!rkey) return;
+						if (!rkey || saveData()) return;
 						seedPost(post);
 						queue.push(() => prefetch(...threadQuery(actorId(post.author), rkey)));
 						if (queue.length > 12) queue.shift();
@@ -261,7 +264,7 @@ export function prefetchWhenRead(post: PostView) {
 			},
 			{ threshold: 0.5 }
 		);
-		watched.set(node, { post });
+		watched.set(node, { post, onread });
 		observer.observe(node);
 		return () => {
 			clearTimeout(watched.get(node)?.timer);

@@ -1,15 +1,17 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs, AppBskyGraphDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
-	import { Button, Tabs } from '@atmo-dev/kit';
+	import { Button, Subheading, Tabs } from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
 	import FeedCard from '#lib/components/FeedCard.svelte';
+	import FeedsManager from '#lib/components/FeedsManager.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import ListCard from '#lib/components/ListCard.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import ProfileHeader from '#lib/components/ProfileHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
+	import { feedPager } from '#lib/feeds.js';
 	import { profileQuery } from '#lib/prefetch.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
@@ -28,7 +30,7 @@
 		{ value: 'media', label: 'Media' },
 		{ value: 'videos', label: 'Videos' },
 		...(mine ? [{ value: 'likes', label: 'Likes' }] : []),
-		...(data?.associated?.feedgens ? [{ value: 'feeds', label: 'Feeds' }] : []),
+		...(mine || data?.associated?.feedgens ? [{ value: 'feeds', label: 'Feeds' }] : []),
 		...(data?.associated?.lists ? [{ value: 'lists', label: 'Lists' }] : []),
 		...(data?.associated?.starterPacks ? [{ value: 'packs', label: 'Starter packs' }] : [])
 	]);
@@ -74,6 +76,32 @@
 					})
 			)
 	);
+
+	// With the first tab in, load the others so switching between them never waits.
+	$effect(() => {
+		if (!data || !shadow || shadow.blocking || shadow.blockedBy) return;
+		const did = data.did;
+		const author = (filter: string) => feedPager({ type: 'author', actor: did, filter });
+		if (!author(filters.posts).loaded) return;
+		const rest = [
+			author(filters.replies),
+			author(filters.media),
+			author(filters.videos),
+			...(mine ? [feedPager({ type: 'likes', actor: did })] : []),
+			...(tabs.some((t) => t.value === 'feeds') && feeds ? [feeds] : []),
+			...(tabs.some((t) => t.value === 'lists') && lists ? [lists] : []),
+			...(tabs.some((t) => t.value === 'packs') && packs ? [packs] : [])
+		];
+		const timers = rest.map((pager, order) =>
+			setTimeout(
+				() => {
+					if (!pager.loaded && !pager.loading) void pager.more();
+				},
+				100 + order * 100
+			)
+		);
+		return () => timers.forEach(clearTimeout);
+	});
 </script>
 
 <svelte:head>
@@ -95,6 +123,14 @@
 							<PostFeed source={{ type: 'author', actor: data.did, filter: filters[value] }} />
 						{:else if value === 'likes'}
 							<PostFeed source={{ type: 'likes', actor: data.did }} empty="No likes yet" />
+						{:else if value === 'feeds' && mine}
+							<FeedsManager />
+							{#if feeds && data.associated?.feedgens}
+								<Subheading class="px-4 pt-5 pb-2">Created by you</Subheading>
+								<InfiniteList pager={feeds} key={(feed) => feed.uri}>
+									{#snippet item(feed)}<FeedCard {feed} />{/snippet}
+								</InfiniteList>
+							{/if}
 						{:else if value === 'feeds' && feeds}
 							<InfiniteList pager={feeds} key={(feed) => feed.uri} empty="No feeds">
 								{#snippet item(feed)}<FeedCard {feed} />{/snippet}

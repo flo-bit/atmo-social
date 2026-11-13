@@ -15,7 +15,7 @@ service directly from the browser; there is no server component.
 - Profiles with tabs, follow/mute/block, list membership, editing and messaging
 - Search (posts, people, feeds), trending topics, hashtags
 - Notifications with grouping and a mentions filter
-- Feeds (saved, pinned, reordering, discovery) and feed pages; lists are reached from Feeds
+- Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
 - Direct messages with reactions, requests and unread counts
 - Saved posts, appearance, languages, content filters, muted words, muted/blocked accounts

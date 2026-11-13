@@ -2,7 +2,7 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { displayName, fullDate } from '#lib/util/format.js';
+	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import FollowButton from '../FollowButton.svelte';
 	import Text from '../Text.svelte';
@@ -41,7 +41,16 @@
 			<span class="block truncate leading-snug font-semibold hover:underline"
 				>{displayName(post.author)}</span
 			>
-			<span class="block truncate text-sm muted">@{post.author.handle}</span>
+			<span class="flex min-w-0 gap-1.5 text-sm muted">
+				<span class="truncate">@{post.author.handle}</span>
+				<span aria-hidden="true">·</span>
+				<time
+					class="shrink-0"
+					datetime={record.createdAt}
+					title={fullDate(record.createdAt ?? post.indexedAt)}
+					>{ago(record.createdAt ?? post.indexedAt)}</time
+				>
+			</span>
 		</a>
 		<div class="pt-3"><FollowButton profile={post.author} /></div>
 	</div>
@@ -75,13 +84,6 @@
 				/>
 			</div>
 		{/if}
-	{/if}
-
-	<p class="mt-3 text-sm muted">
-		<time datetime={record.createdAt}>{fullDate(record.createdAt ?? post.indexedAt)}</time>
-	</p>
-	{#if post.viewer?.replyDisabled}
-		<p class="mt-1 text-sm muted">Replies are limited by the author.</p>
 	{/if}
 
 	<div class="mt-3 border-t line py-1">

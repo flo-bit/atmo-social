@@ -10,6 +10,7 @@
 		Repeat2,
 		Share
 	} from '@sketchyicons/svelte';
+	import { report, type Feedback } from '#lib/feed-feedback.js';
 	import { share, toggleBookmark, toggleLike, toggleRepost } from '#lib/actions.js';
 	import { postState } from '#lib/state/shadow.svelte.js';
 	import { compose } from '#lib/state/ui.svelte.js';
@@ -22,10 +23,12 @@
 	let {
 		post,
 		large = false,
+		feedback,
 		onreply
 	}: {
 		post: AppBskyFeedDefs.PostView;
 		large?: boolean;
+		feedback?: Feedback;
 		onreply?: (uri: string) => void;
 	} = $props();
 
@@ -33,7 +36,7 @@
 	let size = $derived(large ? 20 : 17);
 	let text = $derived(large ? 'text-[15px]' : 'text-[13px]');
 	const button =
-		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 hover:text-base-950 disabled:cursor-default disabled:opacity-40 dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
+		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 hover:text-base-950 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
 
 <div data-no-nav class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'}">
@@ -41,9 +44,20 @@
 		<button
 			type="button"
 			class="{button} muted"
-			aria-label="Reply ({shadow.replyCount})"
-			disabled={post.viewer?.replyDisabled}
-			onclick={() => compose({ replyTo: post, onpost: onreply })}
+			aria-label={post.viewer?.replyDisabled
+				? 'Replies are limited by the author'
+				: `Reply (${shadow.replyCount})`}
+			title={post.viewer?.replyDisabled ? 'Replies are limited by the author' : undefined}
+			aria-disabled={post.viewer?.replyDisabled}
+			onclick={() =>
+				!post.viewer?.replyDisabled &&
+				compose({
+					replyTo: post,
+					onpost: (uri) => {
+						report(feedback, post.uri, 'interactionReply');
+						onreply?.(uri);
+					}
+				})}
 		>
 			<Icon img={MessageCircle} {size} />
 			{#if shadow.replyCount}<span>{compact(shadow.replyCount)}</span>{/if}
@@ -58,12 +72,16 @@
 				{
 					label: shadow.repost ? 'Undo repost' : 'Repost',
 					icon: Repeat2,
-					onselect: () => toggleRepost(post)
+					onselect: () => {
+						if (!shadow.repost) report(feedback, post.uri, 'interactionRepost');
+						void toggleRepost(post);
+					}
 				},
 				!post.viewer?.embeddingDisabled && {
 					label: 'Quote post',
 					icon: Quote,
-					onselect: () => compose({ quote: post })
+					onselect: () =>
+						compose({ quote: post, onpost: () => report(feedback, post.uri, 'interactionQuote') })
 				}
 			]}
 		>
@@ -88,7 +106,10 @@
 			class="{button} {shadow.like ? 'action' : 'muted'}"
 			aria-label="Like ({shadow.likeCount})"
 			aria-pressed={!!shadow.like}
-			onclick={() => toggleLike(post)}
+			onclick={() => {
+				if (!shadow.like) report(feedback, post.uri, 'interactionLike');
+				void toggleLike(post);
+			}}
 		>
 			<Icon img={shadow.like ? filled(Heart) : Heart} {size} />
 			{#if shadow.likeCount}<span>{compact(shadow.likeCount)}</span>{/if}
@@ -115,7 +136,7 @@
 			<Icon img={Share} {size} />
 		</button>
 
-		<Menu label="More" items={postMenu(post, shadow)}>
+		<Menu label="More" items={postMenu(post, shadow, feedback)}>
 			{#snippet trigger({ props })}
 				<button {...props} type="button" class="{button} muted" aria-label="More">
 					<Icon img={Ellipsis} {size} />

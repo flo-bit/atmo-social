@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { Tabs } from '@atmo-dev/kit';
+	import { Button, Icon } from '@atmo-dev/kit';
+	import { ChevronDown, List, Rss, Settings2, Users } from '@sketchyicons/svelte';
+	import Menu from '#lib/components/Menu.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import { feedPager, type FeedSource } from '#lib/feeds.js';
 	import Spinner from '#lib/components/Spinner.svelte';
@@ -57,12 +59,14 @@
 	$effect(() => {
 		if (tab) localStorage.setItem(STORAGE, tab);
 	});
+	// The remembered feed may no longer be pinned.
+	let current = $derived(tabs.find((t) => t.value === tab) ?? tabs[0]);
 
 	// Each tab keeps its own scroll position.
 	const scrolls = new Map<string, number>();
-	let shown = untrack(() => tab);
+	let shown = untrack(() => current?.value ?? '');
 	$effect.pre(() => {
-		const next = tab;
+		const next = current?.value ?? '';
 		if (next === shown) return;
 		if (shown) scrolls.set(shown, scrollY);
 		const first = !shown;
@@ -73,24 +77,46 @@
 
 <h1 class="sr-only">Home</h1>
 
-<div style="--header: 0rem">
-	{#if !session.prefsReady}
-		<!-- The account's own tabs are about to arrive; don't flash the defaults. -->
-		<Spinner />
-	{:else if tabs.length > 1}
-		<Tabs items={tabs} bind:value={tab} label="Feeds" class="tabs-bar">
-			{#snippet children(value)}
-				{@const current = tabs.find((t) => t.value === value)}
-				{#if current && value === tab}
-					<PostFeed source={current.source} poll />
-				{/if}
-			{/snippet}
-		</Tabs>
-	{:else if tabs.length}
-		<PostFeed source={tabs[0].source} poll />
-	{:else}
-		<p class="px-6 py-14 text-center text-sm muted">
-			No pinned feeds. <a href="/feeds" class="action hover:underline">Choose feeds</a>
-		</p>
+{#if !session.prefsReady}
+	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->
+	<Spinner />
+{:else if current}
+	{#if tabs.length > 1}
+		<div class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2">
+			<Menu
+				label="Feeds"
+				align="start"
+				items={[
+					...tabs.map((t) => ({
+						label: t.label,
+						icon: t.source.type === 'following' ? Users : t.source.type === 'list' ? List : Rss,
+						image: feedMeta[t.value]?.avatar,
+						checked: t.value === current.value,
+						onselect: () => (tab = t.value)
+					})),
+					{ label: 'Edit feeds', icon: Settings2, separated: true, href: '/feeds' }
+				]}
+			>
+				{#snippet trigger({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						class="gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
+					>
+						{current.label}
+						<Icon img={ChevronDown} size={17} class="muted" />
+					</Button>
+				{/snippet}
+			</Menu>
+		</div>
 	{/if}
-</div>
+	<div style="--header: {tabs.length > 1 ? '3rem' : '0rem'}">
+		{#key current.value}
+			<PostFeed source={current.source} poll />
+		{/key}
+	</div>
+{:else}
+	<p class="px-6 py-14 text-center text-sm muted">
+		No pinned feeds. <a href="/feeds" class="action hover:underline">Choose feeds</a>
+	</p>
+{/if}

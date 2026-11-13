@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
 		Button,
@@ -106,6 +106,12 @@
 			clearInterval(timer);
 			if (loaded) saveThread(id, { convo, messages, cursor, complete: true });
 		};
+	});
+
+	// The router resets scroll after a navigation; a cached conversation is already rendered
+	// by then, so put it back at the newest message before the first paint.
+	afterNavigate(() => {
+		if (loaded) toBottom();
 	});
 
 	async function older() {
@@ -308,22 +314,6 @@
 									<Text text={message.text} facets={message.facets} />
 								</div>
 							{/if}
-							{#if message.reactions?.length}
-								<div class="mt-1 flex flex-wrap gap-1">
-									{#each reactions(message) as reaction (reaction.value)}
-										<button
-											type="button"
-											class="cursor-pointer rounded-full border line px-2 py-0.5 text-xs {reaction.mine
-												? 'recess'
-												: ''}"
-											aria-pressed={reaction.mine}
-											onclick={() => react(message, reaction.value)}
-										>
-											{reaction.value}{reaction.count > 1 ? ` ${reaction.count}` : ''}
-										</button>
-									{/each}
-								</div>
-							{/if}
 						</div>
 						<Menu
 							label="Message actions"
@@ -359,6 +349,32 @@
 							{/snippet}
 						</Menu>
 					</div>
+					{#if message.reactions?.length}
+						<!-- Tucked under the bubble's edge, on the sender's side. -->
+						<div
+							class="relative z-10 -mt-1.5 flex flex-wrap gap-1 {mine
+								? 'justify-end pr-2'
+								: convo && convo.members.length > 2
+									? 'pl-11'
+									: 'pl-2'}"
+						>
+							{#each reactions(message) as reaction (reaction.value)}
+								<button
+									type="button"
+									class="cursor-pointer rounded-full border line px-1.5 py-px text-[13px] leading-5 {reaction.mine
+										? 'bg-accent-100 dark:bg-accent-950'
+										: 'page'}"
+									aria-pressed={reaction.mine}
+									aria-label="{reaction.value} {reaction.count}"
+									onclick={() => react(message, reaction.value)}
+								>
+									{reaction.value}{#if reaction.count > 1}<span class="ml-1 text-xs muted"
+											>{reaction.count}</span
+										>{/if}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				{:else if message.$type === 'chat.bsky.convo.defs#deletedMessageView'}
 					<p class="mt-3 text-sm muted italic {mine ? 'text-right' : ''}">Message deleted</p>
 				{/if}

@@ -10,7 +10,8 @@
 	import { postHref, profileHref } from '#lib/util/uri.js';
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
-	import { prefetchWhenRead, seedPost } from '#lib/prefetch.js';
+	import { report, type Feedback } from '#lib/feed-feedback.js';
+	import { seedPost, whenRead } from '#lib/prefetch.js';
 	import Embed from './Embed.svelte';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
@@ -22,6 +23,7 @@
 		lineAbove = false,
 		lineBelow = false,
 		border = true,
+		feedback,
 		context = 'list'
 	}: {
 		post: AppBskyFeedDefs.PostView;
@@ -32,6 +34,8 @@
 		lineAbove?: boolean;
 		lineBelow?: boolean;
 		border?: boolean;
+		/** The custom feed this row came from, for interaction reports. */
+		feedback?: Feedback;
 		/** Thread views apply the more lenient content-view moderation. */
 		context?: 'list' | 'view';
 	} = $props();
@@ -43,16 +47,29 @@
 	let revealed = $state(false);
 	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
 
-	function open(event: MouseEvent) {
-		const target = event.target as HTMLElement;
-		if (target.closest('a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]'))
+	const interactive = 'a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]';
+	function follow() {
+		report(feedback, post.uri, 'clickthroughItem');
+		void goto(href);
+	}
+	// A plain mouse press opens the thread right away; everything else arrives as a click.
+	let pressed = false;
+	function press(event: MouseEvent) {
+		pressed = false;
+		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
 			return;
-		if (getSelection()?.toString()) return;
+		if ((event.target as HTMLElement).closest(interactive)) return;
+		pressed = true;
+		follow();
+	}
+	function open(event: MouseEvent) {
+		if (pressed) return void (pressed = false);
+		if ((event.target as HTMLElement).closest(interactive)) return;
 		if (event.metaKey || event.ctrlKey) window.open(href, '_blank');
-		else void goto(href);
+		else follow();
 	}
 	function key(event: KeyboardEvent) {
-		if (event.key === 'Enter' && event.target === event.currentTarget) void goto(href);
+		if (event.key === 'Enter' && event.target === event.currentTarget) follow();
 	}
 </script>
 
@@ -65,10 +82,11 @@
 			: ''}"
 		tabindex="0"
 		data-prefetch={href}
-		{@attach prefetchWhenRead(post)}
+		{@attach whenRead(post, () => report(feedback, post.uri, 'interactionSeen'))}
 		onpointerenter={() => seedPost(post)}
 		onfocusin={() => seedPost(post)}
 		ontouchstart={() => seedPost(post)}
+		onmousedown={press}
 		onclick={open}
 		onkeydown={key}
 	>
@@ -153,7 +171,7 @@
 					{/if}
 				{/if}
 
-				<PostActions {post} />
+				<PostActions {post} {feedback} />
 			</div>
 		</div>
 	</article>

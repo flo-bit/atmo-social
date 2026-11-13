@@ -11,6 +11,8 @@ import {
 	Pin,
 	Quote,
 	Repeat2,
+	ThumbsDown,
+	ThumbsUp,
 	Trash2,
 	VolumeX
 } from '@sketchyicons/svelte';
@@ -24,6 +26,8 @@ import {
 	toggleThreadMute
 } from '#lib/actions.js';
 import { errorMessage, get } from '#lib/api.js';
+import { report, type Feedback } from '#lib/feed-feedback.js';
+import { DISCOVER } from '#lib/state/prefs.js';
 import { session } from '#lib/state/session.svelte.js';
 import { patchPost, profileState, type postState } from '#lib/state/shadow.svelte.js';
 import { toast } from '#lib/state/toast.svelte.js';
@@ -54,7 +58,8 @@ async function togglePin(post: PostView, pinned: boolean) {
 
 export function postMenu(
 	post: PostView,
-	state: ReturnType<typeof postState>
+	state: ReturnType<typeof postState>,
+	feedback?: Feedback
 ): (MenuItem | false)[] {
 	const text = (post.record as { text?: string }).text ?? '';
 	const mine = post.author.did === session.did;
@@ -76,6 +81,24 @@ export function postMenu(
 					'_blank',
 					'noopener'
 				)
+		},
+		// Tuning requests are only understood by Discover.
+		feedback?.feed === DISCOVER && {
+			label: 'Show more like this',
+			icon: ThumbsUp,
+			separated: true,
+			onselect: () => {
+				report(feedback, post.uri, 'requestMore');
+				toast('Feedback sent');
+			}
+		},
+		feedback?.feed === DISCOVER && {
+			label: 'Show less like this',
+			icon: ThumbsDown,
+			onselect: () => {
+				report(feedback, post.uri, 'requestLess');
+				toast('Feedback sent');
+			}
 		},
 		state.repostCount > 0 && {
 			label: `Reposted by ${compact(state.repostCount)}`,
