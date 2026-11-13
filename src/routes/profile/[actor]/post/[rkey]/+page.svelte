@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { tick } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
 	import { Button, Icon } from '@atmo-dev/kit';
@@ -18,7 +18,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { isDeleted } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { chrome, chromeNavigated, compose } from '#lib/state/ui.svelte.js';
+	import { chromeNavigated, compose } from '#lib/state/ui.svelte.js';
 	import { atUri, postHref } from '#lib/util/uri.js';
 
 	type PostView = AppBskyFeedDefs.PostView;
@@ -109,14 +109,11 @@
 	$effect(() => {
 		if (!root || positioned === uri) return;
 		positioned = uri;
-		const hidden = untrack(() => chrome.hidden);
-		if (!parents.posts.length && !hidden) return;
+		if (!parents.posts.length) return;
 		void tick().then(() => {
 			if (!anchor) return;
-			// A hidden header still has a place in document flow. Put that space above
-			// the viewport too, rather than leaving a blank strip over the opened post.
 			chromeNavigated();
-			scrollTo({ top: anchor.offsetTop - (hidden ? 0 : 56) });
+			scrollTo({ top: anchor.offsetTop - 56 });
 		});
 	});
 

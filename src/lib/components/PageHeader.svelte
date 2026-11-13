@@ -34,8 +34,8 @@
 </script>
 
 <header
-	inert={chrome.hidden}
-	class="sticky top-0 z-30 border-b line page pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
+	inert={chrome.topHidden}
+	class="sticky top-0 z-30 border-b line page pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
 		? '-translate-y-full'
 		: ''}"
 >

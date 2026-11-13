@@ -63,6 +63,10 @@
 	const positions = new Map<string, number>();
 	beforeNavigate((navigation) => {
 		chromeNavigated();
+		// Keep Back within reach when opening a thread without bringing back the bottom controls.
+		chrome.topHidden = /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(navigation.to?.url.pathname ?? '')
+			? false
+			: chrome.hidden;
 		const from = navigation.from?.url.pathname;
 		if (!from || !TABS.includes(from)) return;
 		if (navigation.to?.url.pathname === from) positions.delete(from);

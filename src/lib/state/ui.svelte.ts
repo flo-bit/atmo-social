@@ -48,7 +48,11 @@ export function showPhotos(photos: Photo[], index = 0) {
 export const drawer = $state({ open: false });
 
 /** The top bar, and on mobile the bottom bar and compose button, step aside while reading down a page. */
-export const chrome = $state({ hidden: false });
+export const chrome = $state({ hidden: false, topHidden: false });
+const setChromeHidden = (hidden: boolean) => {
+	chrome.hidden = hidden;
+	chrome.topHidden = hidden;
+};
 
 let settle = 0;
 /** A navigation moves the page by itself; that is not the reader scrolling. */
@@ -69,18 +73,18 @@ export function hideChromeOnScroll() {
 		if (performance.now() < settle) return void (last = turn = y);
 		if (y > last !== last > turn) turn = last;
 		last = y;
-		if (y < TOP || turn - y > DISTANCE) chrome.hidden = false;
-		else if (y - turn > DISTANCE) chrome.hidden = true;
+		if (y < TOP || turn - y > DISTANCE) setChromeHidden(false);
+		else if (y - turn > DISTANCE) setChromeHidden(true);
 	};
 	// A page opened with the chrome hidden may have nothing to scroll; pulling down at the
 	// top still brings it back.
 	const wheel = (event: WheelEvent) => {
-		if (event.deltaY < 0 && position() < TOP) chrome.hidden = false;
+		if (event.deltaY < 0 && position() < TOP) setChromeHidden(false);
 	};
 	let touch = 0;
 	const start = (event: TouchEvent) => (touch = event.touches[0].clientY);
 	const move = (event: TouchEvent) => {
-		if (event.touches[0].clientY - touch > DISTANCE && position() < TOP) chrome.hidden = false;
+		if (event.touches[0].clientY - touch > DISTANCE && position() < TOP) setChromeHidden(false);
 	};
 	addEventListener('scroll', scroll, { passive: true });
 	addEventListener('wheel', wheel, { passive: true });
@@ -91,7 +95,7 @@ export function hideChromeOnScroll() {
 		removeEventListener('wheel', wheel);
 		removeEventListener('touchstart', start);
 		removeEventListener('touchmove', move);
-		chrome.hidden = false;
+		setChromeHidden(false);
 	};
 }
 

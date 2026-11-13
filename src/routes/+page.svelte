@@ -93,8 +93,8 @@
 {:else if current}
 	{#if tabs.length > 1}
 		<div
-			inert={chrome.hidden}
-			class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2 transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
+			inert={chrome.topHidden}
+			class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2 transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
 				? '-translate-y-full'
 				: ''}"
 		>
