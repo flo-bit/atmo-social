@@ -11,6 +11,7 @@
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
 	import Embed from './Embed.svelte';
+	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
 
 	let {
@@ -101,6 +102,8 @@
 					>
 				</div>
 
+				<Labels {ui} class="mt-1" />
+
 				{#if replyTo}
 					<p class="text-[13px] muted">
 						Replying to
@@ -141,11 +144,6 @@
 								noOverride={media.noOverride}
 							/>
 						</div>
-					{/if}
-					{#if ui.alerts.length || ui.informs.length}
-						<p class="mt-1.5 text-xs muted">
-							{[...ui.alerts, ...ui.informs].map(causeLabel).join(' · ')}
-						</p>
 					{/if}
 				{/if}
 

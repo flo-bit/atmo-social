@@ -9,6 +9,7 @@
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
 	import Embed from './Embed.svelte';
+	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
 
 	// The focused post of a thread, shown larger with full details.
@@ -59,6 +60,8 @@
 		<div class="pt-3"><FollowButton profile={post.author} /></div>
 	</div>
 
+	<Labels {ui} class="mt-2.5" />
+
 	{#if ui.blurs.length}
 		<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2">
 			<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
@@ -85,9 +88,6 @@
 					noOverride={media.noOverride}
 				/>
 			</div>
-		{/if}
-		{#if ui.alerts.length || ui.informs.length}
-			<p class="mt-2 text-xs muted">{[...ui.alerts, ...ui.informs].map(causeLabel).join(' · ')}</p>
 		{/if}
 	{/if}
 
