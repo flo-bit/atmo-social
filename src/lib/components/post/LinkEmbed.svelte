@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import { ExternalEmbed, resolveExternalEmbed, safeHttpUrl } from '@atmo-dev/kit';
+	import { ExternalEmbed, Icon, resolveExternalEmbed, safeHttpUrl } from '@atmo-dev/kit';
+	import { Play } from '@sketchyicons/svelte';
 	import { matchEmbed } from '#lib/embeds/registry.js';
 	import type { EmbedProps } from '#lib/embeds/types.js';
 	import { localHref } from '#lib/util/uri.js';
@@ -32,6 +33,8 @@
 		}
 	});
 	let failed = $state(false);
+	/** The link whose player was started; a different link starts unplayed. */
+	let playing = $state('');
 
 	// Links to known kinds of records get a richer embed; see lib/embeds/registry.ts.
 	let unavailable = $state('');
@@ -58,6 +61,48 @@
 {:else if custom && !unavailable}
 	<!-- The embed's code is on its way; hold a place rather than flash the plain card. -->
 	<div class="h-36 animate-pulse rounded-ui border line recess motion-reduce:animate-none"></div>
+{:else if player?.provider.id === 'youtube' && player.player.type === 'iframe'}
+	<!-- Nothing is loaded from YouTube until the viewer presses play. -->
+	<div
+		data-no-nav
+		class="relative overflow-hidden rounded-ui border line bg-black"
+		style="aspect-ratio:{player.player.aspectRatio ?? 16 / 9};max-height:32rem"
+	>
+		{#if playing === external.uri}
+			<iframe
+				src={player.player.src}
+				title={embed.title || 'YouTube video'}
+				allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+				allowfullscreen
+				sandbox="allow-scripts allow-same-origin allow-presentation"
+				referrerpolicy="strict-origin-when-cross-origin"
+				class="size-full border-0"
+			></iframe>
+		{:else}
+			<button
+				type="button"
+				class="group/yt absolute inset-0 grid cursor-pointer place-items-center"
+				aria-label="Play {embed.title || 'YouTube video'}"
+				onclick={() => (playing = external.uri)}
+			>
+				{#if image}
+					<img
+						src={image}
+						alt=""
+						loading="lazy"
+						decoding="async"
+						class="absolute inset-0 size-full object-cover"
+						onerror={() => (failed = true)}
+					/>
+				{/if}
+				<span
+					class="relative grid size-14 place-items-center rounded-full bg-black/60 text-white transition-transform duration-150 group-hover/yt:scale-105 motion-reduce:transition-none"
+				>
+					<Icon img={Play} size={24} />
+				</span>
+			</button>
+		{/if}
+	</div>
 {:else if player}
 	<div data-no-nav><ExternalEmbed {embed} /></div>
 {:else if url}
