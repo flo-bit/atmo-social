@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { Tabs } from '@atmo-dev/kit';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import { feedPager, type FeedSource } from '#lib/feeds.js';
@@ -60,7 +60,7 @@
 
 	// Each tab keeps its own scroll position.
 	const scrolls = new Map<string, number>();
-	let shown = tab;
+	let shown = untrack(() => tab);
 	$effect.pre(() => {
 		const next = tab;
 		if (next === shown) return;
