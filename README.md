@@ -145,7 +145,8 @@ Links to known kinds of records are shown as richer embeds instead of a link car
 are matched on the URL alone, so they work for posts made from any client, and each one
 is loaded only when it first appears.
 
-- **Events**: atmo.rsvp event links show date, place and attendees, with RSVP buttons.
+- **Events**: atmo.rsvp event links show date, place and attendees, with RSVP buttons. The card
+  opens the event's page.
 - **Tangled strings**: shared code snippets, syntax-highlighted.
 
 To add one, create a folder in `src/lib/embeds/` whose `index.ts` exports an
@@ -155,6 +156,17 @@ loaded, the component calls `onfail()` and the ordinary link card is shown.
 
 Post text also renders `inline code` and fenced code blocks, highlighted with
 highlight.js grammars (`src/lib/code/`, `CodeBlock.svelte`).
+
+## Events
+
+`/profile/{actor}/event/{rkey}` shows an event with Kit's `EventView`: details, attendees,
+RSVP, conference timetables and recordings. atmo.rsvp's own paths (`/p/{actor}/e/{rkey}`)
+redirect there. Events are read from atmo.rsvp's public index (`src/lib/events.ts`) and
+answers are written to the signed-in account's repository. Because this app has no server:
+
+- the index is not told about a new answer, so it can take a moment to show up elsewhere
+- places given only as an address have no map (Kit looks them up through the host app)
+- editing an event and managing talks open atmo.rsvp
 
 ## Structure
 

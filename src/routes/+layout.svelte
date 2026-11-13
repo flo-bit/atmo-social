@@ -171,6 +171,8 @@
 	);
 	// Conversations use the full height, so the bar would cover the message field.
 	let immersive = $derived(/^\/messages\/.+/.test(path));
+	// Event pages lay out in two columns and need more room than a feed.
+	let wide = $derived(/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path));
 	$effect(() => {
 		if (!immersive) return hideChromeOnScroll();
 	});
@@ -249,7 +251,7 @@
 
 <div class="sm:pl-18">
 	<main
-		class="mx-auto min-h-dvh w-full max-w-[600px] {settings.hidePostLines
+		class="mx-auto min-h-dvh w-full {wide ? 'max-w-4xl' : 'max-w-[600px]'} {settings.hidePostLines
 			? ''
 			: 'border-x line max-sm:border-x-0'} {immersive
 			? ''

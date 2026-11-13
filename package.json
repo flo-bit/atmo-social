@@ -63,7 +63,10 @@
 		"bits-ui": "^2.20.6",
 		"emoji-picker-element": "^1.29.1",
 		"hls.js": "^1.7.4",
-		"lowlight": "^3.3.0"
+		"lowlight": "^3.3.0",
+		"maplibre-gl": "^6.18.0",
+		"plyr": "^3.8.5",
+		"svelte-maplibre-gl": "^2.2.1"
 	},
 	"packageManager": "pnpm@12.18.0"
 }

@@ -5,6 +5,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
 	resolve: { dedupe: ['svelte', 'bits-ui'] },
+	// The event UI imports a map worker by URL, which the dependency optimizer cannot bundle.
+	optimizeDeps: { exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data'] },
 	// OAuth loopback requires the literal IPv4 address; the port must not silently change.
 	server: { host: '127.0.0.1', port: Number(process.env.PORT) || 5173, strictPort: true },
 	plugins: [

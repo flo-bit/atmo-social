@@ -24,7 +24,7 @@ export type EventResponse = {
 	profiles?: ProfileRecord[];
 };
 
-async function xrpc<T>(
+export async function xrpc<T>(
 	method: string,
 	params: Record<string, string | number | boolean>
 ): Promise<T> {

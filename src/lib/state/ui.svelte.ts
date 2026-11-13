@@ -1,5 +1,5 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
-import type { Photo } from '@atmo-dev/kit';
+import { accentColors, baseColors, type Photo } from '@atmo-dev/kit';
 import { session } from './session.svelte.js';
 
 type PostView = AppBskyFeedDefs.PostView;
@@ -119,6 +119,13 @@ export function setTheme(patch: Partial<Theme>) {
 	classes.add(theme.accent, theme.base);
 	if (theme.mode !== 'system') classes.add(theme.mode);
 	localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+}
+
+/** Put the chosen colors back after something else, such as an event page, replaced them. */
+export function restoreTheme() {
+	const classes = document.documentElement.classList;
+	classes.remove(...accentColors, ...baseColors, 'sand', 'sage');
+	classes.add(theme.accent, theme.base);
 }
 
 /** Small device-local settings that are not part of the account's synced preferences. */
