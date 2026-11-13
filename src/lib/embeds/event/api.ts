@@ -6,7 +6,7 @@ export const EVENT = 'community.lexicon.calendar.event';
 export const RSVP = 'community.lexicon.calendar.rsvp';
 export type RsvpStatus = 'going' | 'interested' | 'notgoing';
 
-type RsvpRecord = { uri: string; did: string; value?: { status?: string } };
+type RsvpRecord = { uri: string; did?: string; value?: { status?: string; createdAt?: string } };
 type ProfileRecord = {
 	did: string;
 	handle?: string;
@@ -58,22 +58,28 @@ export async function getViewerRsvp(
 	return record && status ? { uri: record.uri, status } : null;
 }
 
+/** People going, most recent answer first, for those whose profile came with the event. */
 export function goingFaces(event: EventResponse) {
 	const profiles = new Map((event.profiles ?? []).map((p) => [p.did, p]));
-	return (event.rsvps?.[`${RSVP}#going`] ?? []).flatMap((rsvp) => {
-		const profile = profiles.get(rsvp.did);
-		const blob = profile?.value?.avatar?.ref?.$link;
-		return profile
-			? [
-					{
-						did: profile.did,
-						handle: profile.handle ?? profile.did,
-						displayName: profile.value?.displayName,
-						avatar: blob
-							? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${blob}@jpeg`
-							: undefined
-					}
-				]
-			: [];
-	});
+	const going = event.rsvps?.going ?? event.rsvps?.[`${RSVP}#going`] ?? [];
+	const at = (rsvp: RsvpRecord) => Date.parse(rsvp.value?.createdAt ?? '') || 0;
+	return [...going]
+		.sort((a, b) => at(b) - at(a))
+		.flatMap((rsvp) => {
+			// The author is the repo in the record's address.
+			const profile = profiles.get(rsvp.did ?? rsvp.uri.split('/')[2]);
+			const blob = profile?.value?.avatar?.ref?.$link;
+			return profile
+				? [
+						{
+							did: profile.did,
+							handle: profile.handle ?? profile.did,
+							displayName: profile.value?.displayName,
+							avatar: blob
+								? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${blob}@jpeg`
+								: undefined
+						}
+					]
+				: [];
+		});
 }

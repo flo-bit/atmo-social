@@ -178,11 +178,11 @@
 			{/if}
 			<span class="ml-auto flex items-center gap-2 text-xs muted">
 				{#if faces.length}
-					<span class="flex -space-x-1.5">
-						{#each faces.slice(0, 4) as face (face.did)}
+					<span class="flex -space-x-1.5" aria-hidden="true">
+						{#each faces.slice(0, 3) as face (face.did)}
 							<UserAvatar
 								profile={face}
-								size={20}
+								size={22}
 								link={false}
 								class="ring-2 ring-base-50 dark:ring-base-925"
 							/>
