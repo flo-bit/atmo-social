@@ -268,7 +268,7 @@
 {:else if !loaded}
 	<Spinner />
 {:else}
-	<div class="flex min-h-[calc(100dvh-3.5rem-1px)] flex-col">
+	<div class="flex min-h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top))] flex-col">
 		<div class="flex-1 px-4 py-4">
 			{#if cursor}
 				<div class="mb-4 flex justify-center">

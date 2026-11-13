@@ -291,7 +291,12 @@
 		return true;
 	}}
 />
-<PhotoLightbox photos={lightbox.photos} bind:open={lightbox.open} bind:index={lightbox.index} />
+<PhotoLightbox
+	photos={lightbox.photos}
+	bind:open={lightbox.open}
+	bind:index={lightbox.index}
+	class="[&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
+/>
 {#if session.signedIn}
 	<Composer />
 	<Reporter />

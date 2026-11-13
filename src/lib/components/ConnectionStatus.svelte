@@ -16,7 +16,9 @@
 
 <div role="status" aria-live="polite">
 	{#if offline}
-		<p class="border-b line px-4 py-2 text-center text-sm muted">
+		<p
+			class="border-b line px-4 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 text-center text-sm muted"
+		>
 			You’re offline. Connect to load updates or post.
 		</p>
 	{/if}

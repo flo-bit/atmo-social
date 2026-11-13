@@ -86,6 +86,8 @@
 </script>
 
 <h1 class="sr-only">Home</h1>
+<!-- Without the feed bar, nothing else keeps the first rows clear of the status bar. -->
+{#if !session.prefsReady || tabs.length < 2}<div class="h-[env(safe-area-inset-top)]"></div>{/if}
 
 {#if !session.prefsReady}
 	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->

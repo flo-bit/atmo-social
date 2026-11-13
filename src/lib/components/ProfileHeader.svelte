@@ -78,7 +78,7 @@
 				label="Back"
 				size="sm"
 				variant="secondary"
-				class="absolute top-3 left-3 z-10 rounded-full"
+				class="absolute top-[calc(0.75rem+env(safe-area-inset-top))] left-3 z-10 rounded-full"
 				onclick={goBack}><Icon img={ArrowLeft} size={17} /></IconButton
 			>
 		{/if}

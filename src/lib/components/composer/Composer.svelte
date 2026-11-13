@@ -325,7 +325,7 @@
 	bind:open={composer.open}
 	{title}
 	dismissible={false}
-	class="flex max-h-[min(46rem,calc(100dvh-3rem))] max-w-[38rem] flex-col overflow-hidden p-0 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:p-0 [&>header]:hidden"
+	class="flex max-h-[min(46rem,calc(100dvh-3rem))] max-w-[38rem] flex-col overflow-hidden p-0 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] sm:p-0 [&>header]:hidden"
 	onOpenAutoFocus={(event) => event.preventDefault()}
 >
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
