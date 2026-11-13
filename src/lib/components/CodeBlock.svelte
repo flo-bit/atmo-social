@@ -15,7 +15,7 @@
 		language?: string;
 		/** Shown in the header, e.g. a filename. */
 		title?: string;
-		/** Show only the first lines, with a note about the rest. */
+		/** Show only the first lines, with a button to reveal the rest. */
 		maxLines?: number;
 		class?: string;
 	} = $props();
@@ -33,7 +33,9 @@
 		};
 	});
 	let lines = $derived(colored?.code === code ? colored.lines : plainLines(code));
-	let shown = $derived(maxLines ? lines.slice(0, maxLines) : lines);
+	let expanded = $state(false);
+	let long = $derived(!!maxLines && lines.length > maxLines);
+	let shown = $derived(long && !expanded ? lines.slice(0, maxLines) : lines);
 	let hidden = $derived(lines.length - shown.length);
 
 	const newline = '\n';
@@ -68,10 +70,15 @@
 							class="hl-{span.scope.split('.')[0]}">{span.value}</span
 						>{:else}{span.value}{/if}{/each}{newline}{/each}</code
 		></pre>
-	{#if hidden > 0}
-		<p class="border-t line px-3 py-1.5 text-xs muted">
-			{hidden} more {hidden === 1 ? 'line' : 'lines'}
-		</p>
+	{#if long}
+		<button
+			type="button"
+			class="block w-full cursor-pointer border-t line px-3 py-1.5 text-left text-xs action hover:underline"
+			aria-expanded={expanded}
+			onclick={() => (expanded = !expanded)}
+		>
+			{expanded ? 'Show less' : `Show ${hidden} more ${hidden === 1 ? 'line' : 'lines'}`}
+		</button>
 	{/if}
 </div>
 
