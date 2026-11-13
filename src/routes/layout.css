@@ -1,6 +1,15 @@
 @import 'tailwindcss';
 @import '@atmo-dev/kit/theme.css';
 
+/* Kit sets `color-scheme: light dark` on :root, which outranks its own zero-specificity
+   .light/.dark rules there. The light-dark() colors below need the explicit mode. */
+html.light {
+	color-scheme: light;
+}
+html.dark {
+	color-scheme: dark;
+}
+
 @utility muted {
 	color: light-dark(var(--base-600), var(--base-400));
 }
