@@ -70,21 +70,30 @@
 		if (session.ready && session.signedIn) return warmUp();
 	});
 
-	// A click on the photo itself closes the lightbox too, not only one beside it. Clicks
-	// that end a swipe are cancelled by the lightbox and ignored here.
+	// A click on the photo itself closes the lightbox too, not only one beside it. Swipes
+	// and drags end in a click as well; those are told apart by how far the pointer moved.
 	$effect(() => {
 		if (!lightbox.open) return;
+		let start: { x: number; y: number } | null = null;
+		const down = (event: PointerEvent) => (start = { x: event.clientX, y: event.clientY });
 		const close = (event: MouseEvent) => {
 			const target = event.target;
+			const moved = start ? Math.hypot(event.clientX - start.x, event.clientY - start.y) : 0;
+			start = null;
 			if (
+				moved < 8 &&
 				!event.defaultPrevented &&
 				target instanceof HTMLImageElement &&
 				target.closest('[data-slot="photo-lightbox-track"]')
 			)
 				lightbox.open = false;
 		};
+		document.addEventListener('pointerdown', down, true);
 		document.addEventListener('click', close);
-		return () => document.removeEventListener('click', close);
+		return () => {
+			document.removeEventListener('pointerdown', down, true);
+			document.removeEventListener('click', close);
+		};
 	});
 
 	let path = $derived(page.url.pathname);
