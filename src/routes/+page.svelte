@@ -94,7 +94,7 @@
 	{#if tabs.length > 1}
 		<div
 			inert={chrome.topHidden}
-			class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2 transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
+			class="sticky top-0 z-30 flex h-[calc(3rem+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
 				? '-translate-y-full'
 				: ''}"
 		>

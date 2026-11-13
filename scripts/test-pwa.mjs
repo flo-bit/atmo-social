@@ -14,6 +14,17 @@ test('production PWA installs its shell, reopens deep links offline, and keeps A
 		page.on('pageerror', (error) => errors.push(String(error)));
 		await page.goto(`${base}/settings`);
 		await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+		// Installed iOS apps need both hints to draw behind, rather than below, the status bar.
+		assert.match(
+			await page.locator('meta[name="viewport"]').getAttribute('content'),
+			/viewport-fit=cover/
+		);
+		assert.equal(
+			await page
+				.locator('meta[name="apple-mobile-web-app-status-bar-style"]')
+				.getAttribute('content'),
+			'black-translucent'
+		);
 		await page.waitForFunction(async () => {
 			const registration = await navigator.serviceWorker.getRegistration();
 			return registration?.active?.state === 'activated';

@@ -113,7 +113,9 @@
 		void tick().then(() => {
 			if (!anchor) return;
 			chromeNavigated();
-			scrollTo({ top: anchor.offsetTop - 56 });
+			// Include the iOS status-bar safe area, not just the controls' 56px height.
+			const header = document.querySelector<HTMLElement>('[data-page-header]');
+			scrollTo({ top: anchor.offsetTop - (header?.offsetHeight ?? 56) });
 		});
 	});
 
