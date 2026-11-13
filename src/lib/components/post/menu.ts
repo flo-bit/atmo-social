@@ -5,9 +5,12 @@ import {
 	Copy,
 	EyeOff,
 	Flag,
+	Heart,
 	Languages,
 	Link,
 	Pin,
+	Quote,
+	Repeat2,
 	Trash2,
 	VolumeX
 } from '@sketchyicons/svelte';
@@ -25,6 +28,7 @@ import { session } from '#lib/state/session.svelte.js';
 import { patchPost, profileState, type postState } from '#lib/state/shadow.svelte.js';
 import { toast } from '#lib/state/toast.svelte.js';
 import { openReport } from '#lib/state/ui.svelte.js';
+import { compact, plural } from '#lib/util/format.js';
 import { postHref } from '#lib/util/uri.js';
 import type { MenuItem } from '../Menu.svelte';
 
@@ -72,6 +76,24 @@ export function postMenu(
 					'_blank',
 					'noopener'
 				)
+		},
+		state.repostCount > 0 && {
+			label: `Reposted by ${compact(state.repostCount)}`,
+			icon: Repeat2,
+			separated: true,
+			href: `${href}/reposted-by`
+		},
+		state.quoteCount > 0 && {
+			label: `${compact(state.quoteCount)} ${plural(state.quoteCount, 'quote')}`,
+			icon: Quote,
+			separated: state.repostCount === 0,
+			href: `${href}/quotes`
+		},
+		state.likeCount > 0 && {
+			label: `Liked by ${compact(state.likeCount)}`,
+			icon: Heart,
+			separated: state.repostCount === 0 && state.quoteCount === 0,
+			href: `${href}/liked-by`
 		},
 		session.signedIn && {
 			label: state.threadMuted ? 'Unmute thread' : 'Mute thread',

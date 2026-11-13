@@ -1,15 +1,19 @@
 <script lang="ts" module>
+	import { goto } from '$app/navigation';
+
 	// Whether an in-app navigation has happened, i.e. history.back() stays inside the app.
-	let depth = $state(0);
+	let depth = 0;
 	export const navigated = () => depth++;
+	export function goBack() {
+		if (depth > 0) history.back();
+		else void goto('/');
+	}
 </script>
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { IconButton, Icon } from '@atmo-dev/kit';
-	import { ArrowLeft, Menu } from '@sketchyicons/svelte';
-	import { drawer } from '#lib/state/ui.svelte.js';
+	import { ArrowLeft } from '@sketchyicons/svelte';
 
 	let {
 		title,
@@ -20,27 +24,18 @@
 	}: {
 		title?: string;
 		subtitle?: string;
-		/** Top-level pages show the navigation button instead of back on small screens. */
+		/** Top-level pages have no back button. */
 		root?: boolean;
 		children?: Snippet;
 		/** Extra sticky row, e.g. tabs. */
 		below?: Snippet;
 	} = $props();
-
-	function back() {
-		if (depth > 0) history.back();
-		else void goto('/');
-	}
 </script>
 
 <header class="sticky top-0 z-30 border-b line page">
 	<div class="flex h-14 items-center gap-2 px-3">
-		{#if root}
-			<IconButton label="Open navigation" class="sm:hidden" onclick={() => (drawer.open = true)}>
-				<Icon img={Menu} />
-			</IconButton>
-		{:else}
-			<IconButton label="Back" onclick={back}><Icon img={ArrowLeft} /></IconButton>
+		{#if !root}
+			<IconButton label="Back" onclick={goBack}><Icon img={ArrowLeft} /></IconButton>
 		{/if}
 		<div class="min-w-0 flex-1 px-1">
 			{#if title}<h1 class="truncate text-base leading-tight font-semibold">{title}</h1>{/if}

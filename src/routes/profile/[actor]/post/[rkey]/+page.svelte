@@ -3,13 +3,14 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
 	import { Button, Select } from '@atmo-dev/kit';
-	import { errorMessage, get } from '#lib/api.js';
+	import { errorMessage } from '#lib/api.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
 	import PostItem from '#lib/components/post/PostItem.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { postUi } from '#lib/moderation.js';
+	import { seededPost, threadQuery } from '#lib/prefetch.js';
 	import { setPref, type ThreadSort } from '#lib/state/prefs.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -24,11 +25,9 @@
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
 	let uri = $derived(atUri(actor, 'app.bsky.feed.post', rkey));
-	let thread = $derived(
-		query(`thread:${uri}`, () =>
-			get('app.bsky.feed.getPostThread', { uri, depth: 6, parentHeight: 80 })
-		)
-	);
+	let thread = $derived(query(...threadQuery(actor, rkey)));
+	// The post as last seen in a list, shown until the thread arrives.
+	let seed = $derived(seededPost(actor, rkey));
 
 	const isThread = (node: unknown): node is ThreadPost =>
 		(node as { $type?: string } | undefined)?.$type === 'app.bsky.feed.defs#threadViewPost';
@@ -206,6 +205,9 @@
 
 	<!-- Room to keep the focused post at the top when the thread is short. -->
 	<div class="h-[70dvh]"></div>
+{:else if seed && !thread.error && !unavailable}
+	<PostAnchor post={seed} />
+	<Spinner />
 {:else if unavailable}
 	<p class="px-6 py-14 text-center text-sm muted">{unavailable}</p>
 {:else if thread.error}

@@ -2,9 +2,8 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { postState } from '#lib/state/shadow.svelte.js';
-	import { compact, displayName, fullDate, plural } from '#lib/util/format.js';
-	import { postHref, profileHref } from '#lib/util/uri.js';
+	import { displayName, fullDate } from '#lib/util/format.js';
+	import { profileHref } from '#lib/util/uri.js';
 	import FollowButton from '../FollowButton.svelte';
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
@@ -26,23 +25,10 @@
 	let record = $derived(
 		post.record as { text?: string; facets?: unknown; createdAt?: string; langs?: string[] }
 	);
-	let shadow = $derived(postState(post));
-	let href = $derived(postHref(post));
 	let ui = $derived(postUi(post, 'view', session.moderation));
 	let media = $derived(postUi(post, 'media', session.moderation));
 	let revealed = $state(false);
 	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
-	let counts = $derived(
-		[
-			{
-				n: shadow.repostCount,
-				label: plural(shadow.repostCount, 'repost'),
-				href: `${href}/reposted-by`
-			},
-			{ n: shadow.quoteCount, label: plural(shadow.quoteCount, 'quote'), href: `${href}/quotes` },
-			{ n: shadow.likeCount, label: plural(shadow.likeCount, 'like'), href: `${href}/liked-by` }
-		].filter((c) => c.n > 0)
-	);
 </script>
 
 <article class="border-b line px-4">
@@ -98,18 +84,7 @@
 		<p class="mt-1 text-sm muted">Replies are limited by the author.</p>
 	{/if}
 
-	{#if counts.length}
-		<div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t line py-3 text-sm">
-			{#each counts as count (count.label)}
-				<a href={count.href} class="hover:underline">
-					<span class="font-semibold">{compact(count.n)}</span>
-					<span class="muted">{count.label}</span>
-				</a>
-			{/each}
-		</div>
-	{/if}
-
-	<div class="border-t line py-1 {counts.length ? '' : 'mt-3'}">
+	<div class="mt-3 border-t line py-1">
 		<PostActions {post} large {onreply} />
 	</div>
 </article>

@@ -18,8 +18,8 @@
 		Bell,
 		Bookmark,
 		House,
-		List,
 		LogIn,
+		Menu,
 		MessageCircle,
 		Rss,
 		Search,
@@ -34,6 +34,7 @@
 	import Reporter from '#lib/components/Reporter.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
+	import { prefetchOnIntent } from '#lib/prefetch.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { compose, composer, drawer, lightbox } from '#lib/state/ui.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
@@ -44,7 +45,10 @@
 	const small = new MediaQuery('(width < 40rem)', false);
 	const searchActors = createActorSearch();
 
-	onMount(() => session.start());
+	onMount(() => {
+		session.start();
+		return prefetchOnIntent(document.body);
+	});
 	afterNavigate((navigation) => {
 		if (navigation.from && navigation.type !== 'popstate') navigated();
 	});
@@ -56,7 +60,12 @@
 	let items = $derived.by((): IconRailItem[] => {
 		const home = { label: 'Home', icon: House, href: '/', active: path === '/' };
 		const search = { label: 'Search', icon: Search, href: '/search', active: at('/search') };
-		const feeds = { label: 'Feeds', icon: Rss, href: '/feeds', active: at('/feeds') };
+		const feeds = {
+			label: 'Feeds',
+			icon: Rss,
+			href: '/feeds',
+			active: at('/feeds') || at('/lists')
+		};
 		const settings = {
 			label: 'Settings',
 			icon: Settings,
@@ -82,7 +91,6 @@
 				badge: session.unreadMessages || false
 			},
 			feeds,
-			{ label: 'Lists', icon: List, href: '/lists', active: at('/lists') },
 			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
 			{
 				label: 'Profile',
@@ -100,13 +108,16 @@
 			}
 		];
 	});
-	// The bottom bar holds the five main destinations; the rest live in the drawer.
-	let bar = $derived(
+	// The bottom bar holds the main destinations; the rest live in the drawer behind Menu.
+	let bar = $derived.by((): IconRailItem[] =>
 		session.signedIn
-			? items.filter((i) =>
-					['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label)
-				)
-			: items
+			? [
+					...items.filter((i) =>
+						['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label)
+					),
+					{ label: 'Menu', icon: Menu, onclick: () => (drawer.open = true) }
+				]
+			: [...items, { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }]
 	);
 	// Conversations use the full height, so the bar would cover the message field.
 	let immersive = $derived(/^\/messages\/.+/.test(path));

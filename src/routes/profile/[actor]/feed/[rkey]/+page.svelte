@@ -3,27 +3,23 @@
 	import { Button, Icon, IconButton } from '@atmo-dev/kit';
 	import { Heart, Pin, Plus, Rss, Share } from '@sketchyicons/svelte';
 	import { createRecord, deleteRecord, share } from '#lib/actions.js';
-	import { errorMessage, get, resolveDid } from '#lib/api.js';
+	import { errorMessage } from '#lib/api.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Text from '#lib/components/Text.svelte';
+	import { feedInfoQuery } from '#lib/prefetch.js';
 	import { removeFeed, savedFeed, saveFeed } from '#lib/saved-feeds.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { compact, plural } from '#lib/util/format.js';
-	import { atUri, profileHref } from '#lib/util/uri.js';
+	import { filled } from '#lib/util/icons.js';
+	import { profileHref } from '#lib/util/uri.js';
 
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
-	let feed = $derived(
-		query(`feed:${actor}/${rkey}`, async () =>
-			get('app.bsky.feed.getFeedGenerator', {
-				feed: atUri(await resolveDid(actor), 'app.bsky.feed.generator', rkey)
-			})
-		)
-	);
+	let feed = $derived(query(...feedInfoQuery(actor, rkey)));
 	let view = $derived(feed.data?.view);
 	let saved = $derived(view && savedFeed(view.uri));
 
@@ -123,12 +119,7 @@
 				class={liked ? 'red' : ''}
 				onclick={toggleLike}
 			>
-				<Icon
-					img={Heart}
-					size={15}
-					fill={liked ? 'currentColor' : 'none'}
-					class={liked ? 'action' : ''}
-				/>
+				<Icon img={liked ? filled(Heart) : Heart} size={15} class={liked ? 'action' : ''} />
 				{compact(likeCount)}
 				{plural(likeCount, 'like')}
 			</Button>

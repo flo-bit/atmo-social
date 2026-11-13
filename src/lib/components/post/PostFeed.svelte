@@ -112,7 +112,9 @@
 </script>
 
 {#if hasNew}
-	<div class="pointer-events-none sticky top-28 z-20 flex h-0 justify-center">
+	<div
+		class="pointer-events-none sticky top-[calc(var(--header,3.5rem)+0.75rem)] z-20 flex h-0 justify-center"
+	>
 		<Button size="sm" class="pointer-events-auto h-fit" onclick={refresh}>
 			<Icon img={ArrowUp} size={15} /> New posts
 		</Button>

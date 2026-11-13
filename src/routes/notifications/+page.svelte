@@ -20,6 +20,7 @@
 	import { notificationPager } from '#lib/notifications.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ago, displayName } from '#lib/util/format.js';
+	import { filled } from '#lib/util/icons.js';
 	import { postHref, profileHref } from '#lib/util/uri.js';
 
 	let tab = $state('all');
@@ -99,11 +100,7 @@
 									: ''}"
 							>
 								<span class="flex w-[42px] shrink-0 justify-end pt-1 {kind.class ?? 'muted'}">
-									<Icon
-										img={kind.icon}
-										size={22}
-										fill={entry.reason === 'like' ? 'currentColor' : 'none'}
-									/>
+									<Icon img={entry.reason === 'like' ? filled(kind.icon) : kind.icon} size={22} />
 								</span>
 								<span class="min-w-0 flex-1">
 									<span class="flex items-center gap-1">

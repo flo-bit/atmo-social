@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { AppBskyActorDefs, AppBskyFeedDefs, AppBskyGraphDefs } from '@atcute/bluesky';
+	import type { AppBskyFeedDefs, AppBskyGraphDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
 	import { Button, Tabs } from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
@@ -10,18 +10,14 @@
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import ProfileHeader from '#lib/components/ProfileHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
+	import { profileQuery } from '#lib/prefetch.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
-	import { compact, plural } from '#lib/util/format.js';
 
 	let actor = $derived(page.params.actor!);
-	let profile = $derived(
-		query<AppBskyActorDefs.ProfileViewDetailed>(`profile:${actor}`, () =>
-			get('app.bsky.actor.getProfile', { actor })
-		)
-	);
+	let profile = $derived(query(...profileQuery(actor)));
 	let data = $derived(profile.data);
 	let shadow = $derived(data && profileState(data));
 	let mine = $derived(!!data && data.did === session.did);
@@ -84,14 +80,6 @@
 	{#if data}<title>{data.displayName || data.handle} (@{data.handle}) · Atmo Social</title>{/if}
 </svelte:head>
 
-<PageHeader
-	title={data ? data.displayName || data.handle : 'Profile'}
-	subtitle={data
-		? `${compact(data.postsCount)} ${plural(data.postsCount ?? 0, 'post')}`
-		: undefined}
-	root={mine}
-/>
-
 {#if data && shadow}
 	<ProfileHeader profile={data} onchanged={() => profile.reload()} />
 	{#if shadow.blocking || shadow.blockedBy}
@@ -126,6 +114,7 @@
 		</div>
 	{/if}
 {:else if profile.error}
+	<PageHeader title="Profile" />
 	<div class="flex flex-col items-center gap-3 px-6 py-14 text-center">
 		<p class="text-sm muted">{profile.error}</p>
 		<Button variant="secondary" size="sm" onclick={() => profile.reload()}>Try again</Button>

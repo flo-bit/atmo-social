@@ -115,12 +115,12 @@ test('search finds accounts and feeds when signed out', async () => {
 	}
 });
 
-test('small screens use the bottom bar and drawer', async () => {
+test('small screens use the bottom bar', async () => {
 	const { browser, page, errors } = await open('/', { width: 390, height: 800 });
 	try {
 		await page.waitForSelector('article');
-		await page.getByRole('button', { name: 'Open navigation' }).click();
-		await page.getByRole('dialog').getByRole('link', { name: 'Settings' }).click();
+		await page.getByRole('button', { name: 'Sign in' }).waitFor();
+		await page.getByRole('link', { name: 'Settings' }).click();
 		await page.waitForURL(/\/settings$/);
 		await page.getByRole('link', { name: /Appearance/ }).click();
 		await page.getByRole('radio', { name: 'Dark' }).click();

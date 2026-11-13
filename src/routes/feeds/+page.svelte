@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
-	import { Icon, IconButton, Input, Subheading } from '@atmo-dev/kit';
+	import { Button, Icon, IconButton, Input, Subheading } from '@atmo-dev/kit';
 	import {
 		ChevronDown,
 		ChevronUp,
@@ -80,7 +80,9 @@
 
 <svelte:head><title>Feeds · Atmo Social</title></svelte:head>
 
-<PageHeader title="Feeds" root />
+<PageHeader title="Feeds" root>
+	{#if session.signedIn}<Button href="/lists" variant="secondary" size="sm">Lists</Button>{/if}
+</PageHeader>
 
 {#if session.signedIn}
 	<section aria-label="My feeds">

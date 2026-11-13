@@ -54,24 +54,27 @@
 			node.muted = !started;
 			void node.play().catch(() => {});
 		};
-		if (node.canPlayType('application/vnd.apple.mpegurl')) {
+		const native = () => {
+			if (!node.canPlayType('application/vnd.apple.mpegurl')) return void (failed = true);
 			node.src = playlist;
 			begin();
-		} else
-			void import('hls.js')
-				.then(({ default: Hls }) => {
-					if (cancelled) return;
-					if (!Hls.isSupported()) return void (failed = true);
-					const hls = new Hls({ capLevelToPlayerSize: true });
-					hls.loadSource(playlist);
-					hls.attachMedia(node);
-					hls.on(Hls.Events.MANIFEST_PARSED, begin);
-					hls.on(Hls.Events.ERROR, (_event, data) => {
-						if (data.fatal && !cancelled) failed = true;
-					});
-					destroy = () => hls.destroy();
-				})
-				.catch(() => !cancelled && (failed = true));
+		};
+		// hls.js wherever it runs; browsers that claim native HLS are often incomplete.
+		// Safari on iOS has no MediaSource and plays the playlist itself.
+		void import('hls.js')
+			.then(({ default: Hls }) => {
+				if (cancelled) return;
+				if (!Hls.isSupported()) return native();
+				const hls = new Hls({ capLevelToPlayerSize: true });
+				hls.loadSource(playlist);
+				hls.attachMedia(node);
+				hls.on(Hls.Events.MANIFEST_PARSED, begin);
+				hls.on(Hls.Events.ERROR, (_event, data) => {
+					if (data.fatal && !cancelled) failed = true;
+				});
+				destroy = () => hls.destroy();
+			})
+			.catch(() => !cancelled && (failed = true));
 		return () => {
 			cancelled = true;
 			destroy?.();

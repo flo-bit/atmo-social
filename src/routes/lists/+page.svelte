@@ -26,7 +26,7 @@
 
 <svelte:head><title>Lists · Atmo Social</title></svelte:head>
 
-<PageHeader title="Lists" root>
+<PageHeader title="Lists">
 	{#if session.signedIn}
 		<Button size="sm" onclick={() => (creating = true)}
 			><Icon img={Plus} size={15} /> New list</Button

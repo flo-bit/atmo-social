@@ -13,7 +13,7 @@
 
 {#if names.length}
 	<p data-no-nav class="text-xs muted {className}">
-		{shown.join(' · ')}{#if hidden > 0}{' · '}<button
+		{shown.join(' · ')}{#if hidden > 0}<span aria-hidden="true">&nbsp;·&nbsp;</span><button
 				type="button"
 				class="cursor-pointer hover:underline"
 				onclick={() => (expanded = true)}

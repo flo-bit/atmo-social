@@ -10,6 +10,7 @@
 		blueskyProfileToProfileData
 	} from '@atmo-dev/kit';
 	import {
+		ArrowLeft,
 		Ban,
 		Ellipsis,
 		Flag,
@@ -32,6 +33,7 @@
 	import EditProfile from './EditProfile.svelte';
 	import FollowButton from './FollowButton.svelte';
 	import ListMembership from './ListMembership.svelte';
+	import { goBack } from './PageHeader.svelte';
 	import Menu from './Menu.svelte';
 	import Text from './Text.svelte';
 
@@ -70,7 +72,16 @@
 </script>
 
 <section aria-label="Profile">
-	<div class="aspect-3/1 w-full recess">
+	<div class="relative aspect-3/1 w-full recess">
+		{#if !mine}
+			<IconButton
+				label="Back"
+				size="sm"
+				variant="secondary"
+				class="absolute top-3 left-3 z-10 rounded-full"
+				onclick={goBack}><Icon img={ArrowLeft} size={17} /></IconButton
+			>
+		{/if}
 		{#if profile.banner && !hideMedia}
 			<button
 				type="button"
@@ -87,7 +98,7 @@
 		<div class="flex items-start justify-between gap-3">
 			<button
 				type="button"
-				class="-mt-10 cursor-pointer rounded-full ring-4 ring-base-50 dark:ring-base-925"
+				class="relative z-10 -mt-10 cursor-pointer rounded-full ring-4 ring-base-50 dark:ring-base-925"
 				aria-label="View avatar"
 				disabled={!profile.avatar || hideMedia}
 				onclick={() => showPhotos([{ src: profile.avatar! }])}
