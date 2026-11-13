@@ -80,6 +80,24 @@ export function seedPost(post: PostView) {
 }
 export const seededPost = (actor: string, rkey: string) => posts.get(`${actor}/${rkey}`);
 
+/** The post quoted by another, as a post view, when it is available. */
+export function quotedPost(post: PostView): PostView | undefined {
+	const embed = post.embed as { $type?: string; record?: any } | undefined;
+	const record =
+		embed?.$type === 'app.bsky.embed.record#view'
+			? embed.record
+			: embed?.$type === 'app.bsky.embed.recordWithMedia#view'
+				? embed.record?.record
+				: undefined;
+	if (record?.$type !== 'app.bsky.embed.record#viewRecord') return;
+	return {
+		...record,
+		$type: 'app.bsky.feed.defs#postView',
+		record: record.value,
+		embed: record.embeds?.[0]
+	} as PostView;
+}
+
 function seedThread(node: unknown, depth = 0) {
 	const thread = node as { $type?: string; post?: PostView; parent?: unknown; replies?: unknown[] };
 	if (thread?.$type !== 'app.bsky.feed.defs#threadViewPost' || !thread.post || depth > 8) return;
@@ -260,17 +278,22 @@ export function whenRead(post: PostView, onread?: () => void) {
 						observer!.unobserve(entry.target);
 						const { post } = state;
 						state.onread?.();
-						const rkey = parseAtUri(post.uri)?.rkey;
-						if (!rkey || saveData()) return;
-						seedPost(post);
-						// Without hover there is no later hint, so the author's profile and first
-						// page of posts are loaded along with the thread.
-						if (touch() && !profiled.has(post.author.did)) {
-							profiled.add(post.author.did);
-							queue.push(() => prefetchProfile(actorId(post.author)));
+						if (saveData()) return;
+						// A quoted post is one tap away too.
+						const quote = quotedPost(post);
+						for (const target of quote ? [post, quote] : [post]) {
+							const key = parseAtUri(target.uri)?.rkey;
+							if (!key) continue;
+							seedPost(target);
+							// Without hover there is no later hint, so the author's profile and
+							// first page of posts are loaded along with the thread.
+							if (touch() && !profiled.has(target.author.did)) {
+								profiled.add(target.author.did);
+								queue.push(() => prefetchProfile(actorId(target.author)));
+							}
+							queue.push(() => prefetch(...threadQuery(actorId(target.author), key)));
 						}
-						queue.push(() => prefetch(...threadQuery(actorId(post.author), rkey)));
-						if (queue.length > 24) queue.shift();
+						if (queue.length > 30) queue.splice(0, queue.length - 30);
 						pump();
 					}, 350);
 				}
