@@ -107,7 +107,7 @@
 					>
 				</div>
 
-				<Labels {ui} class="mt-1" />
+				<Labels {ui} class="mb-1.5" />
 
 				{#if replyTo}
 					<p class="text-[13px] muted">
