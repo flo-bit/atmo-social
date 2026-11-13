@@ -1,8 +1,8 @@
 <script lang="ts">
 	import './layout.css';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
 		AccountMenu,
@@ -49,8 +49,22 @@
 		session.start();
 		return prefetchOnIntent(document.body);
 	});
+	// The main tabs keep their place: returning through the navigation resumes where you
+	// left off, and choosing the tab you are already on goes to the top.
+	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds', '/saved'];
+	const positions = new Map<string, number>();
+	beforeNavigate((navigation) => {
+		const from = navigation.from?.url.pathname;
+		if (!from || !TABS.includes(from)) return;
+		if (navigation.to?.url.pathname === from) positions.delete(from);
+		else positions.set(from, scrollY);
+	});
 	afterNavigate((navigation) => {
 		if (navigation.from && navigation.type !== 'popstate') navigated();
+		const top = positions.get(navigation.to?.url.pathname ?? '');
+		// Back and forward are restored by the router itself.
+		if (!top || navigation.type === 'popstate' || navigation.type === 'enter') return;
+		void tick().then(() => requestAnimationFrame(() => scrollTo({ top })));
 	});
 
 	let path = $derived(page.url.pathname);
