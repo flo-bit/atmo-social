@@ -2,6 +2,7 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { Icon, IconButton } from '@atmo-dev/kit';
 	import { Pin, Plus, Rss } from '@sketchyicons/svelte';
+	import { seedFeedInfo } from '#lib/prefetch.js';
 	import { removeFeed, savedFeed, saveFeed } from '#lib/saved-feeds.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { compact } from '#lib/util/format.js';
@@ -9,6 +10,8 @@
 
 	let { feed }: { feed: AppBskyFeedDefs.GeneratorView } = $props();
 	let saved = $derived(savedFeed(feed.uri));
+	// The feed's own page can start from this view.
+	$effect(() => seedFeedInfo(feed));
 </script>
 
 <div class="flex gap-3 border-b line px-4 py-3">

@@ -69,6 +69,20 @@ Sessions, including tokens, are kept in the browser's storage, so the origin mus
 protected against script injection. The app requests the `atproto`, `transition:generic`
 and `transition:chat.bsky` scopes.
 
+## Speed
+
+Screens render from cache first and refresh in the background.
+
+- `src/lib/state/query.svelte.ts` is the request cache: shared in-flight requests,
+  stale-while-revalidate, prefetching, and seeding from views already on screen.
+- `src/lib/state/pager.svelte.ts` keeps paginated lists alive across navigation.
+- `src/lib/state/persist.ts` stores the first page of the main lists, small lookups and the
+  account's preferences in IndexedDB (per account, three days, wiped on sign-out), so a
+  reload starts with content while the login is restored.
+- `src/lib/prefetch.ts` loads destinations on hover, focus and touch, follows links on
+  mouse press, loads the threads of posts being read, and warms the main tabs after start.
+  It backs off when the browser asks to save data.
+
 ## Structure
 
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling

@@ -12,6 +12,7 @@
 	import ProfileList from '#lib/components/ProfileList.svelte';
 	import SignedOut from '#lib/components/SignedOut.svelte';
 	import ProfileRow from '#lib/components/ProfileRow.svelte';
+	import { exploreQueries } from '#lib/prefetch.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -56,21 +57,11 @@
 	);
 
 	// Explore content for an empty query.
-	let trends = $derived(
-		q ? undefined : query('trends', () => get('app.bsky.unspecced.getTrends', { limit: 10 }))
-	);
+	let trends = $derived(q ? undefined : query(...exploreQueries.trends));
 	let suggestions = $derived(
-		q || !session.signedIn
-			? undefined
-			: query('suggestions', () => get('app.bsky.actor.getSuggestions', { limit: 10 }))
+		q || !session.signedIn ? undefined : query(...exploreQueries.suggestions)
 	);
-	let popular = $derived(
-		q
-			? undefined
-			: query('popular-feeds', () =>
-					get('app.bsky.unspecced.getPopularFeedGenerators', { limit: 8 })
-				)
-	);
+	let popular = $derived(q ? undefined : query(...exploreQueries.feeds));
 </script>
 
 <svelte:head><title>{q ? `${q} · ` : ''}Search · Atmo Social</title></svelte:head>

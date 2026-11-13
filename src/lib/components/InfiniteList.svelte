@@ -33,7 +33,7 @@
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting) && !current.error) void current.more();
 			},
-			{ rootMargin: '800px 0px' }
+			{ rootMargin: '2500px 0px' }
 		);
 		observer.observe(node);
 		return () => observer.disconnect();
@@ -43,7 +43,7 @@
 		void pager.items;
 		const node = sentinel;
 		if (!node || pager.loading || pager.done || pager.error || !pager.loaded) return;
-		if (node.getBoundingClientRect().top < innerHeight + 800) void pager.more();
+		if (node.getBoundingClientRect().top < innerHeight + 2500) void pager.more();
 	});
 </script>
 

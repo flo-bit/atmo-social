@@ -111,7 +111,7 @@
 	}
 </script>
 
-{#if hasNew}
+{#if hasNew || pager.pending}
 	<div
 		class="pointer-events-none sticky top-[calc(var(--header,3.5rem)+0.75rem)] z-20 flex h-0 justify-center"
 	>

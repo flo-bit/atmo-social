@@ -80,7 +80,17 @@ async function fetchPage(source: FeedSource, cursor: string | undefined): Promis
 }
 
 export function feedPager(source: FeedSource): Pager<FeedItem> {
-	return pager(sourceKey(source), () => new Pager((cursor) => fetchPage(source, cursor)));
+	// Timelines the reader returns to start from their last state after a reload.
+	const durable = ['following', 'feed', 'list', 'bookmarks'].includes(source.type);
+	return pager(
+		sourceKey(source),
+		() =>
+			new Pager((cursor) => fetchPage(source, cursor), {
+				persist: durable ? sourceKey(source) : undefined,
+				deferSwap: true,
+				id: rowKey
+			})
+	);
 }
 
 /** URI of the newest item, to detect new posts without disturbing the loaded list. */

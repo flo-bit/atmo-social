@@ -34,7 +34,7 @@
 	import Reporter from '#lib/components/Reporter.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
-	import { prefetchOnIntent } from '#lib/prefetch.js';
+	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { compose, composer, drawer, lightbox } from '#lib/state/ui.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
@@ -47,7 +47,7 @@
 
 	onMount(() => {
 		session.start();
-		return prefetchOnIntent(document.body);
+		return navigateOnIntent(document.body);
 	});
 	// The main tabs keep their place: returning through the navigation resumes where you
 	// left off, and choosing the tab you are already on goes to the top.
@@ -65,6 +65,10 @@
 		// Back and forward are restored by the router itself.
 		if (!top || navigation.type === 'popstate' || navigation.type === 'enter') return;
 		void tick().then(() => requestAnimationFrame(() => scrollTo({ top })));
+	});
+
+	$effect(() => {
+		if (session.ready && session.signedIn) return warmUp();
 	});
 
 	let path = $derived(page.url.pathname);

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Badge } from '@atmo-dev/kit';
+	import { seedProfile } from '#lib/prefetch.js';
 	import type { Profile } from '#lib/types.js';
 	import { displayName } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
@@ -18,6 +19,7 @@
 		action?: Snippet;
 	} = $props();
 	let description = $derived(profile.description);
+	$effect(() => seedProfile(profile));
 </script>
 
 <div class="flex gap-3 border-b line px-4 py-3">

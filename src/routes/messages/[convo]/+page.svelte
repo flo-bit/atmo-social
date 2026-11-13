@@ -13,7 +13,15 @@
 	import { BellOff, Copy, Ellipsis, LogOut, Send, Trash2, UserRound } from '@sketchyicons/svelte';
 	import { copy } from '#lib/actions.js';
 	import { errorMessage, get, post } from '#lib/api.js';
-	import { convoName, others, type Convo } from '#lib/chat.js';
+	import {
+		cachedThread,
+		convoName,
+		others,
+		saveThread,
+		sortMessages,
+		type Convo,
+		type Message
+	} from '#lib/chat.js';
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import QuoteCard from '#lib/components/post/QuoteCard.svelte';
@@ -21,14 +29,11 @@
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Text from '#lib/components/Text.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { dropPagers } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { clock, day } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 
-	// Message views, deleted placeholders and system notices share id, rev and sentAt.
-	type Message = { id: string; rev?: string; sentAt: string; $type?: string; [key: string]: any };
 	const REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
 
 	let convoId = $derived(page.params.convo!);
@@ -43,10 +48,7 @@
 	let field = $state<HTMLTextAreaElement | null>(null);
 
 	const isMessage = (m: Message) => m.$type === 'chat.bsky.convo.defs#messageView';
-	const sorted = (list: Message[]) =>
-		[...new Map(list.map((m) => [m.id, m])).values()].sort((a, b) =>
-			a.sentAt < b.sentAt ? -1 : a.sentAt > b.sentAt ? 1 : 0
-		);
+	const sorted = sortMessages;
 	const nearBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
 	const toBottom = () => scrollTo({ top: document.documentElement.scrollHeight });
 
@@ -56,26 +58,29 @@
 		void session.pollUnread();
 	}
 
-	// Initial load and background polling for the open conversation.
+	// Start from the cached conversation, then keep it current while it is open.
 	$effect(() => {
 		const id = convoId;
 		if (!session.signedIn) return;
-		convo = undefined;
-		messages = [];
-		cursor = undefined;
-		loaded = false;
+		const hit = cachedThread(id);
+		convo = hit?.convo;
+		messages = hit?.messages ?? [];
+		cursor = hit?.cursor;
+		loaded = !!hit?.complete;
 		error = '';
 		let stopped = false;
+		if (hit?.complete) void tick().then(toBottom);
 
 		const latest = async (initial: boolean) => {
 			const r = await get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 });
 			if (stopped) return;
 			const stick = initial || nearBottom();
 			const before = messages.length ? messages[messages.length - 1].id : undefined;
+			// Only a first load defines where older history continues from.
+			if (!loaded) cursor = r.cursor;
 			messages = sorted([...messages, ...(r.messages as Message[])]);
-			if (initial) cursor = r.cursor;
 			const after = messages[messages.length - 1]?.id;
-			if (after !== before) {
+			if (after !== before || initial) {
 				if (stick) await tick().then(toBottom);
 				void markRead();
 			}
@@ -89,11 +94,8 @@
 				if (stopped) return;
 				convo = info.convo;
 				loaded = true;
-				await tick();
-				toBottom();
-				void markRead();
 			} catch (e) {
-				if (!stopped) error = errorMessage(e);
+				if (!stopped && !loaded) error = errorMessage(e);
 			}
 		})();
 		const timer = setInterval(() => {
@@ -102,7 +104,7 @@
 		return () => {
 			stopped = true;
 			clearInterval(timer);
-			dropPagers('convos:');
+			if (loaded) saveThread(id, { convo, messages, cursor, complete: true });
 		};
 	});
 

@@ -10,7 +10,7 @@
 	import { postHref, profileHref } from '#lib/util/uri.js';
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
-	import { seedPost } from '#lib/prefetch.js';
+	import { prefetchWhenRead, seedPost } from '#lib/prefetch.js';
 	import Embed from './Embed.svelte';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
@@ -65,6 +65,7 @@
 			: ''}"
 		tabindex="0"
 		data-prefetch={href}
+		{@attach prefetchWhenRead(post)}
 		onpointerenter={() => seedPost(post)}
 		onfocusin={() => seedPost(post)}
 		ontouchstart={() => seedPost(post)}

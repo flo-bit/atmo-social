@@ -1,15 +1,27 @@
 import { errorMessage } from '../api.js';
+import { persist, persistedEntries } from './persist.js';
 
+/**
+ * The app's request cache. Every one-shot read goes through here:
+ *
+ * - `query(key, fetch)` shows whatever is cached at once and refreshes it in the background
+ * - `prefetch(key, fetch)` warms an entry ahead of a likely navigation
+ * - `seed(key, data)` stores a partial view already on screen, to render until the full one arrives
+ *
+ * Concurrent requests for a key share one network call, and selected keys survive reloads.
+ */
 type Entry = { data: unknown; at: number };
 const store = new Map<string, Entry>();
 const inflight = new Map<string, Promise<unknown>>();
-const LIMIT = 120;
+const LIMIT = 2000;
 /** Data this recent is shown without asking the network again. */
-const FRESH = 15_000;
+const FRESH = 30_000;
+/** Small, widely reused views worth keeping across reloads. */
+const DURABLE = /^(profile|feed|list|pack|explore):/;
 
-function remember(key: string, data: unknown) {
+function remember(key: string, data: unknown, at = Date.now()) {
 	store.delete(key);
-	store.set(key, { data, at: Date.now() });
+	store.set(key, { data, at });
 	if (store.size > LIMIT) store.delete(store.keys().next().value!);
 }
 
@@ -19,6 +31,7 @@ function request<T>(key: string, fetch: () => Promise<T>): Promise<T> {
 	if (!pending) {
 		pending = fetch().then((data) => {
 			remember(key, data);
+			if (DURABLE.test(key)) persist(`query:${key}`, data);
 			return data;
 		});
 		inflight.set(key, pending);
@@ -28,7 +41,6 @@ function request<T>(key: string, fetch: () => Promise<T>): Promise<T> {
 	return pending;
 }
 
-/** One-shot request with stale-while-revalidate caching across navigation. */
 export class Query<T> {
 	data = $state.raw<T | undefined>();
 	error = $state<string | null>(null);
@@ -74,6 +86,21 @@ export function prefetch<T>(key: string, fetch: () => Promise<T>): Promise<T | u
 	return request(key, fetch).catch(() => undefined);
 }
 
+/** Provide a stand-in for a key that has nothing yet. It is always refreshed when used. */
+export function seed(key: string, data: unknown) {
+	if (!store.has(key)) remember(key, data, 0);
+}
+
+export const cached = <T>(key: string) => store.get(key)?.data as T | undefined;
+
 export function dropQueries(prefix = '') {
 	for (const key of [...store.keys()]) if (key.startsWith(prefix)) store.delete(key);
+}
+
+/** Bring back the durable entries of the account whose cache was just loaded. */
+export function restoreQueries() {
+	for (const [key, entry] of persistedEntries())
+		if (key.startsWith('query:') && !store.has(key.slice(6)))
+			// Restored data is shown immediately but treated as stale.
+			remember(key.slice(6), entry.data, 0);
 }

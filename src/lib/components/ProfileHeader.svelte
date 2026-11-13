@@ -180,7 +180,12 @@
 			{#if shadow.blocking}<Badge>Blocked</Badge>{/if}
 		</p>
 
-		<div class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+		<!-- A profile seeded from a list has no counts yet; keep their place. -->
+		<div
+			class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm {profile.followsCount === undefined
+				? 'invisible'
+				: ''}"
+		>
 			<a href="{href}/followers" class="hover:underline">
 				<span class="font-semibold">{compact(shadow.followersCount)}</span>
 				<span class="muted">followers</span>

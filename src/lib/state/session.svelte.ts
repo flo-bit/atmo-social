@@ -5,12 +5,16 @@ import {
 	type ModerationOptions
 } from '@atcute/bluesky-moderation';
 import { auth } from '../atproto.js';
-import { BSKY_LABELER, get, post, setHandler, setLabelers } from '../api.js';
+import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
-import { dropQueries } from './query.svelte.js';
+import { hydrate, persist, persisted, wipe } from './persist.js';
+import { dropQueries, restoreQueries } from './query.svelte.js';
 import { clearShadows } from './shadow.svelte.js';
 import { parsePrefs, type Prefs, type RawPref } from './prefs.js';
 import { toast } from './toast.svelte.js';
+
+/** Where the OAuth library records the signed-in account. */
+const CURRENT_LOGIN = 'atproto-current-login';
 
 const authErrors: Record<string, string> = {
 	denied: 'Sign-in was cancelled',
@@ -24,6 +28,8 @@ const authErrors: Record<string, string> = {
 class Session {
 	/** False until the stored login has been checked. */
 	ready = $state(false);
+	/** Whether the account's own preferences (not the defaults) are in `prefs`. */
+	prefsReady = $state(false);
 	did = $state<string | null>(null);
 	profile = $state.raw<AppBskyActorDefs.ProfileViewDetailed | null>(null);
 	prefs = $state.raw<Prefs>(parsePrefs([]));
@@ -49,28 +55,59 @@ class Session {
 	start() {
 		if (this.#started) return;
 		this.#started = true;
+		// Render from the last session's cache right away; the login itself is restored in
+		// the background and requests wait for it.
+		const stored = localStorage.getItem(CURRENT_LOGIN);
+		const boot = this.#restore(stored);
 		auth.user.subscribe((user) => {
 			if (user.isInitializing) return;
-			if (user.authorizationError) toast(authErrors[user.authorizationError] ?? 'Sign-in failed');
-			const changed = user.did !== this.did || !this.ready;
-			setHandler(user.agent);
-			if (changed) {
-				dropPagers();
-				dropQueries();
-				clearShadows();
-				this.did = user.did;
-				this.profile = null;
-				this.prefs = parsePrefs([]);
-				this.unreadNotifications = this.unreadMessages = 0;
-				setLabelers([]);
-				this.ready = true;
-				void this.#load();
-			}
+			void boot.then(() => this.#authenticated(user));
 		});
-		void auth.init().catch(() => (this.ready = true));
+		void auth.init().catch(() => {
+			settleAuth();
+			this.ready = true;
+		});
 		document.addEventListener('visibilitychange', () => {
 			if (document.visibilityState === 'visible') void this.pollUnread();
 		});
+	}
+
+	/** Show an account from its cached state. `did` is null for signed-out browsing. */
+	async #restore(did: string | null) {
+		await hydrate(did ?? 'anon');
+		restoreQueries();
+		this.did = did;
+		this.profile = (did && (persisted('session:profile')?.data as typeof this.profile)) || null;
+		const prefs = did ? (persisted('session:prefs')?.data as RawPref[] | undefined) : undefined;
+		this.prefs = parsePrefs(prefs ?? []);
+		this.prefsReady = !did || !!prefs;
+		const labelers = persisted('session:labelers')?.data as any[] | undefined;
+		this.labelerViews = labelers ?? [];
+		this.labelDefs = labelers ? (interpretLabelerDefinitions(labelers as any) as any) : {};
+		this.unreadNotifications = this.unreadMessages = 0;
+		setLabelers(this.prefs.labelers);
+		this.ready = true;
+	}
+
+	async #authenticated(user: {
+		did: string | null;
+		agent: any;
+		authorizationError: string | null;
+	}) {
+		if (user.authorizationError) toast(authErrors[user.authorizationError] ?? 'Sign-in failed');
+		setHandler(user.agent);
+		const previous = this.did;
+		if (user.did !== previous) {
+			// The cached account is not the one that is signed in (expired login, sign-out,
+			// or a switch in another tab): discard what was shown.
+			dropPagers();
+			dropQueries();
+			clearShadows();
+			if (previous) void wipe(previous);
+			await this.#restore(user.did);
+		}
+		settleAuth();
+		void this.#load();
 	}
 
 	async #load() {
@@ -80,6 +117,7 @@ class Session {
 		const did = this.did;
 		await Promise.allSettled([this.loadProfile(), this.loadPrefs()]);
 		if (did !== this.did) return;
+		this.prefsReady = true;
 		void this.pollUnread();
 		this.#timer = setInterval(() => {
 			if (document.visibilityState === 'visible') void this.pollUnread();
@@ -90,7 +128,9 @@ class Session {
 		if (!this.did) return;
 		const did = this.did;
 		const profile = await get('app.bsky.actor.getProfile', { actor: did });
-		if (did === this.did) this.profile = profile;
+		if (did !== this.did) return;
+		this.profile = profile;
+		persist('session:profile', profile);
 	}
 
 	async loadPrefs() {
@@ -98,9 +138,15 @@ class Session {
 		const did = this.did;
 		const { preferences } = await get('app.bsky.actor.getPreferences');
 		if (did !== this.did) return;
-		this.prefs = parsePrefs(preferences as RawPref[]);
-		setLabelers(this.prefs.labelers);
+		this.#setPrefs(preferences as RawPref[]);
 		void this.loadLabelers();
+	}
+
+	#setPrefs(raw: RawPref[]) {
+		this.prefs = parsePrefs(raw);
+		this.prefsReady = true;
+		setLabelers(this.prefs.labelers);
+		persist('session:prefs', raw);
 	}
 
 	async loadLabelers() {
@@ -108,6 +154,7 @@ class Session {
 			const dids = [...new Set([BSKY_LABELER, ...this.prefs.labelers])];
 			const { views } = await get('app.bsky.labeler.getServices', { dids, detailed: true });
 			this.labelerViews = views;
+			persist('session:labelers', views);
 			this.labelDefs = interpretLabelerDefinitions(views as any) as any;
 		} catch {
 			/* Built-in label definitions still apply. */
@@ -124,8 +171,7 @@ class Session {
 			const { preferences } = await get('app.bsky.actor.getPreferences');
 			const next = change(preferences as RawPref[]);
 			await post('app.bsky.actor.putPreferences', { preferences: next });
-			this.prefs = parsePrefs(next);
-			setLabelers(this.prefs.labelers);
+			this.#setPrefs(next);
 		} catch (e) {
 			this.prefs = previous;
 			throw e;

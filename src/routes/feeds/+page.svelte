@@ -15,45 +15,16 @@
 	import FeedCard from '#lib/components/FeedCard.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { feedMeta, loadFeedMeta } from '#lib/state/feed-meta.svelte.js';
 	import { movePinned, removeFeed, setPinned } from '#lib/saved-feeds.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { recordHref } from '#lib/util/uri.js';
-
-	type Info = { name: string; avatar?: string; by?: string; href?: string };
-	let info = $state<Record<string, Info>>({});
 
 	let saved = $derived(session.prefs.savedFeeds);
 	let pinned = $derived(saved.filter((f) => f.pinned));
 	let ordered = $derived([...pinned, ...saved.filter((f) => !f.pinned)]);
 
-	$effect(() => {
-		const feeds = saved.filter((f) => f.type === 'feed' && !info[f.value]).map((f) => f.value);
-		const lists = saved.filter((f) => f.type === 'list' && !info[f.value]).map((f) => f.value);
-		if (feeds.length)
-			void get('app.bsky.feed.getFeedGenerators', { feeds })
-				.then((r) => {
-					for (const feed of r.feeds)
-						info[feed.uri] = {
-							name: feed.displayName,
-							avatar: feed.avatar,
-							by: feed.creator.handle,
-							href: recordHref(feed.uri, feed.creator)
-						};
-				})
-				.catch(() => {});
-		for (const uri of lists)
-			void get('app.bsky.graph.getList', { list: uri, limit: 1 })
-				.then(({ list }) => {
-					info[uri] = {
-						name: list.name,
-						avatar: list.avatar,
-						by: list.creator.handle,
-						href: recordHref(uri, list.creator)
-					};
-				})
-				.catch(() => {});
-	});
+	$effect(() => loadFeedMeta(saved));
 
 	let q = $state('');
 	let term = $state('');
@@ -92,7 +63,7 @@
 				{@const meta =
 					feed.type === 'timeline'
 						? { name: 'Following', href: '/' }
-						: (info[feed.value] ?? { name: '…' })}
+						: (feedMeta[feed.value] ?? { name: '…' })}
 				{@const index = pinned.indexOf(feed)}
 				<li class="flex items-center gap-2 border-b line py-2 pr-2 pl-4">
 					<a href={meta.href} class="flex min-w-0 flex-1 items-center gap-3">

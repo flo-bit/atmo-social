@@ -1,27 +1,46 @@
-import type { AppBskyActorDefs } from '@atcute/bluesky';
+import type { AppBskyActorDefs, AppBskyFeedDefs } from '@atcute/bluesky';
+import { goto } from '$app/navigation';
 import { get, resolveDid } from './api.js';
+import { convoPager, prefetchThread as prefetchConvo } from './chat.js';
 import { feedPager } from './feeds.js';
 import { notificationPager } from './notifications.js';
-import { prefetch } from './state/query.svelte.js';
+import { prefetch, seed } from './state/query.svelte.js';
 import { session } from './state/session.svelte.js';
-import type { PostView } from './types.js';
+import type { PostView, Profile } from './types.js';
 import { actorId, atUri, parseAtUri } from './util/uri.js';
 
-// Request definitions shared by screens and prefetching, so both hit the same cache entry.
+/*
+ * Everything that makes navigation feel instant lives here:
+ *
+ * - request definitions shared by screens and prefetching, so both use one cache entry
+ * - seeds: views already on screen stand in for the full ones on the next screen
+ * - intent: hover, focus and touch load a link's destination; a mouse press opens it
+ * - viewport: threads of posts being read are loaded before they are opened
+ * - warm-up: the main tabs are loaded shortly after start
+ */
+
 export const threadQuery = (actor: string, rkey: string) =>
 	[
 		`thread:${actor}/${rkey}`,
-		() =>
-			get('app.bsky.feed.getPostThread', {
+		async () => {
+			const thread = await get('app.bsky.feed.getPostThread', {
 				uri: atUri(actor, 'app.bsky.feed.post', rkey),
 				depth: 6,
 				parentHeight: 80
-			})
+			});
+			seedThread(thread.thread);
+			return thread;
+		}
 	] as const;
 export const profileQuery = (actor: string) =>
 	[
 		`profile:${actor}`,
-		(): Promise<AppBskyActorDefs.ProfileViewDetailed> => get('app.bsky.actor.getProfile', { actor })
+		async (): Promise<AppBskyActorDefs.ProfileViewDetailed> => {
+			const profile = await get('app.bsky.actor.getProfile', { actor });
+			// Decode the banner now; it is the largest late-arriving element of a profile.
+			if (profile.banner) new Image().src = profile.banner;
+			return profile;
+		}
 	] as const;
 export const feedInfoQuery = (actor: string, rkey: string) =>
 	[
@@ -31,21 +50,57 @@ export const feedInfoQuery = (actor: string, rkey: string) =>
 				feed: atUri(await resolveDid(actor), 'app.bsky.feed.generator', rkey)
 			})
 	] as const;
+export const exploreQueries = {
+	trends: ['explore:trends', () => get('app.bsky.unspecced.getTrends', { limit: 10 })] as const,
+	suggestions: [
+		'explore:suggestions',
+		() => get('app.bsky.actor.getSuggestions', { limit: 10 })
+	] as const,
+	feeds: [
+		'explore:feeds',
+		() => get('app.bsky.unspecced.getPopularFeedGenerators', { limit: 8 })
+	] as const
+};
 
-// Posts already on screen, so a thread can show its focused post before the thread loads.
-const seeds = new Map<string, PostView>();
+// ── Seeds ────────────────────────────────────────────────────────────────────
+
+const posts = new Map<string, PostView>();
+/** Remember a post on screen so its thread can show it before the thread loads. */
 export function seedPost(post: PostView) {
 	const rkey = parseAtUri(post.uri)?.rkey;
 	if (!rkey) return;
 	// Routes may use either the handle or the DID.
 	for (const actor of new Set([actorId(post.author), post.author.did])) {
 		const key = `${actor}/${rkey}`;
-		seeds.delete(key);
-		seeds.set(key, post);
+		posts.delete(key);
+		posts.set(key, post);
 	}
-	while (seeds.size > 400) seeds.delete(seeds.keys().next().value!);
+	while (posts.size > 1500) posts.delete(posts.keys().next().value!);
+	seedProfile(post.author);
 }
-export const seededPost = (actor: string, rkey: string) => seeds.get(`${actor}/${rkey}`);
+export const seededPost = (actor: string, rkey: string) => posts.get(`${actor}/${rkey}`);
+
+function seedThread(node: unknown, depth = 0) {
+	const thread = node as { $type?: string; post?: PostView; parent?: unknown; replies?: unknown[] };
+	if (thread?.$type !== 'app.bsky.feed.defs#threadViewPost' || !thread.post || depth > 8) return;
+	seedPost(thread.post);
+	if (depth === 0) seedThread(thread.parent, 1);
+	for (const reply of thread.replies ?? []) seedThread(reply, depth + 1);
+}
+
+/** A basic profile view renders the profile header until the detailed one arrives. */
+export function seedProfile(profile: Profile) {
+	seed(`profile:${profile.did}`, profile);
+	if (actorId(profile) !== profile.did) seed(`profile:${profile.handle}`, profile);
+}
+export function seedFeedInfo(view: AppBskyFeedDefs.GeneratorView) {
+	const rkey = parseAtUri(view.uri)?.rkey;
+	if (!rkey) return;
+	for (const actor of new Set([actorId(view.creator), view.creator.did]))
+		seed(`feed:${actor}/${rkey}`, { view, isOnline: true, isValid: true });
+}
+
+// ── Intent ───────────────────────────────────────────────────────────────────
 
 function warm(pager: { loaded: boolean; loading: boolean; more(): Promise<void> }) {
 	if (!pager.loaded && !pager.loading) void pager.more();
@@ -62,33 +117,47 @@ export function prefetchHref(href: string) {
 	} catch {
 		return;
 	}
-	if (parts[0] === 'notifications' && parts.length === 1) {
-		if (session.signedIn) warm(notificationPager(false));
+	const [section, actor, kind, rkey] = parts;
+	if (parts.length === 1) {
+		if (section === 'search') {
+			void prefetch(...exploreQueries.trends);
+			void prefetch(...exploreQueries.feeds);
+			if (session.signedIn) void prefetch(...exploreQueries.suggestions);
+		}
+		if (!session.signedIn) return;
+		if (section === 'notifications') warm(notificationPager(false));
+		if (section === 'messages') warm(convoPager('accepted'));
+		if (section === 'saved') warm(feedPager({ type: 'bookmarks' }));
 		return;
 	}
-	if (parts[0] !== 'profile' || !parts[1]) return;
-	const actor = parts[1];
+	if (section === 'messages' && parts.length === 2) {
+		if (session.signedIn) void prefetchConvo(actor);
+		return;
+	}
+	if (section !== 'profile' || !actor) return;
 	if (parts.length === 2) {
 		void prefetch(...profileQuery(actor)).then((profile) => {
 			if (profile && !profile.viewer?.blocking && !profile.viewer?.blockedBy)
 				warm(feedPager({ type: 'author', actor: profile.did, filter: 'posts_and_author_threads' }));
 		});
-	} else if (parts[2] === 'post' && parts[3] && parts.length === 4) {
-		void prefetch(...threadQuery(actor, parts[3]));
-	} else if (parts[2] === 'feed' && parts[3] && parts.length === 4) {
-		void prefetch(...feedInfoQuery(actor, parts[3])).then((info) => {
+	} else if (kind === 'post' && rkey && parts.length === 4) {
+		void prefetch(...threadQuery(actor, rkey));
+	} else if (kind === 'feed' && rkey && parts.length === 4) {
+		void prefetch(...feedInfoQuery(actor, rkey)).then((info) => {
 			if (info) warm(feedPager({ type: 'feed', uri: info.view.uri }));
 		});
 	}
 }
 
 /**
- * Prefetch in-app links on hover, focus and touch. Hover waits briefly so sweeping the
- * pointer across a feed does not fire a request per post.
+ * Prefetch in-app links on hover, focus and touch, and follow them on mouse press rather
+ * than release. Hover waits briefly so sweeping the pointer across a feed does not fire a
+ * request per post.
  */
-export function prefetchOnIntent(root: HTMLElement) {
+export function navigateOnIntent(root: HTMLElement) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let current: Element | null = null;
+	let pressed: HTMLAnchorElement | null = null;
 	const target = (event: Event) =>
 		(event.target as Element | null)?.closest?.('a[href^="/"], [data-prefetch]') ?? null;
 	const href = (el: Element) => el.getAttribute('data-prefetch') ?? el.getAttribute('href') ?? '';
@@ -98,21 +167,125 @@ export function prefetchOnIntent(root: HTMLElement) {
 		if (el === current) return;
 		current = el;
 		clearTimeout(timer);
-		if (el) timer = setTimeout(() => prefetchHref(href(el)), 70);
+		if (el) timer = setTimeout(() => prefetchHref(href(el)), 50);
 	};
 	const now = (event: Event) => {
 		const el = target(event);
 		if (el) prefetchHref(href(el));
 	};
+	const press = (event: MouseEvent) => {
+		const link = (event.target as Element | null)?.closest?.('a[href^="/"]');
+		if (
+			!(link instanceof HTMLAnchorElement) ||
+			event.button !== 0 ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey ||
+			link.target ||
+			link.hasAttribute('download') ||
+			// Menu items act on release, and dragging a link out should still work from text.
+			link.closest('[role=menu], [data-slow-nav]')
+		)
+			return;
+		pressed = link;
+		void goto(link.getAttribute('href')!);
+	};
+	// The click that completes the press must not navigate a second time.
+	const click = (event: MouseEvent) => {
+		const link = (event.target as Element | null)?.closest?.('a');
+		if (pressed && link === pressed && event.detail > 0) event.preventDefault();
+		pressed = null;
+	};
 	root.addEventListener('pointerover', over, { passive: true });
 	root.addEventListener('touchstart', now, { passive: true });
-	root.addEventListener('pointerdown', now, { passive: true });
 	root.addEventListener('focusin', now, { passive: true });
+	root.addEventListener('mousedown', press);
+	root.addEventListener('click', click, true);
 	return () => {
 		clearTimeout(timer);
 		root.removeEventListener('pointerover', over);
 		root.removeEventListener('touchstart', now);
-		root.removeEventListener('pointerdown', now);
 		root.removeEventListener('focusin', now);
+		root.removeEventListener('mousedown', press);
+		root.removeEventListener('click', click, true);
 	};
+}
+
+// ── Viewport ─────────────────────────────────────────────────────────────────
+
+const queue: (() => Promise<unknown>)[] = [];
+let active = 0;
+function pump() {
+	while (active < 3 && queue.length) {
+		// Newest first: the reader is looking at what scrolled in last.
+		const job = queue.pop()!;
+		active++;
+		void job().finally(() => {
+			active--;
+			pump();
+		});
+	}
+}
+const saveData = () =>
+	(navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
+
+let observer: IntersectionObserver | undefined;
+const watched = new WeakMap<Element, { post: PostView; timer?: ReturnType<typeof setTimeout> }>();
+
+/**
+ * Attachment for a post row: once it has been on screen for a moment, load its thread so
+ * opening it needs no request.
+ */
+export function prefetchWhenRead(post: PostView) {
+	return (node: Element) => {
+		if (saveData()) return;
+		observer ??= new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const state = watched.get(entry.target);
+					if (!state) continue;
+					clearTimeout(state.timer);
+					if (!entry.isIntersecting) continue;
+					state.timer = setTimeout(() => {
+						observer!.unobserve(entry.target);
+						const { post } = state;
+						const rkey = parseAtUri(post.uri)?.rkey;
+						if (!rkey) return;
+						seedPost(post);
+						queue.push(() => prefetch(...threadQuery(actorId(post.author), rkey)));
+						if (queue.length > 12) queue.shift();
+						pump();
+					}, 350);
+				}
+			},
+			{ threshold: 0.5 }
+		);
+		watched.set(node, { post });
+		observer.observe(node);
+		return () => {
+			clearTimeout(watched.get(node)?.timer);
+			observer!.unobserve(node);
+		};
+	};
+}
+
+// ── Warm-up ──────────────────────────────────────────────────────────────────
+
+/** Load the main tabs in the background once the first screen is up. */
+export function warmUp() {
+	if (saveData()) return () => {};
+	const steps = [
+		() => prefetchHref('/notifications'),
+		() => prefetchHref('/messages'),
+		() => session.profile && prefetchHref(`/profile/${actorId(session.profile)}`),
+		() => prefetchHref('/search'),
+		() => prefetchHref('/saved')
+	];
+	let index = 0;
+	let timer = setTimeout(function next() {
+		steps[index++]?.();
+		if (index < steps.length) timer = setTimeout(next, 250);
+	}, 1200);
+	return () => clearTimeout(timer);
 }

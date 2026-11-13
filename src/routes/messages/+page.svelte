@@ -4,38 +4,25 @@
 	import { Button, Icon, Input, Modal, Tabs } from '@atmo-dev/kit';
 	import { Plus } from '@sketchyicons/svelte';
 	import { errorMessage, get } from '#lib/api.js';
-	import { convoName, others, preview, type Convo } from '#lib/chat.js';
+	import { convoName, convoPager, others, preview } from '#lib/chat.js';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SignedOut from '#lib/components/SignedOut.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import type { Profile } from '#lib/types.js';
 	import { ago, displayName } from '#lib/util/format.js';
 
 	let tab = $state('accepted');
-	const list = (status: string) =>
-		pager(
-			`convos:${status}`,
-			() =>
-				new Pager<Convo>(
-					async (cursor) => {
-						const r = await get('chat.bsky.convo.listConvos', { status, cursor, limit: 30 });
-						return { items: r.convos, cursor: r.cursor };
-					},
-					(convo) => convo.id
-				)
-		);
-	let convos = $derived(list(tab));
+	let convos = $derived(convoPager(tab as 'accepted' | 'request'));
 
 	onMount(() => {
 		// A cached list would miss messages that arrived in the meantime.
-		if (convos.loaded) void convos.refresh();
+		if (convos.loaded) void convos.revalidate();
 		const timer = setInterval(() => {
 			if (document.visibilityState === 'visible' && convos.loaded && !convos.loading)
-				void convos.refresh();
+				void convos.revalidate();
 		}, 15_000);
 		return () => clearInterval(timer);
 	});

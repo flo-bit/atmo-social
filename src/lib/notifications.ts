@@ -77,13 +77,16 @@ export function notificationPager(mentions: boolean): Pager<NotificationItem> {
 	return pager(
 		`notifications:${mentions}`,
 		() =>
-			new Pager(async (cursor): Promise<Page<NotificationItem>> => {
-				const r = await get('app.bsky.notification.listNotifications', {
-					cursor,
-					limit: 40,
-					reasons: mentions ? ['mention', 'reply', 'quote'] : undefined
-				});
-				return { items: await group(r.notifications), cursor: r.cursor };
-			})
+			new Pager(
+				async (cursor): Promise<Page<NotificationItem>> => {
+					const r = await get('app.bsky.notification.listNotifications', {
+						cursor,
+						limit: 40,
+						reasons: mentions ? ['mention', 'reply', 'quote'] : undefined
+					});
+					return { items: await group(r.notifications), cursor: r.cursor };
+				},
+				{ persist: `notifications:${mentions}`, id: (item) => item.key }
+			)
 	);
 }

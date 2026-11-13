@@ -70,6 +70,12 @@ export function setLabelers(dids: string[]) {
 }
 export const signedIn = () => clients !== null;
 
+// Screens render from cache before the stored login has been restored; requests made in
+// that window wait here instead of going out unauthenticated.
+let authSettled: () => void = () => {};
+const authPending = new Promise<void>((resolve) => (authSettled = resolve));
+export const settleAuth = () => authSettled();
+
 function pick(nsid: string): Client {
 	if (!clients) {
 		if (!nsid.startsWith('app.bsky.'))
@@ -90,6 +96,7 @@ export async function get<K extends keyof XRPCQueries & string>(
 ): Promise<QueryOutput<K>> {
 	// Drop undefined values so optional parameters can be passed through unconditionally.
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+	await authPending;
 	const client = pick(nsid) as Client<any, any>;
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
 	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
@@ -101,6 +108,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 	input?: Record<string, unknown> | Blob,
 	options: Options & { params?: Record<string, unknown> } = {}
 ): Promise<ProcedureOutput<K>> {
+	await authPending;
 	const client = (
 		options.proxy && clients
 			? new Client({ handler: clients.base, proxy: options.proxy as any })
