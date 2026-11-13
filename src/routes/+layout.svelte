@@ -70,6 +70,23 @@
 		if (session.ready && session.signedIn) return warmUp();
 	});
 
+	// A click on the photo itself closes the lightbox too, not only one beside it. Clicks
+	// that end a swipe are cancelled by the lightbox and ignored here.
+	$effect(() => {
+		if (!lightbox.open) return;
+		const close = (event: MouseEvent) => {
+			const target = event.target;
+			if (
+				!event.defaultPrevented &&
+				target instanceof HTMLImageElement &&
+				target.closest('[data-slot="photo-lightbox-track"]')
+			)
+				lightbox.open = false;
+		};
+		document.addEventListener('click', close);
+		return () => document.removeEventListener('click', close);
+	});
+
 	let path = $derived(page.url.pathname);
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
