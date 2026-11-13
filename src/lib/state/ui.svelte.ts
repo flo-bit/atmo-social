@@ -11,6 +11,8 @@ export const composer = $state<{
 	text: string;
 	/** Called with the new post's URI after publishing. */
 	onpost?: (uri: string) => void;
+	/** Files to attach on opening, e.g. dropped onto the page. */
+	files?: File[];
 }>({ open: false, text: '' });
 
 export function compose(
@@ -19,6 +21,7 @@ export function compose(
 		quote?: PostView;
 		text?: string;
 		onpost?: (uri: string) => void;
+		files?: File[];
 	} = {}
 ) {
 	if (!session.require()) return;
@@ -26,6 +29,7 @@ export function compose(
 	composer.quote = options.quote;
 	composer.text = options.text ?? '';
 	composer.onpost = options.onpost;
+	composer.files = options.files;
 	composer.open = true;
 }
 

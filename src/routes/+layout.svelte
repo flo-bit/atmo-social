@@ -28,7 +28,7 @@
 	} from '@sketchyicons/svelte';
 	import favicon from '#lib/assets/favicon.svg';
 	import { auth } from '#lib/atproto.js';
-	import Composer from '#lib/components/Composer.svelte';
+	import Composer from '#lib/components/composer/Composer.svelte';
 	import { navigated } from '#lib/components/PageHeader.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';

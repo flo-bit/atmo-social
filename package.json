@@ -55,6 +55,7 @@
 		"@sketchyicons/svelte": "^0.5.0",
 		"@svelte-atproto/oauth": "^0.4.1",
 		"bits-ui": "^2.20.6",
+		"emoji-picker-element": "^1.29.1",
 		"hls.js": "^1.7.4"
 	},
 	"packageManager": "pnpm@12.18.0"

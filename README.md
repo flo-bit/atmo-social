@@ -10,8 +10,9 @@ service directly from the browser; there is no server component.
 - Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
   replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
 - Threads with ancestors, sorted reply chains and reply sorting
-- Composer with mentions, links, tags, up to four images with descriptions, video, link
-  previews, quotes, reply rules, quote rules and content warnings
+- Composer with threads, mentions, links, tags, up to ten images (gallery beyond four) with
+  descriptions, video with captions, GIFs, emoji, link previews, quotes, post languages,
+  reply and quote rules with saved defaults, content warnings, drafts, and drag, drop and paste
 - Profiles with tabs, follow/mute/block, list membership, editing and messaging
 - Search (posts, people, feeds), trending topics, hashtags
 - Notifications with grouping and a mentions filter
@@ -23,8 +24,7 @@ service directly from the browser; there is no server component.
 
 Signed-out visitors can browse public content; anything that needs an account opens sign-in.
 
-Not included: multiple accounts, drafts, post threads in one composer, GIF picker, push
-notifications, notification settings, group-chat management, labeler subscriptions,
+Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
 ## Development

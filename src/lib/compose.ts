@@ -9,24 +9,54 @@ import { atUri } from './util/uri.js';
 type PostView = AppBskyFeedDefs.PostView;
 type BlobRef = { $type: 'blob'; ref: { $link: string }; mimeType: string; size: number };
 
-export type DraftImage = { file: File; url: string; alt: string; width: number; height: number };
-export type DraftVideo = { file: File; url: string; alt: string; width: number; height: number };
+export type DraftImage = { id: string; file: File; url: string; alt: string };
+export type DraftVideo = {
+	file: File;
+	url: string;
+	alt: string;
+	width: number;
+	height: number;
+	captions: { lang: string; file: File }[];
+};
+export type DraftGif = {
+	/** Media URL with the size and format hints readers need. */
+	uri: string;
+	title: string;
+	alt: string;
+	preview: string;
+	thumb: string;
+	width: number;
+	height: number;
+};
 export type LinkCard = { uri: string; title: string; description: string; image?: string };
-export type ReplyRule = 'everyone' | 'nobody' | 'following' | 'followers' | 'mentioned';
 
-export type Draft = {
+/** One post of the thread being written. */
+export type PostDraft = {
+	id: string;
 	text: string;
 	facets: unknown[];
 	images: DraftImage[];
 	video?: DraftVideo;
+	gif?: DraftGif;
 	link?: LinkCard;
+	label: string;
+};
+/** Who may reply. `undefined` is everyone; an empty list is nobody. */
+export type ReplyRule =
+	{ type: 'mention' | 'follower' | 'following' } | { type: 'list'; list: string };
+export type ThreadOptions = {
 	replyTo?: PostView;
 	quote?: PostView;
-	label?: string;
 	languages: string[];
-	replies: ReplyRule;
+	replyRules?: ReplyRule[];
 	allowQuotes: boolean;
 };
+
+export const MAX_POST_LENGTH = 300;
+/** Up to four images use the classic embed; more become a gallery. */
+export const MAX_IMAGES = 10;
+export const MAX_THREAD = 25;
+export const MAX_VIDEO_BYTES = 300_000_000;
 
 const MAX_IMAGE_BYTES = 950_000;
 const MAX_IMAGE_SIDE = 2000;
@@ -151,16 +181,16 @@ export async function fetchLinkCard(
 	}
 }
 
-const ref = (p: PostView) => ({ uri: p.uri, cid: p.cid });
+const ref = (p: { uri: string; cid: string }) => ({ uri: p.uri, cid: p.cid });
 
-export async function publish(draft: Draft, onstatus: (text: string) => void): Promise<string> {
-	const did = session.did!;
-	let media: Record<string, unknown> | undefined;
-
+async function mediaEmbed(
+	draft: PostDraft,
+	onstatus: (text: string) => void
+): Promise<Record<string, unknown> | undefined> {
 	if (draft.images.length) {
 		onstatus('Uploading images…');
 		const images = [];
-		for (const image of draft.images) {
+		for (const image of draft.images.slice(0, MAX_IMAGES)) {
 			const prepared = await prepareImage(image.file);
 			images.push({
 				image: await uploadBlob(prepared.blob),
@@ -168,117 +198,134 @@ export async function publish(draft: Draft, onstatus: (text: string) => void): P
 				aspectRatio: { width: prepared.width, height: prepared.height }
 			});
 		}
-		media = { $type: 'app.bsky.embed.images', images };
-	} else if (draft.video) {
+		return images.length <= 4
+			? { $type: 'app.bsky.embed.images', images }
+			: {
+					$type: 'app.bsky.embed.gallery',
+					items: images.map((image) => ({ $type: 'app.bsky.embed.gallery#image', ...image }))
+				};
+	}
+	if (draft.video) {
 		const video = await uploadVideo(draft.video.file, onstatus);
-		media = {
+		const captions = [];
+		for (const caption of draft.video.captions)
+			captions.push({
+				lang: caption.lang,
+				file: await uploadBlob(new Blob([await caption.file.text()], { type: 'text/vtt' }))
+			});
+		return {
 			$type: 'app.bsky.embed.video',
 			video,
 			alt: draft.video.alt || undefined,
+			captions: captions.length ? captions : undefined,
 			aspectRatio:
 				draft.video.width && draft.video.height
 					? { width: draft.video.width, height: draft.video.height }
 					: undefined
 		};
-	} else if (draft.link) {
-		let thumb: BlobRef | undefined;
-		if (draft.link.image) {
-			try {
-				const res = await fetch(draft.link.image);
-				if (res.ok) {
-					const file = new File([await res.blob()], 'thumb');
-					thumb = await uploadBlob((await prepareImage(file)).blob);
-				}
-			} catch {
-				/* The card still works without a thumbnail. */
-			}
-		}
-		media = {
-			$type: 'app.bsky.embed.external',
-			external: {
-				uri: draft.link.uri,
-				title: draft.link.title,
-				description: draft.link.description,
-				thumb
-			}
-		};
 	}
-
-	const record = draft.quote && { $type: 'app.bsky.embed.record', record: ref(draft.quote) };
-	const embed =
-		record && media
-			? { $type: 'app.bsky.embed.recordWithMedia', record, media }
-			: (record ?? media);
-
-	let reply: Record<string, unknown> | undefined;
-	if (draft.replyTo) {
-		const parent = draft.replyTo.record as { reply?: { root?: { uri: string; cid: string } } };
-		reply = { root: parent.reply?.root ?? ref(draft.replyTo), parent: ref(draft.replyTo) };
-	}
-
-	onstatus('Posting…');
-	const rkey = TID.now();
-	const uri = atUri(did, 'app.bsky.feed.post', rkey);
-	const createdAt = new Date().toISOString();
-	const writes: Record<string, unknown>[] = [
-		{
-			$type: 'com.atproto.repo.applyWrites#create',
-			collection: 'app.bsky.feed.post',
-			rkey,
-			value: {
-				$type: 'app.bsky.feed.post',
-				text: draft.text,
-				facets: draft.facets.length ? draft.facets : undefined,
-				langs: draft.languages.length ? draft.languages.slice(0, 3) : undefined,
-				embed,
-				reply,
-				labels:
-					draft.label && media
-						? { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: draft.label }] }
-						: undefined,
-				createdAt
+	const card = draft.gif
+		? {
+				uri: draft.gif.uri,
+				title: draft.gif.title,
+				// The prefix tells readers whether the description was written by the poster.
+				description: draft.gif.alt.trim()
+					? `Alt: ${draft.gif.alt.trim()}`
+					: `ALT: ${draft.gif.title}`,
+				image: draft.gif.thumb
 			}
+		: draft.link;
+	if (!card) return;
+	let thumb: BlobRef | undefined;
+	if (card.image) {
+		try {
+			const res = await fetch(card.image);
+			if (res.ok) {
+				const file = new File([await res.blob()], 'thumb');
+				thumb = await uploadBlob((await prepareImage(file)).blob);
+			}
+		} catch {
+			/* The card still works without a thumbnail. */
 		}
-	];
-	// Reply rules belong to the thread root, so replies cannot set their own.
-	if (!draft.replyTo && draft.replies !== 'everyone') {
-		const rule = (name: string) => ({ $type: `app.bsky.feed.threadgate#${name}Rule` });
-		writes.push({
-			$type: 'com.atproto.repo.applyWrites#create',
-			collection: 'app.bsky.feed.threadgate',
-			rkey,
-			value: {
-				$type: 'app.bsky.feed.threadgate',
-				post: uri,
-				allow:
-					draft.replies === 'nobody'
-						? []
-						: [
-								rule(
-									draft.replies === 'mentioned'
-										? 'mention'
-										: draft.replies === 'followers'
-											? 'follower'
-											: 'following'
-								)
-							],
-				createdAt
-			}
+	}
+	return {
+		$type: 'app.bsky.embed.external',
+		external: { uri: card.uri, title: card.title, description: card.description, thumb }
+	};
+}
+
+const create = (collection: string, rkey: string, record: Record<string, unknown>) =>
+	post('com.atproto.repo.createRecord', {
+		repo: session.did!,
+		collection,
+		rkey,
+		record: { $type: collection, ...record }
+	});
+
+/**
+ * Publish one or more posts as a thread and return the URI of the first. Posts are written
+ * in order because each needs the reference of the one before it.
+ */
+export async function publishThread(
+	drafts: PostDraft[],
+	options: ThreadOptions,
+	onstatus: (text: string) => void
+): Promise<string> {
+	const did = session.did!;
+	const replyRoot =
+		options.replyTo &&
+		((options.replyTo.record as { reply?: { root?: { uri: string; cid: string } } }).reply?.root ??
+			ref(options.replyTo));
+	let root: { uri: string; cid: string } | undefined;
+	let parent: { uri: string; cid: string } | undefined = options.replyTo && ref(options.replyTo);
+
+	for (const [index, draft] of drafts.entries()) {
+		const prefix = drafts.length > 1 ? `${index + 1}/${drafts.length}: ` : '';
+		const media = await mediaEmbed(draft, (text) => onstatus(prefix + text));
+		const record =
+			index === 0 && options.quote
+				? { $type: 'app.bsky.embed.record', record: ref(options.quote) }
+				: undefined;
+		const embed =
+			record && media
+				? { $type: 'app.bsky.embed.recordWithMedia', record, media }
+				: (record ?? media);
+
+		onstatus(prefix + 'Posting…');
+		const rkey = TID.now();
+		const createdAt = new Date().toISOString();
+		const result = await create('app.bsky.feed.post', rkey, {
+			text: draft.text,
+			facets: draft.facets.length ? draft.facets : undefined,
+			langs: options.languages.length ? options.languages.slice(0, 3) : undefined,
+			embed,
+			reply: parent ? { root: replyRoot ?? root ?? parent, parent } : undefined,
+			labels:
+				draft.label && media
+					? { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: draft.label }] }
+					: undefined,
+			createdAt
 		});
-	}
-	if (!draft.allowQuotes) {
-		writes.push({
-			$type: 'com.atproto.repo.applyWrites#create',
-			collection: 'app.bsky.feed.postgate',
-			rkey,
-			value: {
-				$type: 'app.bsky.feed.postgate',
+		const uri = atUri(did, 'app.bsky.feed.post', rkey);
+		// Reply rules belong to the thread root, so replies cannot set their own.
+		if (index === 0 && !options.replyTo && options.replyRules)
+			await create('app.bsky.feed.threadgate', rkey, {
+				post: uri,
+				allow: options.replyRules.map((rule) =>
+					rule.type === 'list'
+						? { $type: 'app.bsky.feed.threadgate#listRule', list: rule.list }
+						: { $type: `app.bsky.feed.threadgate#${rule.type}Rule` }
+				),
+				createdAt
+			});
+		if (!options.allowQuotes)
+			await create('app.bsky.feed.postgate', rkey, {
 				post: uri,
 				embeddingRules: [{ $type: 'app.bsky.feed.postgate#disableRule' }],
 				createdAt
-			}
-		});
+			});
+		parent = { uri: result.uri, cid: result.cid };
+		root ??= parent;
 	}
-	await post('com.atproto.repo.applyWrites', { repo: did, writes });
-	return uri;
+	return root!.uri;
 }
