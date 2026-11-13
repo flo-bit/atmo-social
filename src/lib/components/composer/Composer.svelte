@@ -88,6 +88,28 @@
 
 	// Fresh state for every opening.
 	let wasOpen = false;
+	// An on-screen keyboard covers the bottom of the page without resizing it. Fit the
+	// full-screen composer to what is actually visible, so its toolbar sits on the keyboard.
+	let visible = $state<{ top: number; height: number; keyboard: boolean }>();
+	$effect(() => {
+		const viewport = window.visualViewport;
+		if (!composer.open || !viewport) return;
+		const measure = () =>
+			(visible = {
+				top: viewport.offsetTop,
+				height: viewport.height,
+				keyboard: innerHeight - viewport.height > 120
+			});
+		measure();
+		viewport.addEventListener('resize', measure);
+		viewport.addEventListener('scroll', measure);
+		return () => {
+			viewport.removeEventListener('resize', measure);
+			viewport.removeEventListener('scroll', measure);
+			visible = undefined;
+		};
+	});
+
 	$effect(() => {
 		if (composer.open && !wasOpen) {
 			release(posts);
@@ -325,7 +347,12 @@
 	bind:open={composer.open}
 	{title}
 	dismissible={false}
-	class="flex max-h-[min(46rem,calc(100dvh-3rem))] max-w-[38rem] flex-col overflow-hidden p-0 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] sm:p-0 [&>header]:hidden"
+	class="flex max-h-[min(46rem,calc(100dvh-3rem))] max-w-[38rem] flex-col overflow-hidden p-0 max-sm:top-(--composer-top,0px) max-sm:left-0 max-sm:h-(--composer-height,100dvh) max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] {visible?.keyboard
+		? ''
+		: 'max-sm:pb-[env(safe-area-inset-bottom)]'} sm:p-0 [&>header]:hidden"
+	style={visible
+		? `--composer-top: ${visible.top}px; --composer-height: ${visible.height}px`
+		: undefined}
 	onOpenAutoFocus={(event) => event.preventDefault()}
 >
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
