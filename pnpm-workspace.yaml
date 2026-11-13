@@ -2,3 +2,5 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
+  # Only a package-manager check, not needed to use the player.
+  plyr: false
