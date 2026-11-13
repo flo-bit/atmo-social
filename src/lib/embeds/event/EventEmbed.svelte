@@ -116,6 +116,7 @@
 	<div data-no-nav class="rounded-ui border line p-3">
 		<a
 			href="/profile/{encodeURIComponent(ref.actor)}/event/{ref.rkey}"
+			data-sveltekit-preload-code="hover"
 			class="group/event grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[6rem_minmax(0,1fr)]"
 		>
 			{#if image}

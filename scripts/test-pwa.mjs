@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173';
 
-test('production PWA installs its shell, reopens deep links offline, and keeps API data out of Cache Storage', async () => {
+test('production PWA installs its shell, reopens visited screens offline, and keeps API data out of Cache Storage', async () => {
 	const browser = await chromium.launch();
 	try {
 		const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -66,6 +66,13 @@ test('production PWA installs its shell, reopens deep links offline, and keeps A
 		assert.ok(cached.some((url) => url === `${base}/`));
 		assert.ok(cached.every((url) => new URL(url).origin === base && !new URL(url).search));
 		assert.ok(cached.every((url) => !/oauth|xrpc|_headers/.test(url)));
+		// Code is stored as it is used, not all up front: the map behind event pages is not here.
+		assert.ok(cached.every((url) => !url.includes('maplibre')));
+
+		// A screen is available offline once it has been opened.
+		await page.goto(`${base}/settings/appearance`);
+		await page.getByRole('radio', { name: 'Dark', exact: true }).waitFor();
+		await page.waitForLoadState('networkidle');
 
 		await context.setOffline(true);
 		await page.goto(`${base}/settings/appearance`);

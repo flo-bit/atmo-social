@@ -177,6 +177,18 @@
 		if (!immersive) return hideChromeOnScroll();
 	});
 
+	// The offline copy holds only what has been used. Tell the service worker what this page
+	// loaded before the worker was in charge of its requests.
+	onMount(() => {
+		void navigator.serviceWorker?.ready.then((registration) => {
+			const urls = performance
+				.getEntriesByType('resource')
+				.map((entry) => entry.name)
+				.filter((name) => name.startsWith(location.origin));
+			registration.active?.postMessage({ type: 'loaded', urls });
+		});
+	});
+
 	// With a mouse, the sidebar can stay out of the way until the pointer comes near it.
 	const mouse = new MediaQuery('(hover: hover) and (pointer: fine)', false);
 	let autoHide = $derived(

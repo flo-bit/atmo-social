@@ -13,9 +13,25 @@ const assets = [
 		!['/oauth-client-metadata.json', '/_headers', '/_redirects'].includes(path)
 );
 const assetPaths = new Set(assets.map((path) => new URL(path, worker.location.origin).pathname));
+// Installed up front: the page itself and the icons. Code, styles and fonts are stored the
+// first time they are used, so a screen nobody opens is never downloaded.
+const shell = ['/', ...staticAssets.map(({ path }) => `/${path}`)].filter((path) =>
+	assetPaths.has(path)
+);
+
+/** Store build assets, skipping any already held. Failures are left for the next use. */
+async function keep(paths: string[]) {
+	const cache = await caches.open(cacheName);
+	await Promise.all(
+		paths.map(async (path) => {
+			if (await cache.match(path, { ignoreVary: true })) return;
+			await cache.add(path).catch(() => {});
+		})
+	);
+}
 
 worker.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(assets)));
+	event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell)));
 	// Do not skipWaiting: existing tabs must keep their matching JS chunks until closed.
 });
 
@@ -28,6 +44,22 @@ worker.addEventListener('activate', (event) => {
 			await worker.clients.claim();
 		})()
 	);
+});
+
+// A page that started before this worker controlled it reports what it has already loaded.
+worker.addEventListener('message', (event) => {
+	const urls: unknown = event.data?.type === 'loaded' ? event.data.urls : null;
+	if (!Array.isArray(urls)) return;
+	const paths = urls.flatMap((value) => {
+		try {
+			const url = new URL(String(value), worker.location.origin);
+			const own = url.origin === worker.location.origin && !url.search;
+			return own && assetPaths.has(url.pathname) ? [url.pathname] : [];
+		} catch {
+			return [];
+		}
+	});
+	event.waitUntil(keep(paths));
 });
 
 worker.addEventListener('fetch', (event) => {
@@ -51,8 +83,12 @@ worker.addEventListener('fetch', (event) => {
 			(async () => {
 				// These are public build assets. Dev/preview servers may vary on Origin;
 				// module requests include it while the install-time fetch does not.
-				const cached = await (await caches.open(cacheName)).match(request, { ignoreVary: true });
-				return cached ?? fetch(request);
+				const cache = await caches.open(cacheName);
+				const cached = await cache.match(request, { ignoreVary: true });
+				if (cached) return cached;
+				const response = await fetch(request);
+				if (response.ok) event.waitUntil(cache.put(url.pathname, response.clone()));
+				return response;
 			})()
 		);
 	}
