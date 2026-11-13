@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ExternalEmbed } from '@atmo-dev/kit';
 	import Embed from './Embed.svelte';
+	import Gallery from './Gallery.svelte';
 	import Images from './Images.svelte';
 	import Video from './Video.svelte';
 	import QuoteCard from './QuoteCard.svelte';
@@ -50,7 +51,7 @@
 	{#if blurMedia}{@render gate()}{/if}
 	{#if !gated}
 		<div class={blurMedia ? 'mt-2' : ''}>
-			<Images
+			<Gallery
 				images={embed.items.map((item: any) => ({
 					thumb: item.thumbnail,
 					fullsize: item.fullsize,

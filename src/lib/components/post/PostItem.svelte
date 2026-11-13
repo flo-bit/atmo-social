@@ -141,7 +141,7 @@
 						/>
 					{/if}
 					{#if post.embed}
-						<div class="mt-2">
+						<div class="mt-2" style="--bleed-l: 70px; --bleed-r: 16px">
 							<Embed
 								embed={post.embed}
 								blurMedia={media.blurs.length > 0}

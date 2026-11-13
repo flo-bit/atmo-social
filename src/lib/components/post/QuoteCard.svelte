@@ -29,7 +29,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div data-quote class="cursor-pointer rounded-ui border line p-3 hover:recess" onclick={open}>
+<div
+	data-quote
+	style="--bleed-l: 0px; --bleed-r: 0px"
+	class="cursor-pointer rounded-ui border line p-3 hover:recess"
+	onclick={open}
+>
 	{#if hidden && !revealed}
 		<div class="flex items-center justify-between gap-3">
 			<span class="text-sm muted">{causeLabel(ui.blurs[0] ?? ui.filters[0])}</span>

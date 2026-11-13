@@ -66,7 +66,7 @@
 			<Text text={record.text} facets={record.facets} class="mt-3 text-lg leading-snug" />
 		{/if}
 		{#if post.embed}
-			<div class="mt-3">
+			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">
 				<Embed
 					embed={post.embed}
 					blurMedia={media.blurs.length > 0}
