@@ -74,7 +74,7 @@
 		{/if}
 		<!-- Recessed edge, drawn above the image. -->
 		<span
-			class="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_2px_10px_rgb(0_0_0/0.5),inset_0_0_32px_rgb(0_0_0/0.28),inset_0_0_0_1px_rgb(0_0_0/0.18)] dark:shadow-[inset_0_2px_12px_rgb(0_0_0/0.85),inset_0_0_36px_rgb(0_0_0/0.5),inset_0_0_0_1px_rgb(0_0_0/0.4)]"
+			class="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_2px_5px_rgb(0_0_0/0.22),inset_0_0_0_1px_rgb(0_0_0/0.08)] dark:shadow-[inset_0_2px_6px_rgb(0_0_0/0.5),inset_0_0_0_1px_rgb(0_0_0/0.25)]"
 			aria-hidden="true"
 		></span>
 	</a>
