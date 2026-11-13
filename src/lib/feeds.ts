@@ -93,13 +93,6 @@ export function feedPager(source: FeedSource): Pager<FeedItem> {
 	);
 }
 
-/** URI of the newest item, to detect new posts without disturbing the loaded list. */
-export async function peekLatest(source: FeedSource): Promise<string | undefined> {
-	const page = await fetchPage(source, undefined);
-	const first = page.items.find((item) => item.reason?.$type !== 'app.bsky.feed.defs#reasonPin');
-	return first && rowKey(first);
-}
-
 export const rowKey = (item: FeedItem) =>
 	item.reason?.$type === 'app.bsky.feed.defs#reasonRepost'
 		? `${item.post.uri}|${item.reason.by.did}`

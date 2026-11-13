@@ -14,6 +14,7 @@
 	import type { Snippet } from 'svelte';
 	import { IconButton, Icon } from '@atmo-dev/kit';
 	import { ArrowLeft } from '@sketchyicons/svelte';
+	import { chrome } from '#lib/state/ui.svelte.js';
 
 	let {
 		title,
@@ -32,7 +33,12 @@
 	} = $props();
 </script>
 
-<header class="sticky top-0 z-30 border-b line page pt-[env(safe-area-inset-top)]">
+<header
+	inert={chrome.hidden}
+	class="sticky top-0 z-30 border-b line page pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
+		? '-translate-y-full'
+		: ''}"
+>
 	<div class="flex h-14 items-center gap-2 px-3">
 		{#if !root}
 			<IconButton label="Back" onclick={goBack}><Icon img={ArrowLeft} /></IconButton>

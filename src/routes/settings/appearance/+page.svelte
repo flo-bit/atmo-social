@@ -6,8 +6,14 @@
 		accentColors,
 		baseColors
 	} from '@atmo-dev/kit';
+	import { MediaQuery } from 'svelte/reactivity';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { setTheme, theme, type Theme } from '#lib/state/ui.svelte.js';
+	import SettingToggle from '#lib/components/SettingToggle.svelte';
+	import { session } from '#lib/state/session.svelte.js';
+	import { saveSettings, setTheme, settings, theme, type Theme } from '#lib/state/ui.svelte.js';
+
+	// The sidebar only exists on wide screens, and hiding it needs a pointer to bring it back.
+	const sidebar = new MediaQuery('(width >= 40rem) and (hover: hover) and (pointer: fine)', false);
 </script>
 
 <svelte:head><title>Appearance · Atmo Social</title></svelte:head>
@@ -59,4 +65,21 @@
 			{/each}
 		</ToggleGroup>
 	</section>
+</div>
+
+<div class="border-t line">
+	<SettingToggle
+		label="Hide post lines"
+		description="No lines between posts or along the sides of the column."
+		checked={settings.hidePostLines}
+		onchange={(hidePostLines) => saveSettings({ hidePostLines })}
+	/>
+	{#if sidebar.current}
+		<SettingToggle
+			label="Hide sidebar"
+			description="Show it only while the pointer is near the left edge."
+			checked={settings.hideSidebar ?? session.signedIn}
+			onchange={(hideSidebar) => saveSettings({ hideSidebar })}
+		/>
+	{/if}
 </div>

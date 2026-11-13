@@ -1,15 +1,6 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
-	import { Button, Icon } from '@atmo-dev/kit';
-	import { ArrowUp } from '@sketchyicons/svelte';
-	import {
-		feedPager,
-		peekLatest,
-		rowKey,
-		sourceKey,
-		type FeedItem,
-		type FeedSource
-	} from '#lib/feeds.js';
+	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -17,20 +8,10 @@
 	import PostItem from './PostItem.svelte';
 
 	type PostView = AppBskyFeedDefs.PostView;
-	let {
-		source,
-		empty = 'No posts yet',
-		poll = false
-	}: {
-		source: FeedSource;
-		empty?: string;
-		/** Periodically check for newer posts and offer to load them. */
-		poll?: boolean;
-	} = $props();
+	let { source, empty = 'No posts yet' }: { source: FeedSource; empty?: string } = $props();
 
 	let pager = $derived(feedPager(source));
 	let following = $derived(source.type === 'following');
-	let hasNew = $state(false);
 
 	type Row = { key: string; item: FeedItem; parent?: PostView; replyTo?: PostView['author'] };
 
@@ -87,45 +68,22 @@
 		return out;
 	});
 
+	// A newer first page that arrived while the reader was scrolled into a restored list is
+	// shown once they are back at the top, where nothing moves under them.
 	$effect(() => {
-		if (!poll) return;
-		const current = source;
-		const key = sourceKey(current);
-		hasNew = false;
-		const timer = setInterval(async () => {
-			if (document.visibilityState !== 'visible' || !pager.loaded || hasNew) return;
-			try {
-				const latest = await peekLatest(current);
-				const first = pager.items.find((i) => i.reason?.$type !== 'app.bsky.feed.defs#reasonPin');
-				if (key === sourceKey(source) && latest && first && latest !== rowKey(first)) hasNew = true;
-			} catch {
-				/* try again on the next tick */
-			}
-		}, 60_000);
-		return () => clearInterval(timer);
+		if (!pager.pending) return;
+		const list = pager;
+		const swap = () => scrollY < 50 && void list.refresh();
+		swap();
+		addEventListener('scroll', swap, { passive: true });
+		return () => removeEventListener('scroll', swap);
 	});
 
 	const feedbackFor = (item: FeedItem): Feedback | undefined =>
 		source.type === 'feed'
 			? { feed: source.uri, feedContext: item.feedContext, reqId: item.reqId }
 			: undefined;
-
-	export async function refresh() {
-		hasNew = false;
-		scrollTo({ top: 0 });
-		await pager.refresh();
-	}
 </script>
-
-{#if hasNew || pager.pending}
-	<div
-		class="pointer-events-none sticky top-[calc(var(--header,3.5rem)+0.75rem)] z-20 flex h-0 justify-center"
-	>
-		<Button size="sm" class="pointer-events-auto h-fit" onclick={refresh}>
-			<Icon img={ArrowUp} size={15} /> New posts
-		</Button>
-	</div>
-{/if}
 
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}

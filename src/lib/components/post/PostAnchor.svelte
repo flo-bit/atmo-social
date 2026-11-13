@@ -2,6 +2,7 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { settings } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import FollowButton from '../FollowButton.svelte';
@@ -31,7 +32,7 @@
 	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
 </script>
 
-<article class="border-b line px-4">
+<article class="line px-4 {settings.hidePostLines ? '' : 'border-b'}">
 	<div class="flex items-center gap-3">
 		<div class="flex flex-col items-center self-stretch">
 			<div class="h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"></div>

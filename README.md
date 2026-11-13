@@ -6,7 +6,7 @@ service directly from the browser; there is no server component.
 
 ## What it covers
 
-- Home with pinned feed tabs, new-post indicator, and Following-feed preferences
+- Home with pinned feed tabs and Following-feed preferences
 - Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
   replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
 - Threads with ancestors, sorted reply chains and reply sorting
@@ -107,8 +107,13 @@ with revalidation, not immutable caching (Cloudflare rules are in `static/_heade
 Keep the SPA fallback for deep links and serve `site.webmanifest` as a web manifest or JSON.
 No new environment variables or server bindings are required.
 
+Every page shares one link preview image, `static/og.png`, drawn by `scripts/generate-og.mjs`.
+Its absolute URL (`https://atmo.social/og.png`) is set in `src/app.html`; change it there when
+deploying to another origin.
+
 ```sh
 pnpm icons:generate  # regenerate committed assets from @sketchyicons/svelte's Cloud
+pnpm og:generate     # regenerate static/og.png, the link preview image
 pnpm test:icons      # geometry, colors, dimensions, ICO and maskable safe area
 pnpm build
 pnpm preview --host 127.0.0.1

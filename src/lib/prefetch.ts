@@ -51,14 +51,31 @@ export const feedInfoQuery = (actor: string, rkey: string) =>
 			})
 	] as const;
 export const exploreQueries = {
-	trends: ['explore:trends', () => get('app.bsky.unspecced.getTrends', { limit: 10 })] as const,
+	trends: [
+		'explore:trends',
+		async () => {
+			const r = await get('app.bsky.unspecced.getTrends', { limit: 10 });
+			// Trending topics are feeds; have their posts ready too.
+			background(r.trends.map((trend) => () => prefetchHref(trend.link)));
+			return r;
+		}
+	] as const,
 	suggestions: [
 		'explore:suggestions',
 		() => get('app.bsky.actor.getSuggestions', { limit: 10 })
 	] as const,
 	feeds: [
 		'explore:feeds',
-		() => get('app.bsky.unspecced.getPopularFeedGenerators', { limit: 8 })
+		async () => {
+			const r = await get('app.bsky.unspecced.getPopularFeedGenerators', { limit: 8 });
+			background(
+				r.feeds.map((view) => () => {
+					seedFeedInfo(view);
+					return warm(feedPager({ type: 'feed', uri: view.uri }));
+				})
+			);
+			return r;
+		}
 	] as const
 };
 
@@ -120,19 +137,21 @@ export function seedFeedInfo(view: AppBskyFeedDefs.GeneratorView) {
 
 // ── Intent ───────────────────────────────────────────────────────────────────
 
-function warm(pager: { loaded: boolean; loading: boolean; more(): Promise<void> }) {
-	if (!pager.loaded && !pager.loading) void pager.more();
+async function warm(pager: { loaded: boolean; loading: boolean; more(): Promise<void> }) {
+	if (!pager.loaded && !pager.loading) await pager.more();
 }
 
 /** A profile and the first page of its posts. */
 async function prefetchProfile(actor: string) {
 	const profile = await prefetch(...profileQuery(actor));
 	if (profile && !profile.viewer?.blocking && !profile.viewer?.blockedBy)
-		warm(feedPager({ type: 'author', actor: profile.did, filter: 'posts_and_author_threads' }));
+		void warm(
+			feedPager({ type: 'author', actor: profile.did, filter: 'posts_and_author_threads' })
+		);
 }
 
 /** Load what the screen behind an in-app link needs. Safe to call repeatedly. */
-export function prefetchHref(href: string) {
+export function prefetchHref(href: string): Promise<unknown> | void {
 	let parts: string[];
 	try {
 		parts = new URL(href, location.origin).pathname
@@ -150,9 +169,9 @@ export function prefetchHref(href: string) {
 			if (session.signedIn) void prefetch(...exploreQueries.suggestions);
 		}
 		if (!session.signedIn) return;
-		if (section === 'notifications') warm(notificationPager(false));
-		if (section === 'messages') warm(convoPager('accepted'));
-		if (section === 'saved') warm(feedPager({ type: 'bookmarks' }));
+		if (section === 'notifications') void warm(notificationPager(false));
+		if (section === 'messages') void warm(convoPager('accepted'));
+		if (section === 'saved') void warm(feedPager({ type: 'bookmarks' }));
 		return;
 	}
 	if (section === 'messages' && parts.length === 2) {
@@ -165,9 +184,9 @@ export function prefetchHref(href: string) {
 	} else if (kind === 'post' && rkey && parts.length === 4) {
 		void prefetch(...threadQuery(actor, rkey));
 	} else if (kind === 'feed' && rkey && parts.length === 4) {
-		void prefetch(...feedInfoQuery(actor, rkey)).then((info) => {
-			if (info) warm(feedPager({ type: 'feed', uri: info.view.uri }));
-		});
+		return prefetch(...feedInfoQuery(actor, rkey)).then(
+			(info) => info && warm(feedPager({ type: 'feed', uri: info.view.uri }))
+		);
 	}
 }
 
@@ -252,6 +271,16 @@ function pump() {
 const saveData = () =>
 	(navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
+/** Run low-priority loads two at a time, in the order given. */
+function background(jobs: (() => Promise<unknown> | void)[]) {
+	if (saveData()) return;
+	const next = async () => {
+		for (let job = jobs.shift(); job; job = jobs.shift()) await job();
+	};
+	void next();
+	void next();
+}
+
 const touch = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches;
 const profiled = new Set<string>();
 
@@ -316,10 +345,10 @@ export function whenRead(post: PostView, onread?: () => void) {
 export function warmUp() {
 	if (saveData()) return () => {};
 	const steps = [
+		() => prefetchHref('/search'),
 		() => prefetchHref('/notifications'),
 		() => prefetchHref('/messages'),
 		() => session.profile && prefetchHref(`/profile/${actorId(session.profile)}`),
-		() => prefetchHref('/search'),
 		() => prefetchHref('/saved')
 	];
 	let index = 0;

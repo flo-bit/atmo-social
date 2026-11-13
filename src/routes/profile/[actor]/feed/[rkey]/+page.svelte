@@ -122,7 +122,7 @@
 	{#if feed.data && !feed.data.isOnline}
 		<p class="border-b line px-4 py-3 text-sm muted">This feed is currently offline.</p>
 	{/if}
-	<PostFeed source={{ type: 'feed', uri: view.uri }} empty="This feed is empty" poll />
+	<PostFeed source={{ type: 'feed', uri: view.uri }} empty="This feed is empty" />
 {:else if feed.error}
 	<p class="px-6 py-14 text-center text-sm muted">{feed.error}</p>
 {:else}

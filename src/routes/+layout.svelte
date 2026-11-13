@@ -35,7 +35,16 @@
 	import Toaster from '#lib/components/Toaster.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { compose, composer, drawer, lightbox } from '#lib/state/ui.svelte.js';
+	import {
+		chrome,
+		chromeNavigated,
+		compose,
+		composer,
+		drawer,
+		hideChromeOnScroll,
+		lightbox,
+		settings
+	} from '#lib/state/ui.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { LayoutProps } from './$types';
 
@@ -53,6 +62,7 @@
 	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds', '/saved'];
 	const positions = new Map<string, number>();
 	beforeNavigate((navigation) => {
+		chromeNavigated();
 		const from = navigation.from?.url.pathname;
 		if (!from || !TABS.includes(from)) return;
 		if (navigation.to?.url.pathname === from) positions.delete(from);
@@ -60,6 +70,7 @@
 	});
 	afterNavigate((navigation) => {
 		if (navigation.from && navigation.type !== 'popstate') navigated();
+		chromeNavigated();
 		const top = positions.get(navigation.to?.url.pathname ?? '');
 		// Back and forward are restored by the router itself.
 		if (!top || navigation.type === 'popstate' || navigation.type === 'enter') return;
@@ -67,7 +78,8 @@
 	});
 
 	$effect(() => {
-		if (session.ready && session.signedIn) return warmUp();
+		// Signed-out visitors have Search in the bar too; the account's tabs are skipped for them.
+		if (session.ready) return warmUp();
 	});
 
 	// A click on the photo itself closes the lightbox too, not only one beside it. Swipes
@@ -155,6 +167,28 @@
 	);
 	// Conversations use the full height, so the bar would cover the message field.
 	let immersive = $derived(/^\/messages\/.+/.test(path));
+	$effect(() => {
+		if (!immersive) return hideChromeOnScroll();
+	});
+
+	// With a mouse, the sidebar can stay out of the way until the pointer comes near it.
+	const mouse = new MediaQuery('(hover: hover) and (pointer: fine)', false);
+	let autoHide = $derived(
+		!small.current && mouse.current && (settings.hideSidebar ?? session.signedIn)
+	);
+	let near = $state(false);
+	$effect(() => {
+		if (!autoHide) return;
+		// Leaving takes a little more distance than arriving, so the edge does not flicker.
+		const move = (event: PointerEvent) => (near = event.clientX < (near ? 200 : 120));
+		const leave = () => (near = false);
+		addEventListener('pointermove', move, { passive: true });
+		document.documentElement.addEventListener('pointerleave', leave);
+		return () => {
+			removeEventListener('pointermove', move);
+			document.documentElement.removeEventListener('pointerleave', leave);
+		};
+	});
 </script>
 
 <svelte:head>
@@ -187,15 +221,33 @@
 {/snippet}
 
 {#if small.current}
-	{#if !immersive}<IconRail label="Navigation" items={bar} />{/if}
+	{#if !immersive}
+		<IconRail
+			label="Navigation"
+			items={bar}
+			inert={chrome.hidden}
+			class="line transition-transform duration-200 motion-reduce:transition-none max-sm:border-t {chrome.hidden
+				? 'translate-y-full'
+				: ''}"
+		/>
+	{/if}
 	<IconRail label="Menu" mobile="drawer" bind:open={drawer.open} {items} footer={account} />
 {:else}
-	<IconRail label="Navigation" {items} footer={account} />
+	<IconRail
+		label="Navigation"
+		{items}
+		footer={account}
+		class="transition duration-200 motion-reduce:transition-none {autoHide && !near
+			? '-translate-x-full opacity-0 focus-within:translate-x-0 focus-within:opacity-100'
+			: ''}"
+	/>
 {/if}
 
 <div class="sm:pl-18">
 	<main
-		class="mx-auto min-h-dvh w-full max-w-[600px] border-x line max-sm:border-x-0 {immersive
+		class="mx-auto min-h-dvh w-full max-w-[600px] {settings.hidePostLines
+			? ''
+			: 'border-x line max-sm:border-x-0'} {immersive
 			? ''
 			: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
 	>
@@ -213,7 +265,10 @@
 		label="New post"
 		variant="primary"
 		size="lg"
-		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full"
+		inert={chrome.hidden}
+		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
+			? 'translate-y-48'
+			: ''}"
 		onclick={() => compose()}><Icon img={SquarePen} size={22} /></IconButton
 	>
 {/if}

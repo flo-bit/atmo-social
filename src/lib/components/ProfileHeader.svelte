@@ -27,7 +27,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { openReport, showPhotos } from '#lib/state/ui.svelte.js';
+	import { openReport, settings, showPhotos } from '#lib/state/ui.svelte.js';
 	import { compact } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import EditProfile from './EditProfile.svelte';
@@ -200,9 +200,11 @@
 			</span>
 		</div>
 
-		{#if view.alerts.length || view.informs.length || view.blurs.length}
+		{#if view.blurs.length || (settings.showLabels && (view.alerts.length || view.informs.length))}
 			<p class="mt-2.5 text-xs muted">
-				{[...view.blurs, ...view.alerts, ...view.informs].map(causeLabel).join(' · ')}
+				{[...view.blurs, ...(settings.showLabels ? [...view.alerts, ...view.informs] : [])]
+					.map(causeLabel)
+					.join(' · ')}
 			</p>
 		{/if}
 

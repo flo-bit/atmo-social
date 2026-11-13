@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
-	import { Button, Select } from '@atmo-dev/kit';
+	import { Button, Icon } from '@atmo-dev/kit';
+	import { ChevronDown } from '@sketchyicons/svelte';
 	import { errorMessage } from '#lib/api.js';
+	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
 	import PostItem from '#lib/components/post/PostItem.svelte';
@@ -16,7 +18,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { isDeleted } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { compose } from '#lib/state/ui.svelte.js';
+	import { chrome, chromeNavigated, compose } from '#lib/state/ui.svelte.js';
 	import { atUri, postHref } from '#lib/util/uri.js';
 
 	type PostView = AppBskyFeedDefs.PostView;
@@ -107,18 +109,29 @@
 	$effect(() => {
 		if (!root || positioned === uri) return;
 		positioned = uri;
-		if (!parents.posts.length) return;
+		const hidden = untrack(() => chrome.hidden);
+		if (!parents.posts.length && !hidden) return;
 		void tick().then(() => {
-			if (anchor) scrollTo({ top: anchor.offsetTop - 56 });
+			if (!anchor) return;
+			// A hidden header still has a place in document flow. Put that space above
+			// the viewport too, rather than leaving a blank strip over the opened post.
+			chromeNavigated();
+			scrollTo({ top: anchor.offsetTop - (hidden ? 0 : 56) });
 		});
 	});
 
-	async function setSort(value: string) {
+	const sorts: { value: ThreadSort; label: string }[] = [
+		{ value: 'top', label: 'Top replies' },
+		{ value: 'oldest', label: 'Oldest first' },
+		{ value: 'newest', label: 'Newest first' }
+	];
+
+	async function setSort(value: ThreadSort) {
 		if (!session.signedIn) return;
 		try {
 			await session.updatePrefs((raw) => {
 				const current = raw.find((p) => p.$type === 'app.bsky.actor.defs#threadViewPref');
-				return setPref(raw, 'threadViewPref', { ...current, sort: value as ThreadSort });
+				return setPref(raw, 'threadViewPref', { ...current, sort: value });
 			});
 		} catch (e) {
 			toast(errorMessage(e));
@@ -136,17 +149,22 @@
 
 <PageHeader title="Post">
 	{#if session.signedIn && root && branches.length > 1}
-		<Select
-			value={sort}
-			aria-label="Sort replies"
-			wrapperClass="w-auto"
-			class="min-h-9 py-1.5 pr-8 text-xs sm:text-xs"
-			onchange={(e) => setSort(e.currentTarget.value)}
+		<Menu
+			label="Sort replies"
+			items={sorts.map((option) => ({
+				label: option.label,
+				checked: option.value === sort,
+				onselect: () => setSort(option.value)
+			}))}
 		>
-			<option value="top">Top replies</option>
-			<option value="oldest">Oldest first</option>
-			<option value="newest">Newest first</option>
-		</Select>
+			{#snippet trigger({ props })}
+				<Button {...props} variant="ghost" size="sm" class="gap-1 px-2.5 muted">
+					<span class="sr-only">Sort replies:</span>
+					{sorts.find((option) => option.value === sort)?.label ?? 'Top replies'}
+					<Icon img={ChevronDown} size={15} />
+				</Button>
+			{/snippet}
+		</Menu>
 	{/if}
 </PageHeader>
 

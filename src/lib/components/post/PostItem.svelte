@@ -12,6 +12,7 @@
 	import UserAvatar from '../UserAvatar.svelte';
 	import { report, type Feedback } from '#lib/feed-feedback.js';
 	import { seedPost, whenRead } from '#lib/prefetch.js';
+	import { settings } from '#lib/state/ui.svelte.js';
 	import Embed from './Embed.svelte';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
@@ -76,10 +77,11 @@
 {#if !isDeleted(post.uri)}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<article
-		class="relative cursor-pointer line px-4 hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {border &&
-		!lineBelow
-			? 'border-b'
-			: ''}"
+		class="relative cursor-pointer line px-4 hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {settings.hidePostLines
+			? 'rounded-panel'
+			: border && !lineBelow
+				? 'border-b'
+				: ''}"
 		tabindex="0"
 		data-prefetch={href}
 		{@attach whenRead(post, () => report(feedback, post.uri, 'interactionSeen'))}

@@ -47,6 +47,54 @@ export function showPhotos(photos: Photo[], index = 0) {
 /** Mobile navigation drawer. */
 export const drawer = $state({ open: false });
 
+/** The top bar, and on mobile the bottom bar and compose button, step aside while reading down a page. */
+export const chrome = $state({ hidden: false });
+
+let settle = 0;
+/** A navigation moves the page by itself; that is not the reader scrolling. */
+export const chromeNavigated = () => (settle = performance.now() + 250);
+
+/** Hide the chrome after scrolling down a little and bring it back on scrolling up. */
+export function hideChromeOnScroll() {
+	const DISTANCE = 24;
+	const TOP = 56;
+	// Rubber-band overscroll at either end is not a change of direction.
+	const position = () =>
+		Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+	let last = position();
+	// Where the current run in one direction started.
+	let turn = last;
+	const scroll = () => {
+		const y = position();
+		if (performance.now() < settle) return void (last = turn = y);
+		if (y > last !== last > turn) turn = last;
+		last = y;
+		if (y < TOP || turn - y > DISTANCE) chrome.hidden = false;
+		else if (y - turn > DISTANCE) chrome.hidden = true;
+	};
+	// A page opened with the chrome hidden may have nothing to scroll; pulling down at the
+	// top still brings it back.
+	const wheel = (event: WheelEvent) => {
+		if (event.deltaY < 0 && position() < TOP) chrome.hidden = false;
+	};
+	let touch = 0;
+	const start = (event: TouchEvent) => (touch = event.touches[0].clientY);
+	const move = (event: TouchEvent) => {
+		if (event.touches[0].clientY - touch > DISTANCE && position() < TOP) chrome.hidden = false;
+	};
+	addEventListener('scroll', scroll, { passive: true });
+	addEventListener('wheel', wheel, { passive: true });
+	addEventListener('touchstart', start, { passive: true });
+	addEventListener('touchmove', move, { passive: true });
+	return () => {
+		removeEventListener('scroll', scroll);
+		removeEventListener('wheel', wheel);
+		removeEventListener('touchstart', start);
+		removeEventListener('touchmove', move);
+		chrome.hidden = false;
+	};
+}
+
 export type Theme = { mode: 'system' | 'light' | 'dark'; accent: string; base: string };
 const THEME_KEY = 'atmo-social:theme';
 const defaults: Theme = { mode: 'system', accent: 'blue', base: 'zinc' };
@@ -70,9 +118,25 @@ export function setTheme(patch: Partial<Theme>) {
 }
 
 /** Small device-local settings that are not part of the account's synced preferences. */
-export type LocalSettings = { autoplay: boolean; requireAlt: boolean; languages: string[] };
+export type LocalSettings = {
+	autoplay: boolean;
+	requireAlt: boolean;
+	languages: string[];
+	/** Show the desktop sidebar only while the pointer is near it. Unset: on when signed in. */
+	hideSidebar?: boolean;
+	/** No lines between posts or along the sides of the column. */
+	hidePostLines: boolean;
+	/** Show informational moderation labels on posts. */
+	showLabels: boolean;
+};
 const SETTINGS_KEY = 'atmo-social:settings';
-const settingDefaults: LocalSettings = { autoplay: true, requireAlt: false, languages: [] };
+const settingDefaults: LocalSettings = {
+	autoplay: true,
+	requireAlt: false,
+	languages: [],
+	hidePostLines: true,
+	showLabels: false
+};
 function readSettings(): LocalSettings {
 	try {
 		return { ...settingDefaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };

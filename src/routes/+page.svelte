@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { Button, Icon } from '@atmo-dev/kit';
 	import { ChevronDown, List, Rss, Settings2, Users } from '@sketchyicons/svelte';
 	import Menu from '#lib/components/Menu.svelte';
@@ -9,6 +10,7 @@
 	import { feedMeta, loadFeedMeta } from '#lib/state/feed-meta.svelte.js';
 	import { DISCOVER } from '#lib/state/prefs.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { chrome } from '#lib/state/ui.svelte.js';
 
 	type Tab = { value: string; label: string; source: FeedSource };
 
@@ -73,6 +75,14 @@
 		shown = next;
 		if (!first) void tick().then(() => scrollTo({ top: scrolls.get(next) ?? 0 }));
 	});
+
+	// Choosing Home while already on it reloads the feed being shown.
+	beforeNavigate((navigation) => {
+		if (navigation.type === 'popstate' || !current) return;
+		if (navigation.from?.url.pathname !== '/' || navigation.to?.url.pathname !== '/') return;
+		scrollTo({ top: 0 });
+		void feedPager(current.source).refresh();
+	});
 </script>
 
 <h1 class="sr-only">Home</h1>
@@ -82,7 +92,12 @@
 	<Spinner />
 {:else if current}
 	{#if tabs.length > 1}
-		<div class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2">
+		<div
+			inert={chrome.hidden}
+			class="sticky top-0 z-30 flex h-12 items-center border-b line page px-2 transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
+				? '-translate-y-full'
+				: ''}"
+		>
 			<Menu
 				label="Feeds"
 				align="start"
@@ -110,11 +125,9 @@
 			</Menu>
 		</div>
 	{/if}
-	<div style="--header: {tabs.length > 1 ? '3rem' : '0rem'}">
-		{#key current.value}
-			<PostFeed source={current.source} poll />
-		{/key}
-	</div>
+	{#key current.value}
+		<PostFeed source={current.source} />
+	{/key}
 {:else}
 	<p class="px-6 py-14 text-center text-sm muted">
 		No pinned feeds. <a href="/feeds" class="action hover:underline">Choose feeds</a>

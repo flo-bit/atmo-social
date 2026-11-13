@@ -20,3 +20,9 @@
 	checked={settings.requireAlt}
 	onchange={(requireAlt) => saveSettings({ requireAlt })}
 />
+<SettingToggle
+	label="Show labels"
+	description="Labels that moderation services add to posts and accounts."
+	checked={settings.showLabels}
+	onchange={(showLabels) => saveSettings({ showLabels })}
+/>
