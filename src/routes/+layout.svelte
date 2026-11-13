@@ -26,9 +26,9 @@
 		SquarePen,
 		UserRound
 	} from '@sketchyicons/svelte';
-	import favicon from '#lib/assets/favicon.svg';
 	import { auth } from '#lib/atproto.js';
 	import Composer from '#lib/components/composer/Composer.svelte';
+	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
 	import { navigated } from '#lib/components/PageHeader.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
@@ -158,7 +158,6 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
 	<title>Atmo Social</title>
 </svelte:head>
 
@@ -200,6 +199,7 @@
 			? ''
 			: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
 	>
+		<ConnectionStatus />
 		{#if session.ready}
 			{@render children()}
 		{:else}

@@ -12,13 +12,16 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p src/service-worker/tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "vitest --run",
-		"test:smoke": "node scripts/smoke.mjs"
+		"test:smoke": "node scripts/smoke.mjs",
+		"icons:generate": "node scripts/generate-favicons.mjs",
+		"test:icons": "node --test scripts/test-favicons.mjs",
+		"test:pwa": "node --test scripts/test-pwa.mjs"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
@@ -35,6 +38,7 @@
 		"prettier": "^3.8.3",
 		"prettier-plugin-svelte": "^4.1.0",
 		"prettier-plugin-tailwindcss": "^0.8.0",
+		"sharp": "^0.35.5",
 		"svelte": "^5.57.2",
 		"svelte-check": "^4.6.0",
 		"tailwindcss": "^4.3.0",

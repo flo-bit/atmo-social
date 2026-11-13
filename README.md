@@ -85,6 +85,41 @@ To deploy by hand:
 VITE_ORIGIN=https://atmo.social pnpm build && pnpm exec wrangler deploy
 ```
 
+## Installable app (PWA)
+
+Use your browser’s **Install app** action, or **Share → Add to Home Screen** in Safari
+on iPhone/iPad. Installation requires HTTPS (loopback addresses work for development).
+The app opens standalone and includes blue sketchy-cloud favicons, Apple touch icons,
+and regular and maskable home-screen icons. Search, Notifications and Messages are
+available as app shortcuts where supported.
+
+The production service worker caches only the public app shell (code, styles, fonts and
+icons). After the first online visit finishes installing it, the app can reopen and
+navigate offline, including deep links. Existing per-account content caching is unchanged;
+this is not a full offline client. New content, uncached media, sign-in, posting and
+messages require a connection; writes are not queued. An offline notice explains this.
+API responses, OAuth metadata and navigation URLs/query strings are not cached by the
+service worker. Push notifications are not implemented.
+
+Updates install in the background and activate after all open app tabs/windows close,
+so running tabs keep their matching code. Serve `service-worker.js` and `index.html`
+with revalidation, not immutable caching (Cloudflare rules are in `static/_headers`).
+Keep the SPA fallback for deep links and serve `site.webmanifest` as a web manifest or JSON.
+No new environment variables or server bindings are required.
+
+```sh
+pnpm icons:generate  # regenerate committed assets from @sketchyicons/svelte's Cloud
+pnpm test:icons      # geometry, colors, dimensions, ICO and maskable safe area
+pnpm build
+pnpm preview --host 127.0.0.1
+# In another terminal; production build required, not the dev server:
+pnpm test:pwa       # installation eligibility, offline deep links/reload, cache privacy
+```
+
+`src/service-worker/` has its own worker TypeScript configuration, checked by `pnpm check`.
+For browser testing of online/offline state, use a separate browser profile or unregister
+the worker in DevTools when needed; ordinary development does not register it.
+
 ## Speed
 
 Screens render from cache first and refresh in the background.
