@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { Badge } from '@atmo-dev/kit';
 	import { causeLabel, type DisplayRestrictions } from '#lib/moderation.js';
 
 	// Informational labels on a post or its author; the first few, with the rest on demand.
@@ -13,17 +12,13 @@
 </script>
 
 {#if names.length}
-	<div data-no-nav class="flex flex-wrap items-center gap-1.5 {className}">
-		{#each shown as name (name)}<Badge>{name}</Badge>{/each}
-		{#if hidden > 0}
-			<button
+	<p data-no-nav class="text-xs muted {className}">
+		{shown.join(' · ')}{#if hidden > 0}{' · '}<button
 				type="button"
-				class="cursor-pointer text-xs muted hover:underline"
-				aria-expanded="false"
+				class="cursor-pointer hover:underline"
 				onclick={() => (expanded = true)}
 			>
 				{hidden} more {hidden === 1 ? 'label' : 'labels'}
-			</button>
-		{/if}
-	</div>
+			</button>{/if}
+	</p>
 {/if}
