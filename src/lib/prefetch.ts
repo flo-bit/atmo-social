@@ -106,6 +106,13 @@ function warm(pager: { loaded: boolean; loading: boolean; more(): Promise<void> 
 	if (!pager.loaded && !pager.loading) void pager.more();
 }
 
+/** A profile and the first page of its posts. */
+async function prefetchProfile(actor: string) {
+	const profile = await prefetch(...profileQuery(actor));
+	if (profile && !profile.viewer?.blocking && !profile.viewer?.blockedBy)
+		warm(feedPager({ type: 'author', actor: profile.did, filter: 'posts_and_author_threads' }));
+}
+
 /** Load what the screen behind an in-app link needs. Safe to call repeatedly. */
 export function prefetchHref(href: string) {
 	let parts: string[];
@@ -136,10 +143,7 @@ export function prefetchHref(href: string) {
 	}
 	if (section !== 'profile' || !actor) return;
 	if (parts.length === 2) {
-		void prefetch(...profileQuery(actor)).then((profile) => {
-			if (profile && !profile.viewer?.blocking && !profile.viewer?.blockedBy)
-				warm(feedPager({ type: 'author', actor: profile.did, filter: 'posts_and_author_threads' }));
-		});
+		void prefetchProfile(actor);
 	} else if (kind === 'post' && rkey && parts.length === 4) {
 		void prefetch(...threadQuery(actor, rkey));
 	} else if (kind === 'feed' && rkey && parts.length === 4) {
@@ -230,6 +234,9 @@ function pump() {
 const saveData = () =>
 	(navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
+const touch = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches;
+const profiled = new Set<string>();
+
 let observer: IntersectionObserver | undefined;
 const watched = new WeakMap<
 	Element,
@@ -256,13 +263,20 @@ export function whenRead(post: PostView, onread?: () => void) {
 						const rkey = parseAtUri(post.uri)?.rkey;
 						if (!rkey || saveData()) return;
 						seedPost(post);
+						// Without hover there is no later hint, so the author's profile and first
+						// page of posts are loaded along with the thread.
+						if (touch() && !profiled.has(post.author.did)) {
+							profiled.add(post.author.did);
+							queue.push(() => prefetchProfile(actorId(post.author)));
+						}
 						queue.push(() => prefetch(...threadQuery(actorId(post.author), rkey)));
-						if (queue.length > 12) queue.shift();
+						if (queue.length > 24) queue.shift();
 						pump();
 					}, 350);
 				}
 			},
-			{ threshold: 0.5 }
+			// A fifth is enough: posts taller than the screen never reach half.
+			{ threshold: 0.2 }
 		);
 		watched.set(node, { post, onread });
 		observer.observe(node);
