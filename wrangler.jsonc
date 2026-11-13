@@ -1,0 +1,13 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "atmo-social",
+	"account_id": "242f122ad08028a25d5429e2b81dbe18",
+	"compatibility_date": "2026-11-01",
+	"routes": [{ "pattern": "atmo.social", "custom_domain": true }],
+	"workers_dev": false,
+	"preview_urls": false,
+	"assets": {
+		"directory": "./build",
+		"not_found_handling": "single-page-application"
+	}
+}

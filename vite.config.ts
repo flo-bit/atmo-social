@@ -15,7 +15,7 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			// Single-page app: every route falls back to the client router.
-			adapter: adapter({ fallback: '200.html' })
+			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
 	test: {

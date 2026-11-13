@@ -50,7 +50,7 @@ pnpm test:smoke   # signed-out browser test against a running app (default :5173
 
 ## Deployment
 
-The build is a static single-page app. Serve `build/` from the site root with `200.html`
+The build is a static single-page app. Serve `build/` from the site root with `index.html`
 as the fallback for unknown paths.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
@@ -68,6 +68,22 @@ VITE_ORIGIN=https://social.example.com pnpm build
 Sessions, including tokens, are kept in the browser's storage, so the origin must be
 protected against script injection. The app requests the `atproto`, `transition:generic`
 and `transition:chat.bsky` scopes.
+
+### atmo.social
+
+Production is the assets-only Cloudflare Worker `atmo-social` (see `wrangler.jsonc`) on the
+`atmo.social` custom domain. Workers Builds deploys every push to `master` with:
+
+| Setting       | Value                                        |
+| ------------- | -------------------------------------------- |
+| Build command | `VITE_ORIGIN=https://atmo.social pnpm build` |
+| Deploy        | `pnpm exec wrangler deploy`                  |
+
+To deploy by hand:
+
+```sh
+VITE_ORIGIN=https://atmo.social pnpm build && pnpm exec wrangler deploy
+```
 
 ## Speed
 
