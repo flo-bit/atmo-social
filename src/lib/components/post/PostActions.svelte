@@ -85,7 +85,7 @@
 	<div class="flex flex-1">
 		<button
 			type="button"
-			class="{button} {shadow.like ? 'red action' : 'muted'}"
+			class="{button} {shadow.like ? 'action' : 'muted'}"
 			aria-label="Like ({shadow.likeCount})"
 			aria-pressed={!!shadow.like}
 			onclick={() => toggleLike(post)}

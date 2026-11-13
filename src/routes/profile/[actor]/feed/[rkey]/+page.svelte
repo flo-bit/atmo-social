@@ -112,13 +112,7 @@
 					{saved ? 'Pinned' : 'Pin to home'}
 				</Button>
 			{/if}
-			<Button
-				size="sm"
-				variant="secondary"
-				aria-pressed={!!liked}
-				class={liked ? 'red' : ''}
-				onclick={toggleLike}
-			>
+			<Button size="sm" variant="secondary" aria-pressed={!!liked} onclick={toggleLike}>
 				<Icon img={liked ? filled(Heart) : Heart} size={15} class={liked ? 'action' : ''} />
 				{compact(likeCount)}
 				{plural(likeCount, 'like')}

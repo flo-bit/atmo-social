@@ -27,7 +27,7 @@
 	let pager = $derived(notificationPager(tab === 'mentions'));
 
 	const kinds: Record<string, { icon: IconNode; text: string; class?: string }> = {
-		like: { icon: Heart, text: 'liked your post', class: 'red action' },
+		like: { icon: Heart, text: 'liked your post', class: 'action' },
 		repost: { icon: Repeat2, text: 'reposted your post', class: 'action' },
 		follow: { icon: UserPlus, text: 'followed you', class: 'action' },
 		'starterpack-joined': { icon: Users, text: 'joined through your starter pack' },
