@@ -122,10 +122,8 @@
 	let bar = $derived.by((): IconRailItem[] =>
 		session.signedIn
 			? [
-					...items.filter((i) =>
-						['Home', 'Search', 'Messages', 'Notifications', 'Profile'].includes(i.label)
-					),
-					{ label: 'Menu', icon: Menu, onclick: () => (drawer.open = true) }
+					{ label: 'Menu', icon: Menu, onclick: () => (drawer.open = true) },
+					...items.filter((i) => ['Home', 'Messages', 'Notifications', 'Profile'].includes(i.label))
 				]
 			: [...items, { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }]
 	);
