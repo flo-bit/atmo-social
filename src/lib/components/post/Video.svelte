@@ -135,7 +135,13 @@
 			.then(({ default: Hls }) => {
 				if (cancelled) return;
 				if (!Hls.isSupported()) return native();
-				const hls = new Hls({ capLevelToPlayerSize: true });
+				const hls = new Hls({
+					capLevelToPlayerSize: true,
+					// A feed holds many players; none of them should hoard data or connections.
+					maxBufferLength: 12,
+					maxMaxBufferLength: 30,
+					backBufferLength: 10
+				});
 				hls.loadSource(playlist);
 				hls.attachMedia(node);
 				hls.on(Hls.Events.MANIFEST_PARSED, begin);
@@ -144,36 +150,82 @@
 					hls.subtitleDisplay = prefs.captions;
 					if (hasCaptions) hls.subtitleTrack = prefs.captions ? 0 : -1;
 				});
+				// Fatal errors are usually transient (a dropped request, a decoder hiccup):
+				// follow hls.js's recovery steps a few times before giving up.
+				let networkRetries = 0;
+				let mediaRetries = 0;
+				let retryTimer: ReturnType<typeof setTimeout> | undefined;
+				hls.on(Hls.Events.FRAG_LOADED, () => (networkRetries = 0));
 				hls.on(Hls.Events.ERROR, (_event, data) => {
 					if (!data.fatal || cancelled) return;
-					// One recovery attempt for media errors; anything else is shown.
-					if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-					else failed = true;
+					console.warn('Video error', data.type, data.details, data.response?.code ?? '', playlist);
+					if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+						clearTimeout(retryTimer);
+						retryTimer = setTimeout(
+							() => {
+								if (cancelled) return;
+								// A failed playlist has to be requested again; anything later resumes.
+								if (/manifest/i.test(data.details)) hls.loadSource(playlist);
+								else hls.startLoad();
+							},
+							600 * 2 ** networkRetries++
+						);
+					} else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 3) {
+						if (mediaRetries++ === 1) hls.swapAudioCodec();
+						hls.recoverMediaError();
+					} else failed = true;
 				});
+				let stopped = false;
+				loading = (on) => {
+					if (on === !stopped) return;
+					stopped = !on;
+					if (on) hls.startLoad();
+					else hls.stopLoad();
+				};
 				captionControl = (on) => {
 					hls.subtitleDisplay = on;
 					hls.subtitleTrack = on ? 0 : -1;
 				};
-				destroy = () => hls.destroy();
+				destroy = () => {
+					clearTimeout(retryTimer);
+					hls.destroy();
+				};
 			})
 			.catch(() => !cancelled && (failed = true));
 		return () => {
 			cancelled = true;
 			captionControl = undefined;
+			loading = undefined;
 			destroy?.();
 			node.removeAttribute('src');
 			node.load();
 		};
 	});
 	let captionControl: ((on: boolean) => void) | undefined;
+	let loading: ((on: boolean) => void) | undefined;
 
 	// Follow the viewport: play when in view (if allowed), pause when out of it.
 	$effect(() => {
 		const node = video;
 		if (!node || !wanted) return;
-		if (visible && (autoplay || engaged) && node.readyState > 0 && !ended && !userPaused)
-			void node.play().catch(() => {});
-		else if (!visible) node.pause();
+		if (visible) {
+			loading?.(true);
+			if ((autoplay || engaged) && node.readyState > 0 && !ended && !userPaused)
+				void node.play().catch(() => {});
+			return;
+		}
+		node.pause();
+		loading?.(false);
+		// Off screen for a while: let go of the stream, decoder and connections. It starts
+		// again when scrolled back, the way it did the first time.
+		const timer = setTimeout(() => {
+			if (document.fullscreenElement === frame) return;
+			if (audible === self) audible = null;
+			wanted = engaged = playing = waiting = ended = false;
+			userPaused = false;
+			time = buffered = 0;
+		}, 8000);
+		return () => clearTimeout(timer);
 	});
 	let userPaused = $state(false);
 
