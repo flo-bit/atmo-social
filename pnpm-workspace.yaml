@@ -5,4 +5,4 @@ allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.14.0'
+  - '@atmo-dev/kit@0.15.0'
