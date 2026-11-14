@@ -55,8 +55,12 @@ const setChromeHidden = (hidden: boolean) => {
 };
 
 let settle = 0;
+let moved = false;
 /** A navigation moves the page by itself; that is not the reader scrolling. */
-export const chromeNavigated = () => (settle = performance.now() + 250);
+export const chromeNavigated = () => {
+	settle = performance.now() + 250;
+	moved = true;
+};
 
 /** Hide the chrome after scrolling down a little and bring it back on scrolling up. */
 export function hideChromeOnScroll() {
@@ -70,7 +74,12 @@ export function hideChromeOnScroll() {
 	let turn = last;
 	const scroll = () => {
 		const y = position();
-		if (performance.now() < settle) return void (last = turn = y);
+		// After a back swipe iOS can report the restored position long after the navigation,
+		// so time alone does not tell: neither does the first report nor a jump of more than
+		// a screen come from a finger.
+		const jumped = moved || Math.abs(y - last) > innerHeight;
+		moved = false;
+		if (jumped || performance.now() < settle) return void (last = turn = y);
 		if (y > last !== last > turn) turn = last;
 		last = y;
 		if (y < TOP || turn - y > DISTANCE) setChromeHidden(false);

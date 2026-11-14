@@ -65,6 +65,10 @@
 	// left off, and choosing the tab you are already on goes to the top.
 	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds', '/saved'];
 	const positions = new Map<string, number>();
+	// Whether the bars were hidden on each history entry, by the router's entry number.
+	const bars = new Map<number, { hidden: boolean; topHidden: boolean }>();
+	const entry = (): number | undefined => history.state?.['sveltekit:metadata']?.historyIndex;
+	let here = entry();
 	beforeNavigate((navigation) => {
 		if (
 			navigation.willUnload &&
@@ -74,10 +78,17 @@
 			return;
 		}
 		chromeNavigated();
+		if (here !== undefined) bars.set(here, { hidden: chrome.hidden, topHidden: chrome.topHidden });
+		// Going back shows a screen as it was left; the browser is already on that entry.
+		const left = navigation.type === 'popstate' ? bars.get(entry() ?? -1) : undefined;
+		if (left) Object.assign(chrome, left);
 		// Keep Back within reach when opening a thread without bringing back the bottom controls.
-		chrome.topHidden = /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(navigation.to?.url.pathname ?? '')
-			? false
-			: chrome.hidden;
+		else
+			chrome.topHidden = /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(
+				navigation.to?.url.pathname ?? ''
+			)
+				? false
+				: chrome.hidden;
 		const from = navigation.from?.url.pathname;
 		if (!from || !TABS.includes(from)) return;
 		if (navigation.to?.url.pathname === from) positions.delete(from);
@@ -89,6 +100,7 @@
 	const ios = CSS.supports('-webkit-touch-callout', 'none');
 	afterNavigate((navigation) => {
 		if (ios) history.scrollRestoration = 'auto';
+		here = entry();
 		if (navigation.from && navigation.type !== 'popstate') navigated();
 		chromeNavigated();
 		const top = positions.get(navigation.to?.url.pathname ?? '');
