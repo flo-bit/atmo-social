@@ -1,3 +1,5 @@
+# The automatic pre-script install would undo the opt-in local kit link (pnpm kit:local).
+verifyDepsBeforeRun: false
 engineStrict: true
 allowBuilds:
   esbuild: true

@@ -2,13 +2,24 @@ import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { searchForWorkspaceRoot } from 'vite';
+
+// The installed kit, which `pnpm kit:local` points at a checkout outside this project.
+const kitRoot = dirname(dirname(createRequire(import.meta.url).resolve('@atmo-dev/kit/theme.css')));
 
 export default defineConfig({
 	resolve: { dedupe: ['svelte', 'bits-ui'] },
 	// The event UI imports a map worker by URL, which the dependency optimizer cannot bundle.
 	optimizeDeps: { exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data'] },
 	// OAuth loopback requires the literal IPv4 address; the port must not silently change.
-	server: { host: '127.0.0.1', port: Number(process.env.PORT) || 5173, strictPort: true },
+	server: {
+		host: '127.0.0.1',
+		port: Number(process.env.PORT) || 5173,
+		strictPort: true,
+		fs: { allow: [searchForWorkspaceRoot(process.cwd()), kitRoot] }
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({

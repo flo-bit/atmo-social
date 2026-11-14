@@ -1,4 +1,5 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
+import type { ComposerPost, ComposerReplyRule } from '@atmo-dev/kit';
 import * as TID from '@atcute/tid';
 import { get as getStore } from 'svelte/store';
 import { get, post } from './api.js';
@@ -9,41 +10,10 @@ import { atUri } from './util/uri.js';
 type PostView = AppBskyFeedDefs.PostView;
 type BlobRef = { $type: 'blob'; ref: { $link: string }; mimeType: string; size: number };
 
-export type DraftImage = { id: string; file: File; url: string; alt: string };
-export type DraftVideo = {
-	file: File;
-	url: string;
-	alt: string;
-	width: number;
-	height: number;
-	captions: { lang: string; file: File }[];
-};
-export type DraftGif = {
-	/** Media URL with the size and format hints readers need. */
-	uri: string;
-	title: string;
-	alt: string;
-	preview: string;
-	thumb: string;
-	width: number;
-	height: number;
-};
-export type LinkCard = { uri: string; title: string; description: string; image?: string };
-
 /** One post of the thread being written. */
-export type PostDraft = {
-	id: string;
-	text: string;
-	facets: unknown[];
-	images: DraftImage[];
-	video?: DraftVideo;
-	gif?: DraftGif;
-	link?: LinkCard;
-	label: string;
-};
+export type PostDraft = ComposerPost;
 /** Who may reply. `undefined` is everyone; an empty list is nobody. */
-export type ReplyRule =
-	{ type: 'mention' | 'follower' | 'following' } | { type: 'list'; list: string };
+export type ReplyRule = ComposerReplyRule;
 export type ThreadOptions = {
 	replyTo?: PostView;
 	quote?: PostView;
@@ -52,11 +22,8 @@ export type ThreadOptions = {
 	allowQuotes: boolean;
 };
 
-export const MAX_POST_LENGTH = 300;
 /** Up to four images use the classic embed; more become a gallery. */
 export const MAX_IMAGES = 10;
-export const MAX_THREAD = 25;
-export const MAX_VIDEO_BYTES = 300_000_000;
 
 const MAX_IMAGE_BYTES = 950_000;
 const MAX_IMAGE_SIDE = 2000;
@@ -156,29 +123,6 @@ async function uploadVideo(file: File, onstatus: (text: string) => void): Promis
 		job = (await status.json()).jobStatus ?? job;
 	}
 	throw new Error('Video processing timed out');
-}
-
-/** Link preview metadata for a URL in the post text. */
-export async function fetchLinkCard(
-	uri: string,
-	signal?: AbortSignal
-): Promise<LinkCard | undefined> {
-	try {
-		const res = await fetch(`https://cardyb.bsky.app/v1/extract?url=${encodeURIComponent(uri)}`, {
-			signal
-		});
-		if (!res.ok) return;
-		const data = await res.json();
-		if (data.error) return;
-		return {
-			uri,
-			title: String(data.title ?? ''),
-			description: String(data.description ?? ''),
-			image: typeof data.image === 'string' && data.image ? data.image : undefined
-		};
-	} catch {
-		return;
-	}
 }
 
 const ref = (p: { uri: string; cid: string }) => ({ uri: p.uri, cid: p.cid });
