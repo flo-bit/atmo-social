@@ -34,7 +34,13 @@
 	href="/settings/appearance"
 	label="Appearance"
 	icon={Palette}
-	detail={theme.mode === 'system' ? 'System' : theme.mode === 'dark' ? 'Dark' : 'Light'}
+	detail={theme.mode === 'system'
+		? 'System'
+		: theme.mode === 'dark'
+			? theme.darkTheme === 'dim'
+				? 'Dim'
+				: 'Dark'
+			: 'Light'}
 />
 <SettingLink href="/settings/content-and-media" label="Content and media" icon={Image} />
 {#if session.signedIn}

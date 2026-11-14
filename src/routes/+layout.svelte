@@ -191,9 +191,7 @@
 
 	// With a mouse, the sidebar can stay out of the way until the pointer comes near it.
 	const mouse = new MediaQuery('(hover: hover) and (pointer: fine)', false);
-	let autoHide = $derived(
-		!small.current && mouse.current && (settings.hideSidebar ?? session.signedIn)
-	);
+	let autoHide = $derived(!small.current && mouse.current && settings.hideSidebar);
 	let near = $state(false);
 	$effect(() => {
 		if (!autoHide) return;

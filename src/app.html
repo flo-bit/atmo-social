@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="atmo zinc blue">
+<html lang="en" class="atmo zinc blue dark-black">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -31,6 +31,7 @@
 				if (t.accent) (c.remove('blue'), c.add(t.accent));
 				if (t.base) (c.remove('zinc'), c.add(t.base));
 				if (t.mode === 'light' || t.mode === 'dark') c.add(t.mode);
+				c.toggle('dark-black', t.darkTheme !== 'dim');
 			} catch {}
 		</script>
 		%sveltekit.head%

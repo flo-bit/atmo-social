@@ -10,6 +10,25 @@ html.dark {
 	color-scheme: dark;
 }
 
+/* Override Kit's shared surface ramp, including portaled controls and dialogs.
+   Dim keeps the selected neutral palette unchanged. */
+html.dark-black.dark {
+	--base-800: #262626;
+	--base-900: #141414;
+	--base-925: #000;
+	--base-950: #0a0a0a;
+	--base-975: #000;
+}
+@media (prefers-color-scheme: dark) {
+	html.dark-black:not(.light) {
+		--base-800: #262626;
+		--base-900: #141414;
+		--base-925: #000;
+		--base-950: #0a0a0a;
+		--base-975: #000;
+	}
+}
+
 @utility muted {
 	color: light-dark(var(--base-600), var(--base-400));
 }

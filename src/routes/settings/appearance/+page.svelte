@@ -9,7 +9,6 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SettingToggle from '#lib/components/SettingToggle.svelte';
-	import { session } from '#lib/state/session.svelte.js';
 	import { saveSettings, setTheme, settings, theme, type Theme } from '#lib/state/ui.svelte.js';
 
 	// The sidebar only exists on wide screens, and hiding it needs a pointer to bring it back.
@@ -31,6 +30,20 @@
 		>
 			<ToggleGroupItem value="system">System</ToggleGroupItem>
 			<ToggleGroupItem value="light">Light</ToggleGroupItem>
+			<ToggleGroupItem value="dark">Dark</ToggleGroupItem>
+		</ToggleGroup>
+	</section>
+
+	<section>
+		<Subheading>Dark theme</Subheading>
+		<ToggleGroup
+			value={theme.darkTheme}
+			class="mt-2.5"
+			aria-label="Dark theme"
+			onValueChange={(darkTheme) =>
+				darkTheme && setTheme({ darkTheme: darkTheme as Theme['darkTheme'] })}
+		>
+			<ToggleGroupItem value="dim">Dim</ToggleGroupItem>
 			<ToggleGroupItem value="dark">Dark</ToggleGroupItem>
 		</ToggleGroup>
 	</section>
@@ -78,7 +91,7 @@
 		<SettingToggle
 			label="Hide sidebar"
 			description="Show it only while the pointer is near the left edge."
-			checked={settings.hideSidebar ?? session.signedIn}
+			checked={settings.hideSidebar}
 			onchange={(hideSidebar) => saveSettings({ hideSidebar })}
 		/>
 	{/if}

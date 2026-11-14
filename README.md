@@ -43,10 +43,16 @@ OAuth client, which requires the literal IP. Set `PORT` to use another port.
 pnpm check        # types
 pnpm lint         # prettier + eslint
 pnpm test         # unit tests
+pnpm test:theme   # appearance browser test against a running app (BASE_URL overrides :5173)
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
 ```
+
+Appearance follows the system by default. Choose Light or Dark to override it, and
+Dim or Dark under **Dark theme** for the dark palette. Dark uses a pure-black page
+background and is the default; Dim keeps the selected neutral palette. Preferences
+are saved on this device and applied before first paint.
 
 ## Deployment
 

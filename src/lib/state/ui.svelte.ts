@@ -99,9 +99,14 @@ export function hideChromeOnScroll() {
 	};
 }
 
-export type Theme = { mode: 'system' | 'light' | 'dark'; accent: string; base: string };
+export type Theme = {
+	mode: 'system' | 'light' | 'dark';
+	darkTheme: 'dim' | 'dark';
+	accent: string;
+	base: string;
+};
 const THEME_KEY = 'atmo-social:theme';
-const defaults: Theme = { mode: 'system', accent: 'blue', base: 'zinc' };
+const defaults: Theme = { mode: 'system', darkTheme: 'dark', accent: 'blue', base: 'zinc' };
 
 function readTheme(): Theme {
 	try {
@@ -114,18 +119,21 @@ export const theme = $state<Theme>(typeof localStorage === 'undefined' ? default
 
 export function setTheme(patch: Partial<Theme>) {
 	const classes = document.documentElement.classList;
-	classes.remove(theme.accent, theme.base, 'light', 'dark');
+	classes.remove(theme.accent, theme.base, 'light', 'dark', 'dark-black');
 	Object.assign(theme, patch);
 	classes.add(theme.accent, theme.base);
 	if (theme.mode !== 'system') classes.add(theme.mode);
+	classes.toggle('dark-black', theme.darkTheme === 'dark');
 	localStorage.setItem(THEME_KEY, JSON.stringify(theme));
 }
 
 /** Put the chosen colors back after something else, such as an event page, replaced them. */
 export function restoreTheme() {
 	const classes = document.documentElement.classList;
-	classes.remove(...accentColors, ...baseColors, 'sand', 'sage');
+	classes.remove(...accentColors, ...baseColors, 'sand', 'sage', 'light', 'dark', 'dark-black');
 	classes.add(theme.accent, theme.base);
+	if (theme.mode !== 'system') classes.add(theme.mode);
+	classes.toggle('dark-black', theme.darkTheme === 'dark');
 }
 
 /** Small device-local settings that are not part of the account's synced preferences. */
@@ -133,8 +141,8 @@ export type LocalSettings = {
 	autoplay: boolean;
 	requireAlt: boolean;
 	languages: string[];
-	/** Show the desktop sidebar only while the pointer is near it. Unset: on when signed in. */
-	hideSidebar?: boolean;
+	/** Show the desktop sidebar only while the pointer is near it. */
+	hideSidebar: boolean;
 	/** No lines between posts or along the sides of the column. */
 	hidePostLines: boolean;
 	/** Show informational moderation labels on posts. */
@@ -145,6 +153,7 @@ const settingDefaults: LocalSettings = {
 	autoplay: true,
 	requireAlt: false,
 	languages: [],
+	hideSidebar: false,
 	hidePostLines: true,
 	showLabels: false
 };

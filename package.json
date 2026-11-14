@@ -19,6 +19,7 @@
 		"test:unit": "vitest",
 		"test": "vitest --run",
 		"test:smoke": "node scripts/smoke.mjs",
+		"test:theme": "node --test scripts/test-theme.mjs",
 		"icons:generate": "node scripts/generate-favicons.mjs",
 		"og:generate": "node scripts/generate-og.mjs",
 		"test:icons": "node --test scripts/test-favicons.mjs",
