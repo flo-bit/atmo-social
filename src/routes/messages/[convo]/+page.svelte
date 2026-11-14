@@ -46,7 +46,11 @@
 	let error = $state('');
 	let text = $state('');
 	let outbox = $derived(messageOutbox(convoId));
-	let shown = $derived(sortMessages([...messages, ...outbox.messages]));
+	// A confirmed send can also arrive in a loaded page before it is reconciled; show it once.
+	let shown = $derived.by(() => {
+		const ids = new Set(messages.map((message) => message.id));
+		return sortMessages([...messages, ...outbox.messages.filter((m) => !ids.has(m.id))]);
+	});
 	let field = $state<HTMLTextAreaElement | null>(null);
 
 	const isMessage = (m: Message) => m.$type === 'chat.bsky.convo.defs#messageView';
@@ -77,7 +81,9 @@
 
 		const latest = async (initial: boolean) => {
 			const r = await get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 });
-			if (stopped || outgoing.sending) return;
+			// A poll during a send could show the message twice; the first load must still land,
+			// or the conversation would open without its history.
+			if (stopped || (!initial && outgoing.sending)) return;
 			outgoing.reconcile(r.messages as Message[]);
 			const stick = initial || nearBottom();
 			const before = messages.length ? messages[messages.length - 1].id : undefined;

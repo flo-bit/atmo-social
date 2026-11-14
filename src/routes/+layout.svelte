@@ -83,7 +83,12 @@
 		if (navigation.to?.url.pathname === from) positions.delete(from);
 		else positions.set(from, scrollY);
 	});
+	// While swiping back, iOS shows its picture of the previous screen only if the browser
+	// restores scroll itself. In the router's manual mode it shows an empty page whenever the
+	// two screens are scrolled differently. New history entries inherit the current mode.
+	const ios = CSS.supports('-webkit-touch-callout', 'none');
 	afterNavigate((navigation) => {
+		if (ios) history.scrollRestoration = 'auto';
 		if (navigation.from && navigation.type !== 'popstate') navigated();
 		chromeNavigated();
 		const top = positions.get(navigation.to?.url.pathname ?? '');
