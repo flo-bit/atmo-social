@@ -5,6 +5,8 @@ import {
 	type ModerationOptions
 } from '@atcute/bluesky-moderation';
 import { auth } from '../atproto.js';
+import { clearChat } from '../chat.js';
+import { clearPublications } from './publications.svelte.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
 import { hydrate, persist, persisted, wipe } from './persist.js';
@@ -44,13 +46,12 @@ class Session {
 	get signedIn() {
 		return this.did !== null;
 	}
-	get moderation(): ModerationOptions {
-		return {
-			viewerDid: (this.did ?? undefined) as any,
-			prefs: this.prefs.moderation,
-			labelDefs: this.labelDefs as any
-		};
-	}
+	/** Stable until the account or moderation preferences change. */
+	moderation = $derived<ModerationOptions>({
+		viewerDid: (this.did ?? undefined) as any,
+		prefs: this.prefs.moderation,
+		labelDefs: this.labelDefs as any
+	});
 
 	start() {
 		if (this.#started) return;
@@ -103,6 +104,8 @@ class Session {
 			dropPagers();
 			dropQueries();
 			clearShadows();
+			clearChat();
+			clearPublications();
 			if (previous) void wipe(previous);
 			await this.#restore(user.did);
 		}

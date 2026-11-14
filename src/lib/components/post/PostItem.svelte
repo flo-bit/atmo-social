@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { Icon } from '@atmo-dev/kit';
 	import { Pin, Repeat2 } from '@sketchyicons/svelte';
+	import { retainRowLayout } from '#lib/feed-layout.js';
 	import { causeLabel, postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { isDeleted } from '#lib/state/shadow.svelte.js';
@@ -25,9 +26,11 @@
 		lineBelow = false,
 		border = true,
 		feedback,
-		context = 'list'
+		context = 'list',
+		pending = false
 	}: {
 		post: AppBskyFeedDefs.PostView;
+		pending?: boolean;
 		/** Repost or pin attribution from a feed. */
 		reason?: any;
 		/** Author being replied to, when the parent is not rendered above. */
@@ -84,7 +87,12 @@
 				: ''}"
 		tabindex="0"
 		data-prefetch={href}
-		{@attach whenRead(post, () => report(feedback, post.uri, 'interactionSeen'))}
+		data-post-uri={post.uri}
+		inert={pending}
+		{@attach context === 'list' ? retainRowLayout : undefined}
+		{@attach pending
+			? undefined
+			: whenRead(post, () => report(feedback, post.uri, 'interactionSeen'))}
 		onpointerenter={() => seedPost(post)}
 		onfocusin={() => seedPost(post)}
 		ontouchstart={() => seedPost(post)}

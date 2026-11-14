@@ -123,7 +123,10 @@ test('small screens use the bottom bar', async () => {
 		await page.getByRole('link', { name: 'Settings' }).click();
 		await page.waitForURL(/\/settings$/);
 		await page.getByRole('link', { name: /Appearance/ }).click();
-		await page.getByRole('radio', { name: 'Dark' }).click();
+		await page
+			.getByRole('group', { name: 'Color mode', exact: true })
+			.getByRole('radio', { name: 'Dark', exact: true })
+			.click();
 		assert.ok(await page.evaluate(() => document.documentElement.classList.contains('dark')));
 		const overflow = await page.evaluate(
 			() => document.documentElement.scrollWidth - document.documentElement.clientWidth

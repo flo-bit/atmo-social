@@ -17,6 +17,7 @@
 		cachedThread,
 		convoName,
 		others,
+		messageOutbox,
 		saveThread,
 		sortMessages,
 		type Convo,
@@ -44,7 +45,8 @@
 	let loadingOlder = $state(false);
 	let error = $state('');
 	let text = $state('');
-	let sending = $state(false);
+	let outbox = $derived(messageOutbox(convoId));
+	let shown = $derived(sortMessages([...messages, ...outbox.messages]));
 	let field = $state<HTMLTextAreaElement | null>(null);
 
 	const isMessage = (m: Message) => m.$type === 'chat.bsky.convo.defs#messageView';
@@ -62,6 +64,8 @@
 	$effect(() => {
 		const id = convoId;
 		if (!session.signedIn) return;
+		const owner = session.did;
+		const outgoing = messageOutbox(id);
 		const hit = cachedThread(id);
 		convo = hit?.convo;
 		messages = hit?.messages ?? [];
@@ -73,7 +77,8 @@
 
 		const latest = async (initial: boolean) => {
 			const r = await get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 });
-			if (stopped) return;
+			if (stopped || outgoing.sending) return;
+			outgoing.reconcile(r.messages as Message[]);
 			const stick = initial || nearBottom();
 			const before = messages.length ? messages[messages.length - 1].id : undefined;
 			// Only a first load defines where older history continues from.
@@ -104,7 +109,8 @@
 		return () => {
 			stopped = true;
 			clearInterval(timer);
-			if (loaded) saveThread(id, { convo, messages, cursor, complete: true });
+			if (loaded && session.did === owner)
+				saveThread(id, { convo, messages, cursor, complete: true });
 		};
 	});
 
@@ -134,27 +140,13 @@
 
 	async function send() {
 		const body = text.trim();
-		if (!body || sending) return;
-		sending = true;
-		try {
-			const { facets } = editorJsonToBlueskyPost(textToDoc(body));
-			const message = await post('chat.bsky.convo.sendMessage', {
-				convoId,
-				message: { text: body, facets: facets.length ? facets : undefined }
-			});
-			text = '';
-			messages = sorted([
-				...messages,
-				{ ...(message as Message), $type: 'chat.bsky.convo.defs#messageView' }
-			]);
-			await tick();
-			toBottom();
-			field?.focus();
-		} catch (e) {
-			toast(errorMessage(e));
-		} finally {
-			sending = false;
-		}
+		if (!body || !session.did) return;
+		const { facets } = editorJsonToBlueskyPost(textToDoc(body));
+		outbox.add(body, facets, session.did);
+		text = '';
+		await tick();
+		toBottom();
+		field?.focus();
 	}
 	function keydown(event: KeyboardEvent) {
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -173,6 +165,7 @@
 				{ convoId, messageId: message.id, value }
 			);
 			const updated = { ...(r.message as Message), $type: 'chat.bsky.convo.defs#messageView' };
+			outbox.updateConfirmed(updated);
 			messages = messages.map((m) => (m.id === message.id ? updated : m));
 		} catch (e) {
 			toast(errorMessage(e));
@@ -181,6 +174,7 @@
 	async function remove(message: Message) {
 		try {
 			await post('chat.bsky.convo.deleteMessageForSelf', { convoId, messageId: message.id });
+			outbox.removeConfirmed(message.id);
 			messages = messages.filter((m) => m.id !== message.id);
 		} catch (e) {
 			toast(errorMessage(e));
@@ -277,8 +271,8 @@
 					</Button>
 				</div>
 			{/if}
-			{#each messages as message, index (message.id)}
-				{@const previous = messages[index - 1]}
+			{#each shown as message, index (message.id)}
+				{@const previous = shown[index - 1]}
 				{@const mine = message.sender?.did === session.did}
 				{#if !previous || day(previous.sentAt) !== day(message.sentAt)}
 					<p class="my-3 text-center text-xs muted">{day(message.sentAt)}</p>
@@ -314,40 +308,62 @@
 									<Text text={message.text} facets={message.facets} />
 								</div>
 							{/if}
-						</div>
-						<Menu
-							label="Message actions"
-							align={mine ? 'end' : 'start'}
-							items={[
-								...REACTIONS.map((value) => ({
-									label: `React ${value}`,
-									onselect: () => react(message, value)
-								})),
-								!!message.text && {
-									label: 'Copy text',
-									icon: Copy,
-									separated: true,
-									onselect: () => copy(message.text)
-								},
-								{
-									label: 'Delete for me',
-									icon: Trash2,
-									destructive: true,
-									onselect: () => remove(message)
-								}
-							]}
-						>
-							{#snippet trigger({ props })}
-								<button
-									{...props}
-									type="button"
-									aria-label="Message actions"
-									class="cursor-pointer rounded-full p-1.5 muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-sm:opacity-60"
+							{#if message.delivery === 'failed'}
+								<div
+									class="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs muted"
+									role="alert"
 								>
-									<Icon img={Ellipsis} size={16} />
-								</button>
-							{/snippet}
-						</Menu>
+									<span title={message.error}>Delivery unconfirmed</span>
+									<button
+										type="button"
+										class="cursor-pointer action hover:underline"
+										onclick={() => outbox.retry(message.id)}>Retry</button
+									>
+									<button
+										type="button"
+										class="cursor-pointer hover:underline"
+										onclick={() => outbox.discard(message.id)}>Discard</button
+									>
+								</div>
+							{:else if message.delivery}
+								<span class="mt-1 text-xs muted" role="status">Sending…</span>
+							{/if}
+						</div>
+						{#if !message.delivery}
+							<Menu
+								label="Message actions"
+								align={mine ? 'end' : 'start'}
+								items={[
+									...REACTIONS.map((value) => ({
+										label: `React ${value}`,
+										onselect: () => react(message, value)
+									})),
+									!!message.text && {
+										label: 'Copy text',
+										icon: Copy,
+										separated: true,
+										onselect: () => copy(message.text)
+									},
+									{
+										label: 'Delete for me',
+										icon: Trash2,
+										destructive: true,
+										onselect: () => remove(message)
+									}
+								]}
+							>
+								{#snippet trigger({ props })}
+									<button
+										{...props}
+										type="button"
+										aria-label="Message actions"
+										class="cursor-pointer rounded-full p-1.5 muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-sm:opacity-60"
+									>
+										<Icon img={Ellipsis} size={16} />
+									</button>
+								{/snippet}
+							</Menu>
+						{/if}
 					</div>
 					{#if message.reactions?.length}
 						<!-- Tucked under the bubble's edge, on the sender's side. -->
@@ -379,7 +395,7 @@
 					<p class="mt-3 text-sm muted italic {mine ? 'text-right' : ''}">Message deleted</p>
 				{/if}
 			{/each}
-			{#if !messages.length}
+			{#if !shown.length}
 				<p class="py-14 text-center text-sm muted">No messages yet</p>
 			{/if}
 		</div>
@@ -413,11 +429,8 @@
 						class="field-sizing-content max-h-40 min-h-11 flex-1 resize-none"
 						onkeydown={keydown}
 					/>
-					<IconButton
-						label="Send"
-						type="submit"
-						variant="primary"
-						disabled={!text.trim() || sending}><Icon img={Send} size={18} /></IconButton
+					<IconButton label="Send" type="submit" variant="primary" disabled={!text.trim()}
+						><Icon img={Send} size={18} /></IconButton
 					>
 				</form>
 			{/if}

@@ -17,6 +17,7 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
+	import { profileTabs, rememberProfileTab } from '#lib/state/view-tabs.svelte.js';
 
 	let actor = $derived(page.params.actor!);
 	let profile = $derived(query(...profileQuery(actor)));
@@ -34,7 +35,8 @@
 		...(data?.associated?.lists ? [{ value: 'lists', label: 'Lists' }] : []),
 		...(data?.associated?.starterPacks ? [{ value: 'packs', label: 'Starter packs' }] : [])
 	]);
-	let tab = $state('posts');
+	let tabKey = $derived(`${session.did ?? 'anon'}:${data?.did ?? actor}`);
+	let tab = $derived(profileTabs.get(tabKey) ?? 'posts');
 
 	const filters: Record<string, string> = {
 		posts: 'posts_and_author_threads',
@@ -116,7 +118,12 @@
 		</p>
 	{:else}
 		<div class="border-t line">
-			<Tabs items={tabs} bind:value={tab} label="Profile sections" class="tabs-bar">
+			<Tabs
+				items={tabs}
+				bind:value={() => tab, (value) => rememberProfileTab(tabKey, value)}
+				label="Profile sections"
+				class="tabs-bar"
+			>
 				{#snippet children(value)}
 					{#if value === tab}
 						{#if value in filters}

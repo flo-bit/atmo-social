@@ -13,7 +13,7 @@ type PostShadow = {
 	threadMuted?: boolean;
 	pinned?: boolean;
 	deleted?: boolean;
-	replies?: number;
+	replyCount?: number;
 };
 type ProfileShadow = {
 	following?: string | null;
@@ -48,7 +48,7 @@ export function postState(post: AppBskyFeedDefs.PostView) {
 		repost,
 		likeCount: adjust(post.likeCount, viewer?.like, like),
 		repostCount: adjust(post.repostCount, viewer?.repost, repost),
-		replyCount: (post.replyCount ?? 0) + (s?.replies ?? 0),
+		replyCount: Math.max(post.replyCount ?? 0, s?.replyCount ?? 0),
 		quoteCount: post.quoteCount ?? 0,
 		bookmarked: s?.bookmarked ?? viewer?.bookmarked ?? false,
 		threadMuted: s?.threadMuted ?? viewer?.threadMuted ?? false,
@@ -56,6 +56,11 @@ export function postState(post: AppBskyFeedDefs.PostView) {
 		deleted: s?.deleted ?? false
 	};
 }
+/** An acknowledged local reply must not be counted twice when a fresh view arrives. */
+export function incrementReplies(post: AppBskyFeedDefs.PostView) {
+	patchPost(post.uri, { replyCount: postState(post).replyCount + 1 });
+}
+
 export const isDeleted = (uri: string) => posts.get(uri)?.deleted === true;
 
 export function profileState(profile: Profile) {

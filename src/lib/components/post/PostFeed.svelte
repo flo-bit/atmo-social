@@ -4,14 +4,42 @@
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { publications } from '#lib/state/publications.svelte.js';
+	import { profileState } from '#lib/state/shadow.svelte.js';
+	import PublicationRow from './PublicationRow.svelte';
 	import InfiniteList from '../InfiniteList.svelte';
 	import PostItem from './PostItem.svelte';
 
 	type PostView = AppBskyFeedDefs.PostView;
-	let { source, empty = 'No posts yet' }: { source: FeedSource; empty?: string } = $props();
+	let {
+		source,
+		empty = 'No posts yet',
+		active = true,
+		local = false
+	}: {
+		source: FeedSource;
+		empty?: string;
+		active?: boolean;
+		local?: boolean;
+	} = $props();
 
 	let pager = $derived(feedPager(source));
 	let following = $derived(source.type === 'following');
+	let serverUris = $derived(new Set(pager.items.map((item) => item.post.uri)));
+	let ownPosts = $derived(
+		publications.items.filter((entry) => {
+			if (entry.did !== session.did || (entry.status === 'sent' && serverUris.has(entry.post.uri)))
+				return false;
+			if (local) return !entry.replyTo || entry.status !== 'sent';
+			return (
+				source.type === 'author' &&
+				source.actor === session.did &&
+				(source.filter === 'posts_with_replies' ||
+					(!entry.replyTo && source.filter === 'posts_and_author_threads'))
+			);
+		})
+	);
+	let localUris = $derived(new Set(ownPosts.map((entry) => entry.post.uri)));
 
 	type Row = { key: string; item: FeedItem; parent?: PostView; replyTo?: PostView['author'] };
 
@@ -31,7 +59,9 @@
 			const parent = isPost(item.reply?.parent) ? item.reply.parent : undefined;
 			const root = isPost(item.reply?.root) ? item.reply.root : undefined;
 			const isReply = !!(post.record as { reply?: unknown }).reply;
-			if (seen.has(post.uri)) continue;
+			if (seen.has(post.uri) || localUris.has(post.uri)) continue;
+			const author = profileState(post.author);
+			if (source.type !== 'author' && (author.muted || author.blocking)) continue;
 			if (postUi(post, 'list', session.moderation).filters.length) continue;
 			if (following) {
 				if (repost && prefs.hideReposts) continue;
@@ -71,7 +101,7 @@
 	// A newer first page that arrived while the reader was scrolled into a restored list is
 	// shown once they are back at the top, where nothing moves under them.
 	$effect(() => {
-		if (!pager.pending) return;
+		if (!active || !pager.pending) return;
 		const list = pager;
 		const swap = () => scrollY < 50 && void list.refresh();
 		swap();
@@ -85,6 +115,7 @@
 			: undefined;
 </script>
 
+{#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}
 	{#if row.parent}
@@ -99,4 +130,4 @@
 		/>
 	{/if}
 {/each}
-<InfiniteList {pager} {empty} />
+<InfiniteList {pager} empty={ownPosts.length ? '' : empty} {active} />

@@ -27,7 +27,11 @@
 		UserRound
 	} from '@sketchyicons/svelte';
 	import { auth } from '#lib/atproto.js';
-	import Composer from '#lib/components/composer/Composer.svelte';
+	import { hasUnsentMessages } from '#lib/chat.js';
+	import { publications } from '#lib/state/publications.svelte.js';
+	import { toast } from '#lib/state/toast.svelte.js';
+	import Home from '#lib/components/Home.svelte';
+	import { warmComposer } from '#lib/components/composer/load.js';
 	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
 	import { navigated } from '#lib/components/PageHeader.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
@@ -62,6 +66,13 @@
 	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds', '/saved'];
 	const positions = new Map<string, number>();
 	beforeNavigate((navigation) => {
+		if (
+			navigation.willUnload &&
+			(hasUnsentMessages() || publications.items.some((entry) => entry.status !== 'sent'))
+		) {
+			navigation.cancel();
+			return;
+		}
 		chromeNavigated();
 		// Keep Back within reach when opening a thread without bringing back the bottom controls.
 		chrome.topHidden = /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(navigation.to?.url.pathname ?? '')
@@ -113,6 +124,31 @@
 	});
 
 	let path = $derived(page.url.pathname);
+	let homeVisited = $state(false);
+	$effect(() => {
+		if (path === '/') homeVisited = true;
+	});
+
+	// Load and mount the editor after the first screen, rather than on the first click.
+	let Composer = $state<typeof import('#lib/components/composer/Composer.svelte').default>();
+	$effect(() => {
+		if (!session.ready || !session.signedIn) return;
+		void composer.open;
+		let cancelled = false;
+		void warmComposer()
+			.then((component) => {
+				if (!cancelled) Composer = component;
+			})
+			.catch(() => {
+				if (!cancelled && composer.open) {
+					composer.open = false;
+					toast('Could not open the composer. Try again.');
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
 
@@ -269,7 +305,14 @@
 	>
 		<ConnectionStatus />
 		{#if session.ready}
-			{@render children()}
+			{#key session.did}
+				{#if homeVisited || path === '/'}
+					<div hidden={path !== '/'} data-home-view>
+						<Home active={path === '/'} />
+					</div>
+				{/if}
+				{@render children()}
+			{/key}
 		{:else}
 			<Spinner class="pt-24" />
 		{/if}
@@ -310,7 +353,7 @@
 	class="[&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
 />
 {#if session.signedIn}
-	<Composer />
+	{#if Composer}<Composer />{/if}
 	<Reporter />
 {/if}
 <Toaster />

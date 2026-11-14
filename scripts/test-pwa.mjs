@@ -70,17 +70,20 @@ test('production PWA installs its shell, reopens visited screens offline, and ke
 		assert.ok(cached.every((url) => !url.includes('maplibre')));
 
 		// A screen is available offline once it has been opened.
+		const darkMode = page
+			.getByRole('group', { name: 'Color mode', exact: true })
+			.getByRole('radio', { name: 'Dark', exact: true });
 		await page.goto(`${base}/settings/appearance`);
-		await page.getByRole('radio', { name: 'Dark', exact: true }).waitFor();
+		await darkMode.waitFor();
 		await page.waitForLoadState('networkidle');
 
 		await context.setOffline(true);
 		await page.goto(`${base}/settings/appearance`);
-		await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+		await darkMode.click();
 		assert.ok(await page.evaluate(() => document.documentElement.classList.contains('dark')));
 		await page.getByText('You’re offline. Connect to load updates or post.').waitFor();
 		await page.reload();
-		await page.getByRole('radio', { name: 'Dark', exact: true }).waitFor();
+		await darkMode.waitFor();
 		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
 		await page.screenshot({ path: '/tmp/atmo-social-pwa-mobile.png' });
 		await context.setOffline(false);

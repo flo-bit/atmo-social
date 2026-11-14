@@ -1,0 +1,154 @@
+<script lang="ts">
+	import { tick, untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import { Button, Icon } from '@atmo-dev/kit';
+	import { ChevronDown, List, Rss, Settings2, Users } from '@sketchyicons/svelte';
+	import Menu from '#lib/components/Menu.svelte';
+	import PostFeed from '#lib/components/post/PostFeed.svelte';
+	import { feedPager, type FeedSource } from '#lib/feeds.js';
+	import Spinner from '#lib/components/Spinner.svelte';
+	import { feedMeta, loadFeedMeta } from '#lib/state/feed-meta.svelte.js';
+	import { DISCOVER } from '#lib/state/prefs.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { chrome, chromeNavigated } from '#lib/state/ui.svelte.js';
+
+	let { active }: { active: boolean } = $props();
+	type Tab = { value: string; label: string; source: FeedSource };
+
+	let pinned = $derived(session.prefs.savedFeeds.filter((f) => f.pinned));
+	$effect(() => loadFeedMeta(pinned));
+
+	let tabs = $derived.by((): Tab[] => {
+		if (!session.signedIn)
+			return [{ value: DISCOVER, label: 'Discover', source: { type: 'feed', uri: DISCOVER } }];
+		return pinned.map((f) =>
+			f.type === 'timeline'
+				? { value: 'following', label: 'Following', source: { type: 'following' } }
+				: {
+						value: f.value,
+						label: feedMeta[f.value]?.name ?? (f.value === DISCOVER ? 'Discover' : '…'),
+						source: { type: f.type, uri: f.value } as FeedSource
+					}
+		);
+	});
+
+	// Once the visible feed is in, load the first page of every other tab, nearest first,
+	// so switching never waits.
+	$effect(() => {
+		if (!active || tabs.length < 2) return;
+		const index = Math.max(
+			0,
+			tabs.findIndex((t) => t.value === tab)
+		);
+		if (!feedPager(tabs[index].source).loaded) return;
+		const rest = tabs
+			.map((t, i) => ({ t, distance: Math.abs(i - index) }))
+			.filter((entry) => entry.distance > 0)
+			.sort((a, b) => a.distance - b.distance);
+		const timers = rest.map(({ t }, order) =>
+			setTimeout(
+				() => {
+					const pager = feedPager(t.source);
+					if (!pager.loaded && !pager.loading) void pager.more();
+				},
+				150 + order * 120
+			)
+		);
+		return () => timers.forEach(clearTimeout);
+	});
+
+	const STORAGE = 'atmo-social:home-tab';
+	let tab = $state(localStorage.getItem(STORAGE) ?? '');
+	$effect(() => {
+		if (tab) localStorage.setItem(STORAGE, tab);
+	});
+	// The remembered feed may no longer be pinned.
+	let current = $derived(tabs.find((t) => t.value === tab) ?? tabs[0]);
+
+	// Retain the last three visited feeds, not every pinned feed's DOM.
+	let visited = $state<string[]>([]);
+	$effect(() => {
+		if (!active || !current) return;
+		const value = current.value;
+		visited = [...untrack(() => visited).filter((id) => id !== value), value].slice(-3);
+	});
+	let retained = $derived(tabs.filter((t) => visited.includes(t.value) || t === current));
+
+	// Each tab keeps its own scroll position.
+	const scrolls = new Map<string, number>();
+	let shown = untrack(() => current?.value ?? '');
+	$effect.pre(() => {
+		if (!active) return;
+		const next = current?.value ?? '';
+		if (next === shown) return;
+		if (shown) scrolls.set(shown, scrollY);
+		const first = !shown;
+		shown = next;
+		if (!first)
+			void tick().then(() => {
+				chromeNavigated();
+				scrollTo({ top: scrolls.get(next) ?? 0 });
+			});
+	});
+
+	// Choosing Home while already on it reloads the feed being shown.
+	beforeNavigate((navigation) => {
+		if (navigation.type === 'popstate' || !current) return;
+		if (navigation.from?.url.pathname !== '/' || navigation.to?.url.pathname !== '/') return;
+		scrollTo({ top: 0 });
+		void feedPager(current.source).refresh();
+	});
+</script>
+
+<h1 class="sr-only">Home</h1>
+<!-- Without the feed bar, nothing else keeps the first rows clear of the status bar. -->
+{#if !session.prefsReady || tabs.length < 2}<div class="h-[env(safe-area-inset-top)]"></div>{/if}
+
+{#if !session.prefsReady}
+	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->
+	<Spinner />
+{:else if current}
+	{#if tabs.length > 1}
+		<div
+			inert={chrome.topHidden}
+			class="sticky top-0 z-30 flex h-[calc(3rem+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
+				? '-translate-y-full'
+				: ''}"
+		>
+			<Menu
+				label="Feeds"
+				align="start"
+				items={[
+					...tabs.map((t) => ({
+						label: t.label,
+						icon: t.source.type === 'following' ? Users : t.source.type === 'list' ? List : Rss,
+						image: feedMeta[t.value]?.avatar,
+						checked: t.value === current.value,
+						onselect: () => (tab = t.value)
+					})),
+					{ label: 'Edit feeds', icon: Settings2, separated: true, href: '/feeds' }
+				]}
+			>
+				{#snippet trigger({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						class="gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
+					>
+						{current.label}
+						<Icon img={ChevronDown} size={17} class="muted" />
+					</Button>
+				{/snippet}
+			</Menu>
+		</div>
+	{/if}
+	{#each retained as feed (feed.value)}
+		<div hidden={feed.value !== current.value} data-home-feed={feed.value}>
+			<PostFeed source={feed.source} active={active && feed.value === current.value} local />
+		</div>
+	{/each}
+{:else}
+	<p class="px-6 py-14 text-center text-sm muted">
+		No pinned feeds. <a href="/feeds" class="action hover:underline">Choose feeds</a>
+	</p>
+{/if}

@@ -1,5 +1,6 @@
 import type { ChatBskyConvoDefs } from '@atcute/bluesky';
-import { get } from './api.js';
+import { get, post } from './api.js';
+import { MessageOutbox } from './state/message-outbox.svelte.js';
 import { Pager, pager } from './state/pager.svelte.js';
 import { session } from './state/session.svelte.js';
 
@@ -66,6 +67,42 @@ const threads = new Map<string, Thread>();
 // Entries belong to the account that loaded them.
 const k = (id: string) => `${session.did}:${id}`;
 const loading = new Map<string, Promise<void>>();
+const outboxes = new Map<string, MessageOutbox>();
+
+export function messageOutbox(id: string): MessageOutbox {
+	const key = k(id);
+	const did = session.did;
+	let hit = outboxes.get(key);
+	if (!hit) {
+		const outbox: MessageOutbox = new MessageOutbox(
+			async (message) => {
+				if (session.did !== did) throw new Error('Account changed');
+				const confirmed = await post('chat.bsky.convo.sendMessage', {
+					convoId: id,
+					message: {
+						text: message.text,
+						facets: message.facets?.length ? message.facets : undefined
+					}
+				});
+				return { ...confirmed, $type: 'chat.bsky.convo.defs#messageView' } as Message;
+			},
+			() => session.did === did && outboxes.get(key) === outbox
+		);
+		hit = outbox;
+		outboxes.set(key, hit);
+	}
+	return hit;
+}
+
+export const hasUnsentMessages = () =>
+	[...outboxes.values()].some((outbox) => outbox.messages.some((message) => message.delivery));
+
+/** Drop private memory and invalidate sends before another account is restored. */
+export function clearChat() {
+	threads.clear();
+	loading.clear();
+	outboxes.clear();
+}
 
 export function cachedThread(id: string): Thread | undefined {
 	const hit = threads.get(k(id));
@@ -85,14 +122,15 @@ export function saveThread(id: string, thread: Thread) {
 /** Load a conversation's latest messages ahead of opening it. */
 export function prefetchThread(id: string): Promise<void> {
 	if (threads.get(k(id))?.complete) return Promise.resolve();
-	let pending = loading.get(id);
+	const key = k(id);
+	let pending = loading.get(key);
 	if (!pending) {
 		pending = Promise.all([
 			get('chat.bsky.convo.getConvo', { convoId: id }),
 			get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 })
 		])
 			.then(([info, page]) => {
-				if (threads.get(k(id))?.complete) return;
+				if (k(id) !== key || threads.get(key)?.complete) return;
 				saveThread(id, {
 					convo: info.convo,
 					messages: sortMessages(page.messages as Message[]),
@@ -101,8 +139,10 @@ export function prefetchThread(id: string): Promise<void> {
 				});
 			})
 			.catch(() => {})
-			.finally(() => loading.delete(id));
-		loading.set(id, pending);
+			.finally(() => {
+				if (loading.get(key) === pending) loading.delete(key);
+			});
+		loading.set(key, pending);
 	}
 	return pending;
 }

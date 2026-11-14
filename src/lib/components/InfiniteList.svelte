@@ -9,9 +9,12 @@
 		item,
 		key,
 		empty = 'Nothing here yet',
-		end = false
+		end = false,
+		active = true
 	}: {
 		pager: Pager<T>;
+		/** Hidden retained feeds must not paginate against a zero-height layout. */
+		active?: boolean;
 		/** Omit when the caller renders rows itself and only needs pagination. */
 		item?: Snippet<[T, number]>;
 		key?: (item: T, index: number) => string;
@@ -23,12 +26,12 @@
 	let sentinel = $state<HTMLElement>();
 
 	$effect(() => {
-		if (!pager.loaded && !pager.loading && !pager.error) void pager.more();
+		if (active && !pager.loaded && !pager.loading && !pager.error) void pager.more();
 	});
 	$effect(() => {
 		const node = sentinel;
 		const current = pager;
-		if (!node) return;
+		if (!active || !node) return;
 		const observer = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting) && !current.error) void current.more();
@@ -42,7 +45,7 @@
 	$effect(() => {
 		void pager.items;
 		const node = sentinel;
-		if (!node || pager.loading || pager.done || pager.error || !pager.loaded) return;
+		if (!active || !node || pager.loading || pager.done || pager.error || !pager.loaded) return;
 		if (node.getBoundingClientRect().top < innerHeight + 2500) void pager.more();
 	});
 </script>
@@ -58,7 +61,7 @@
 		<p class="text-sm muted">{pager.error}</p>
 		<Button variant="secondary" size="sm" onclick={() => pager.more()}>Try again</Button>
 	</div>
-{:else if pager.empty && pager.done}
+{:else if pager.empty && pager.done && empty}
 	<p class="px-6 py-14 text-center text-sm muted">{empty}</p>
 {:else if !pager.done}
 	<div bind:this={sentinel}><Spinner /></div>

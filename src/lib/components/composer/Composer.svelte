@@ -27,7 +27,8 @@
 	import { deleteDraft, loadDraft, saveDraft, type DraftSummary } from '#lib/drafts.js';
 	import { dropPagers } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { patchPost } from '#lib/state/shadow.svelte.js';
+	import { incrementReplies } from '#lib/state/shadow.svelte.js';
+	import { publishText } from '#lib/state/publications.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { compose, composer, saveSettings, settings } from '#lib/state/ui.svelte.js';
 	import { displayName } from '#lib/util/format.js';
@@ -251,9 +252,38 @@
 
 	async function submit() {
 		if (!canPost) return;
+		const { replyTo, onpost } = composer;
+		// A plain single post needs no upload or post-publication permission writes.
+		// Keep media, threads, quotes and restricted posts in the explicit progress flow.
+		const single = posts[0];
+		if (
+			posts.length === 1 &&
+			!hasMedia(single) &&
+			!quote &&
+			!single.link &&
+			allowQuotes &&
+			(!replyRules || replyTo) &&
+			session.profile
+		) {
+			const savedDraft = draft;
+			const uri = publishText({
+				text: single.text.trimEnd(),
+				facets: $state.snapshot(single.facets),
+				languages: [...languages],
+				replyTo,
+				onpost: (uri) => {
+					if (savedDraft)
+						void deleteDraft({ id: savedDraft.id, raw: savedDraft.raw }).catch(() => {});
+					onpost?.(uri);
+				}
+			});
+			if (uri) {
+				composer.open = false;
+				return;
+			}
+		}
 		busy = true;
 		error = '';
-		const { replyTo, onpost } = composer;
 		try {
 			const thread = posts
 				.filter((post, index) => !isEmpty(post, index))
@@ -264,7 +294,7 @@
 				{ replyTo, quote, languages, replyRules, allowQuotes },
 				(text) => (status = text)
 			);
-			if (replyTo) patchPost(replyTo.uri, { replies: 1 });
+			if (replyTo) incrementReplies(replyTo);
 			if (draft) void deleteDraft({ id: draft.id, raw: draft.raw }).catch(() => {});
 			// Own profile lists are stale now.
 			dropPagers(`feed:author|${session.did}`);

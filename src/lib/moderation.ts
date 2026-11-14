@@ -30,6 +30,14 @@ const profileContexts = {
 	bio: DisplayContext.ProfileBio
 } as const;
 
+type PostDecision = {
+	options: ModerationOptions;
+	decision: ReturnType<typeof moderatePost>;
+	contexts: Partial<Record<keyof typeof postContexts, DisplayRestrictions>>;
+};
+const postDecisions = new WeakMap<object, PostDecision>();
+
+// Immutable server views share one decision across the feed, row and media contexts.
 // Malformed or unexpected views must never break rendering.
 export function postUi(
 	post: unknown,
@@ -37,7 +45,16 @@ export function postUi(
 	options: ModerationOptions
 ) {
 	try {
-		return getDisplayRestrictions(moderatePost(post as any, options), postContexts[context]);
+		if (!post || typeof post !== 'object') return NONE;
+		let cached = postDecisions.get(post);
+		if (!cached || cached.options !== options) {
+			cached = { options, decision: moderatePost(post as any, options), contexts: {} };
+			postDecisions.set(post, cached);
+		}
+		return (cached.contexts[context] ??= getDisplayRestrictions(
+			cached.decision,
+			postContexts[context]
+		));
 	} catch {
 		return NONE;
 	}

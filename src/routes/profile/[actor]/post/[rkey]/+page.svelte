@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
 	import { Button, Icon } from '@atmo-dev/kit';
@@ -17,6 +17,8 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { isDeleted } from '#lib/state/shadow.svelte.js';
+	import { publications } from '#lib/state/publications.svelte.js';
+	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { chromeNavigated, compose } from '#lib/state/ui.svelte.js';
 	import { atUri, postHref } from '#lib/util/uri.js';
@@ -42,6 +44,8 @@
 				: 'Post not found.'
 			: null
 	);
+
+	let focused = $derived(unavailable ? undefined : (root?.post ?? seed));
 
 	// Ancestors, oldest first. A missing or blocked ancestor ends the chain with a note.
 	let parents = $derived.by(() => {
@@ -103,20 +107,54 @@
 		});
 	});
 
+	let localReplies = $derived(
+		publications.items.filter(
+			(entry) =>
+				entry.did === session.did &&
+				entry.replyTo?.uri === focused?.uri &&
+				!branches.some((branch) => branch.rows.some((row) => row.post.uri === entry.post.uri))
+		)
+	);
+
 	let anchor = $state<HTMLElement>();
+	let ancestors = $state<HTMLElement>();
 	let positioned = '';
-	// Open on the focused post, with its ancestors above the fold.
-	$effect(() => {
-		if (!root || positioned === uri) return;
+	let restoring = false;
+	let arrived = false;
+	beforeNavigate(() => {
+		arrived = false;
+	});
+	const headerHeight = () =>
+		document.querySelector<HTMLElement>('[data-page-header]')?.offsetHeight ?? 56;
+	function position() {
+		if (!arrived || !anchor || positioned === uri || restoring) return;
 		positioned = uri;
-		if (!parents.posts.length) return;
-		void tick().then(() => {
-			if (!anchor) return;
-			chromeNavigated();
-			// Include the iOS status-bar safe area, not just the controls' 56px height.
-			const header = document.querySelector<HTMLElement>('[data-page-header]');
-			scrollTo({ top: anchor.offsetTop - (header?.offsetHeight ?? 56) });
+		chromeNavigated();
+		scrollTo({ top: Math.max(0, scrollY + anchor.getBoundingClientRect().top - headerHeight()) });
+	}
+	afterNavigate((navigation) => {
+		arrived = true;
+		restoring = navigation.type === 'popstate';
+		position();
+	});
+	$effect(() => {
+		const node = ancestors;
+		if (!node || !anchor) return;
+		position();
+		let height = node.getBoundingClientRect().height;
+		const observer = new ResizeObserver(() => {
+			const rect = node.getBoundingClientRect();
+			const delta = rect.height - height;
+			height = rect.height;
+			// Ancestors (and their media) can arrive later. Compensate before paint, but
+			// not when the reader has deliberately scrolled up into those ancestors.
+			if (delta && rect.bottom - delta <= headerHeight() + 1) {
+				chromeNavigated();
+				scrollBy({ top: delta });
+			}
 		});
+		observer.observe(node);
+		return () => observer.disconnect();
 	});
 
 	const sorts: { value: ThreadSort; label: string }[] = [
@@ -139,9 +177,9 @@
 </script>
 
 <svelte:head>
-	{#if root}<title
-			>{root.post.author.displayName || root.post.author.handle}: “{(
-				(root.post.record as { text?: string }).text ?? ''
+	{#if focused}<title
+			>{focused.author.displayName || focused.author.handle}: “{(
+				(focused.record as { text?: string }).text ?? ''
 			).slice(0, 80)}” · Atmo Social</title
 		>{/if}
 </svelte:head>
@@ -167,64 +205,73 @@
 	{/if}
 </PageHeader>
 
-{#if root}
-	{#if parents.gap}
-		<p class="border-b line px-4 py-3 text-sm muted">
-			Earlier posts in this thread are unavailable.
-		</p>
-	{/if}
-	{#each parents.posts as parent, index (parent.uri)}
-		<PostItem post={parent} context="view" lineAbove={index > 0} lineBelow />
-	{/each}
-
-	<div bind:this={anchor}>
-		{#if isDeleted(root.post.uri)}
-			<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>
-		{:else}
-			<PostAnchor
-				post={root.post}
-				lineAbove={parents.posts.length > 0}
-				onreply={() => thread.reload()}
-			/>
-		{/if}
-	</div>
-
-	{#if session.profile && !root.post.viewer?.replyDisabled && !isDeleted(root.post.uri)}
-		<button
-			type="button"
-			class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
-			onclick={() => compose({ replyTo: root.post, onpost: () => thread.reload() })}
-		>
-			<UserAvatar profile={session.profile} size={32} link={false} />
-			<span class="text-[15px] muted">Write your reply</span>
-		</button>
-	{/if}
-
-	{#each branches as branch (branch.key)}
-		{#each branch.rows as row (row.post.uri)}
-			<PostItem
-				post={row.post}
-				context="view"
-				lineAbove={row.lineAbove}
-				lineBelow={row.lineBelow}
-				border={!row.more}
-			/>
-			{#if row.more}
-				<a
-					href={postHref(row.post)}
-					class="block border-b line py-2.5 pr-4 pl-[70px] text-sm action hover:underline"
-				>
-					Read {row.more} more {row.more === 1 ? 'reply' : 'replies'}
-				</a>
+{#if focused}
+	<div style="overflow-anchor: none" data-thread-view>
+		<div bind:this={ancestors}>
+			{#if parents.gap}
+				<p class="border-b line px-4 py-3 text-sm muted">
+					Earlier posts in this thread are unavailable.
+				</p>
 			{/if}
-		{/each}
-	{/each}
+			{#each parents.posts as parent, index (parent.uri)}
+				<PostItem post={parent} context="view" lineAbove={index > 0} lineBelow />
+			{/each}
+		</div>
+		<div bind:this={anchor} data-thread-focus>
+			{#if isDeleted(focused.uri)}
+				<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>
+			{:else}
+				<PostAnchor
+					post={focused}
+					lineAbove={parents.posts.length > 0}
+					onreply={() => thread.reload()}
+				/>
+			{/if}
+		</div>
 
-	<!-- Room to keep the focused post at the top when the thread is short. -->
-	<div class="h-[70dvh]"></div>
-{:else if seed && !thread.error && !unavailable}
-	<PostAnchor post={seed} />
-	<Spinner />
+		{#if session.profile && !focused.viewer?.replyDisabled && !isDeleted(focused.uri)}
+			<button
+				type="button"
+				class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
+				onclick={() => compose({ replyTo: focused, onpost: () => thread.reload() })}
+			>
+				<UserAvatar profile={session.profile} size={32} link={false} />
+				<span class="text-[15px] muted">Write your reply</span>
+			</button>
+		{/if}
+
+		{#each localReplies as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
+		{#each branches as branch (branch.key)}
+			{#each branch.rows as row (row.post.uri)}
+				<PostItem
+					post={row.post}
+					context="view"
+					lineAbove={row.lineAbove}
+					lineBelow={row.lineBelow}
+					border={!row.more}
+				/>
+				{#if row.more}
+					<a
+						href={postHref(row.post)}
+						class="block border-b line py-2.5 pr-4 pl-[70px] text-sm action hover:underline"
+					>
+						Read {row.more} more {row.more === 1 ? 'reply' : 'replies'}
+					</a>
+				{/if}
+			{/each}
+		{/each}
+
+		{#if thread.error}
+			<div class="flex items-center justify-center gap-3 py-6 text-sm muted">
+				<p>{thread.error}</p>
+				<Button variant="secondary" size="sm" onclick={() => thread.reload()}>Try again</Button>
+			</div>
+		{:else if !root}
+			<Spinner />
+		{/if}
+		<!-- Also present for a seed: late replies must not change the available scroll range. -->
+		<div class="h-[100dvh]"></div>
+	</div>
 {:else if unavailable}
 	<p class="px-6 py-14 text-center text-sm muted">{unavailable}</p>
 {:else if thread.error}

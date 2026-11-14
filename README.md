@@ -44,6 +44,7 @@ pnpm check        # types
 pnpm lint         # prettier + eslint
 pnpm test         # unit tests
 pnpm test:theme   # appearance browser test against a running app (BASE_URL overrides :5173)
+pnpm test:interactions # mocked browser tests against pnpm dev; BASE_URL overrides :5173
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
@@ -147,6 +148,40 @@ Screens render from cache first and refresh in the background.
 - `src/lib/prefetch.ts` loads destinations on hover, focus and touch, follows links on
   mouse press, loads the threads of posts being read, and warms the main tabs after start.
   It backs off when the browser asks to save data.
+
+### Interaction behavior
+
+- Home stays mounted while opening other screens. The last three visited pinned feeds keep
+  their rendered rows; hidden feeds do not paginate. Account changes remount Home.
+- Threads reuse the focused post from the feed. Late ancestors and their media preserve
+  its screen position, and short requests do not flash a spinner.
+- Profile tabs are remembered per viewer/profile for the current app session. Opening a
+  post and going Back restores the selected tab and scroll position.
+- Feed rows retain measured heights while the browser skips offscreen layout. Their DOM
+  and images stay available for fast Back navigation, keyboard focus and find-in-page.
+  Moderation decisions are shared across contexts and invalidated with preferences.
+- The composer/editor loads in the background after sign-in, not on the first Compose click.
+- Plain, single text posts and replies appear immediately and finish publishing in the
+  background. Media, quotes, multi-post threads and extra permission writes keep the
+  explicit progress flow. Failed posts keep their text with Retry/Discard on Home (and in
+  their thread for replies). Retry checks the original record key to avoid duplicate posts
+  after a lost response. Saved drafts are deleted only after confirmation.
+- Messages appear immediately, clear the input and send in order. Failed bubbles remain
+  in the conversation across navigation with an explicit Retry/Discard. A delivery failure
+  can mean a lost acknowledgment, so check the conversation before retrying a message;
+  the chat API does not provide a client-controlled idempotency key.
+
+Pending/failed sends are **memory-only**, not an offline queue. They survive in-app
+navigation but not a reload, tab closure or sign-out. The browser warns before leaving
+with unconfirmed sends where supported. There are no automatic retries, new credentials,
+server bindings or shared caches for this work.
+
+`pnpm test:interactions` uses a local dev server, injected fixture session state, mocked API
+responses and no real account/remote writes. It covers delayed thread arrival, retained
+Home DOM and scroll, 300-post mobile feeds, profile-tab restoration, queued/failed messages
+and immediate replies. Unit tests cover delivery order, retry/acknowledgment handling,
+account changes, reply counts and moderation-cache invalidation. These are not live OAuth
+or real-PDS write verification.
 
 ## Link embeds
 
