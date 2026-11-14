@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { Button, Icon, NestedComments, type PostData } from '@atmo-dev/kit';
 	import { ChevronDown } from '@sketchyicons/svelte';
 	import { errorMessage } from '#lib/api.js';
@@ -142,6 +143,58 @@
 			}
 			return { key: reply.post.uri, rows };
 		});
+	});
+
+	// A thread with hundreds of replies takes long enough to build that opening it would
+	// stall. Show the first few with the post, then add the rest between frames.
+	const FIRST = 6;
+	const STEP = 10;
+	// Going back to a place further down needs the whole page at once to land on it.
+	let first = $derived.by(() => {
+		void uri;
+		return untrack(() =>
+			navigating.type === 'popstate' && (navigating.to?.scroll?.y ?? 0) > 0 ? Infinity : FIRST
+		);
+	});
+	let grown = $state.raw({ uri: '', count: 0 });
+	let budget = $derived(grown.uri === uri ? grown.count : first);
+	const size = (replies: Reply[]): number =>
+		replies.reduce((sum, reply) => sum + 1 + size(reply.replies ?? []), 0);
+	let total = $derived(size(tree) + branches.reduce((sum, branch) => sum + branch.rows.length, 0));
+	$effect(() => {
+		if (budget >= total) return;
+		const next = { uri, count: budget + STEP };
+		let timer: ReturnType<typeof setTimeout>;
+		const frame = requestAnimationFrame(() => (timer = setTimeout(() => (grown = next))));
+		return () => {
+			cancelAnimationFrame(frame);
+			clearTimeout(timer);
+		};
+	});
+	/** The first `left.count` replies in reading order; whole branches keep their identity. */
+	function take(replies: Reply[], left: { count: number }): Reply[] {
+		const shown: Reply[] = [];
+		for (const reply of replies) {
+			if (left.count <= 0) break;
+			left.count--;
+			const nested = reply.replies && take(reply.replies, left);
+			shown.push(
+				!nested ||
+					(nested.length === reply.replies!.length &&
+						nested.every((r, i) => r === reply.replies![i]))
+					? reply
+					: { ...reply, replies: nested }
+			);
+		}
+		return shown;
+	}
+	let shownTree = $derived(budget >= total ? tree : take(tree, { count: budget }));
+	let shownBranches = $derived.by(() => {
+		if (budget >= total) return branches;
+		let rows = 0;
+		return branches.filter(
+			(branch) => (rows += branch.rows.length) <= budget || rows === branch.rows.length
+		);
 	});
 
 	let localReplies = $derived(
@@ -296,10 +349,10 @@
 		{/if}
 
 		{#each localReplies as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
-		{#if tree.length}
+		{#if shownTree.length}
 			<div class="px-4 py-4">
 				<NestedComments
-					comments={tree}
+					comments={shownTree}
 					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
 					postUrl={(reply) => reply.href}
 					profileUrl={(reply) => profileHref(reply.view.author)}
@@ -312,7 +365,7 @@
 				</NestedComments>
 			</div>
 		{/if}
-		{#each branches as branch (branch.key)}
+		{#each shownBranches as branch (branch.key)}
 			{#each branch.rows as row (row.post.uri)}
 				<PostItem
 					post={row.post}
