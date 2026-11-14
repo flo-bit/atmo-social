@@ -163,8 +163,7 @@ highlight.js grammars (`src/lib/code/`, `CodeBlock.svelte`).
 ## Events
 
 `/profile/{actor}/event/{rkey}` shows an event with Kit's `EventView`: details, attendees,
-RSVP, conference timetables and recordings. atmo.rsvp's own paths (`/p/{actor}/e/{rkey}`)
-redirect there. Events are read from atmo.rsvp's public index (`src/lib/events.ts`) and
+RSVP, conference timetables and recordings. Events are read from atmo.rsvp's public index (`src/lib/events.ts`) and
 answers are written to the signed-in account's repository. Because this app has no server:
 
 - the index is not told about a new answer, so it can take a moment to show up elsewhere

@@ -272,6 +272,12 @@ export const eventViewer = (): EditorViewer => ({
 /** Writes go to the signed-in account's repository; events are edited on atmo.rsvp. */
 export const eventAdapter: EditorAdapter = {
 	features: { delete: false, recurring: false },
+	urls: {
+		profile: (actor) => `/profile/${encodeURIComponent(actor)}`,
+		event: (actor, rkey) => `/profile/${encodeURIComponent(actor)}/event/${rkey}`,
+		edit: (actor, rkey) => `${EVENTS_HOST}/p/${actor}/e/${rkey}/edit`,
+		talks: (actor, rkey) => `${EVENTS_HOST}/p/${actor}/e/${rkey}/talks`
+	},
 	async putRecord({ collection, rkey, record }) {
 		return { uri: (await putRecord(collection, rkey, record)).uri };
 	},
