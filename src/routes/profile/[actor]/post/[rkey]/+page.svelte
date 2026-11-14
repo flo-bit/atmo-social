@@ -1,18 +1,21 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
-	import { Button, Icon } from '@atmo-dev/kit';
+	import { Button, Icon, NestedComments, type PostData } from '@atmo-dev/kit';
 	import { ChevronDown } from '@sketchyicons/svelte';
 	import { errorMessage } from '#lib/api.js';
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
+	import PostActions from '#lib/components/post/PostActions.svelte';
 	import PostItem from '#lib/components/post/PostItem.svelte';
+	import ThreadReply from '#lib/components/post/ThreadReply.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { postUi } from '#lib/moderation.js';
-	import { seededPost, threadQuery } from '#lib/prefetch.js';
+	import { postUi, profileUi } from '#lib/moderation.js';
+	import { seededPost, THREAD_DEPTH, threadQuery } from '#lib/prefetch.js';
 	import { setPref, type ThreadSort } from '#lib/state/prefs.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -20,8 +23,9 @@
 	import { publications } from '#lib/state/publications.svelte.js';
 	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { chromeNavigated, compose } from '#lib/state/ui.svelte.js';
-	import { atUri, postHref } from '#lib/util/uri.js';
+	import { chromeNavigated, compose, saveSettings, settings } from '#lib/state/ui.svelte.js';
+	import { displayName } from '#lib/util/format.js';
+	import { atUri, postHref, profileHref } from '#lib/util/uri.js';
 
 	type PostView = AppBskyFeedDefs.PostView;
 	type ThreadPost = AppBskyFeedDefs.ThreadViewPost;
@@ -83,10 +87,43 @@
 		});
 	}
 
+	type Reply = PostData & { view: PostView; replies?: Reply[] };
+	/** Replies nested under the post they answer. */
+	function nest(replies: unknown[] | undefined, op: string, level = 1): Reply[] {
+		return ordered(replies, op).map(({ post, replies }) => {
+			const record = post.record as { text?: string; createdAt?: string };
+			const { author } = post;
+			return {
+				uri: post.uri,
+				href: postHref(post),
+				author: {
+					did: author.did,
+					handle: author.handle,
+					name: displayName(author),
+					// Labeled avatars fall back to the placeholder.
+					avatar: profileUi(author, 'media', session.moderation).blurs.length
+						? undefined
+						: author.avatar
+				},
+				text: record.text ?? '',
+				createdAt: record.createdAt ?? post.indexedAt,
+				replyCount: post.replyCount,
+				view: post,
+				// Below the loaded depth, the reply links to its own thread instead.
+				replies: level < THREAD_DEPTH ? nest(replies, op, level + 1) : undefined
+			};
+		});
+	}
+	// Narrow screens run out of room sooner; deeper replies are one tap away.
+	const narrow = new MediaQuery('max-width: 480px');
+	let tree = $derived(
+		root && settings.threadView === 'tree' ? nest(root.replies, root.post.author.did) : []
+	);
+
 	type Row = { post: PostView; lineAbove: boolean; lineBelow: boolean; more?: number };
 	/** Each top-level reply followed by its leading chain of replies. */
 	let branches = $derived.by(() => {
-		if (!root) return [];
+		if (!root || settings.threadView === 'tree') return [];
 		const op = root.post.author.did;
 		return ordered(root.replies, op).map((reply) => {
 			const rows: Row[] = [];
@@ -112,7 +149,8 @@
 			(entry) =>
 				entry.did === session.did &&
 				entry.replyTo?.uri === focused?.uri &&
-				!branches.some((branch) => branch.rows.some((row) => row.post.uri === entry.post.uri))
+				!branches.some((branch) => branch.rows.some((row) => row.post.uri === entry.post.uri)) &&
+				!tree.some((reply) => reply.uri === entry.post.uri)
 		)
 	);
 
@@ -163,6 +201,11 @@
 		{ value: 'newest', label: 'Newest first' }
 	];
 
+	const views = [
+		{ value: 'tree', label: 'Threaded' },
+		{ value: 'linear', label: 'Linear' }
+	] as const;
+
 	async function setSort(value: ThreadSort) {
 		if (!session.signedIn) return;
 		try {
@@ -185,19 +228,31 @@
 </svelte:head>
 
 <PageHeader title="Post">
-	{#if session.signedIn && root && branches.length > 1}
+	{#if root && tree.length + branches.length > 0}
 		<Menu
-			label="Sort replies"
-			items={sorts.map((option) => ({
-				label: option.label,
-				checked: option.value === sort,
-				onselect: () => setSort(option.value)
-			}))}
+			label="Replies"
+			items={[
+				...views.map((option) => ({
+					label: option.label,
+					checked: option.value === settings.threadView,
+					onselect: () => saveSettings({ threadView: option.value })
+				})),
+				...(session.signedIn
+					? sorts.map((option, index) => ({
+							label: option.label,
+							checked: option.value === sort,
+							separated: index === 0,
+							onselect: () => setSort(option.value)
+						}))
+					: [])
+			]}
 		>
 			{#snippet trigger({ props })}
 				<Button {...props} variant="ghost" size="sm" class="gap-1 px-2.5 muted">
-					<span class="sr-only">Sort replies:</span>
-					{sorts.find((option) => option.value === sort)?.label ?? 'Top replies'}
+					<span class="sr-only">Replies:</span>
+					{session.signedIn
+						? (sorts.find((option) => option.value === sort)?.label ?? 'Top replies')
+						: views.find((option) => option.value === settings.threadView)?.label}
 					<Icon img={ChevronDown} size={15} />
 				</Button>
 			{/snippet}
@@ -241,6 +296,22 @@
 		{/if}
 
 		{#each localReplies as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
+		{#if tree.length}
+			<div class="px-4 py-4">
+				<NestedComments
+					comments={tree}
+					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
+					postUrl={(reply) => reply.href}
+					profileUrl={(reply) => profileHref(reply.view.author)}
+				>
+					{#snippet content(reply)}<ThreadReply post={reply.view} />{/snippet}
+					{#snippet actions(reply)}<PostActions
+							post={reply.view}
+							onreply={() => thread.reload()}
+						/>{/snippet}
+				</NestedComments>
+			</div>
+		{/if}
 		{#each branches as branch (branch.key)}
 			{#each branch.rows as row (row.post.uri)}
 				<PostItem

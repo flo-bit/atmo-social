@@ -9,7 +9,8 @@ service directly from the browser; there is no server component.
 - Home with pinned feed tabs and Following-feed preferences
 - Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
   replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
-- Threads with ancestors, sorted reply chains and reply sorting
+- Threads with ancestors and replies nested under the post they answer, with foldable branches,
+  reply sorting and a linear view
 - Composer with threads, mentions, links, tags, up to ten images (gallery beyond four) with
   descriptions, video with captions, GIFs, emoji, link previews, quotes, post languages,
   reply and quote rules with saved defaults, content warnings, drafts, and drag, drop and paste

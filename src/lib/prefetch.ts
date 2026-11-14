@@ -19,13 +19,15 @@ import { actorId, atUri, parseAtUri } from './util/uri.js';
  * - warm-up: the main tabs are loaded shortly after start
  */
 
+/** Levels of replies loaded below a thread's post. */
+export const THREAD_DEPTH = 6;
 export const threadQuery = (actor: string, rkey: string) =>
 	[
 		`thread:${actor}/${rkey}`,
 		async () => {
 			const thread = await get('app.bsky.feed.getPostThread', {
 				uri: atUri(actor, 'app.bsky.feed.post', rkey),
-				depth: 6,
+				depth: THREAD_DEPTH,
 				parentHeight: 80
 			});
 			seedThread(thread.thread);

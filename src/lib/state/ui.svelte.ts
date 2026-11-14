@@ -147,6 +147,8 @@ export type LocalSettings = {
 	hidePostLines: boolean;
 	/** Show informational moderation labels on posts. */
 	showLabels: boolean;
+	/** Replies nested under the post they answer, or one conversation after another. */
+	threadView: 'tree' | 'linear';
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -155,7 +157,8 @@ const settingDefaults: LocalSettings = {
 	languages: [],
 	hideSidebar: false,
 	hidePostLines: true,
-	showLabels: false
+	showLabels: false,
+	threadView: 'tree'
 };
 function readSettings(): LocalSettings {
 	try {
