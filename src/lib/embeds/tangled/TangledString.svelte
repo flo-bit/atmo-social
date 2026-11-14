@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { actorToDid, getRecordByUri } from '@svelte-atproto/oauth/helper';
-	import { Icon } from '@atmo-dev/kit';
+	import { Icon, type LinkEmbedProps } from '@atmo-dev/kit';
 	import { ArrowUpRight } from '@sketchyicons/svelte';
 	import { languageFromFilename } from '#lib/code/highlight.js';
 	import CodeBlock from '#lib/components/CodeBlock.svelte';
 	import { query } from '#lib/state/query.svelte.js';
-	import type { EmbedProps } from '../types.js';
 	import type { TangledStringRef } from './index.js';
 
-	let { ref, external, onfail }: EmbedProps<TangledStringRef> = $props();
+	let { url, ref, fallback }: LinkEmbedProps<TangledStringRef> = $props();
 
 	type Value = { contents?: string; filename?: string; description?: string };
 	// The snippet is stored inline in the record, so one read is all the card needs.
@@ -21,9 +20,6 @@
 			return value;
 		})
 	);
-	$effect(() => {
-		if (record.error && !record.data) onfail();
-	});
 </script>
 
 {#if record.data}
@@ -36,7 +32,7 @@
 			maxLines={14}
 		/>
 		<a
-			href={external.uri}
+			href={url}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="flex items-center gap-1 text-xs muted hover:underline"
@@ -45,6 +41,8 @@
 			<Icon img={ArrowUpRight} size={13} class="shrink-0" />
 		</a>
 	</div>
-{:else if !record.error}
+{:else if record.error}
+	{@render fallback()}
+{:else}
 	<div class="h-40 animate-pulse rounded-ui border line recess motion-reduce:animate-none"></div>
 {/if}

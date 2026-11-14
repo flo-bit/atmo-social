@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon } from '@atmo-dev/kit';
+	import { Button, Icon, type LinkEmbedProps } from '@atmo-dev/kit';
 	import {
 		getCDNImageBlobUrl,
 		getEventExternalImage,
@@ -16,18 +16,16 @@
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { parseAtUri } from '#lib/util/uri.js';
 	import * as TID from '@atcute/tid';
-	import type { EmbedProps } from '../types.js';
+	import { getExternal } from '../types.js';
 	import { getEvent, getViewerRsvp, goingFaces, RSVP, type RsvpStatus } from './api.js';
 	import type { EventRef } from './index.js';
 
-	let { ref, external, onfail }: EmbedProps<EventRef> = $props();
+	let { ref, fallback }: LinkEmbedProps<EventRef> = $props();
+	const external = getExternal();
 
 	let event = $derived(
 		query(`embed:event:${ref.actor}/${ref.rkey}`, () => getEvent(ref.actor, ref.rkey))
 	);
-	$effect(() => {
-		if (event.error && !event.data) onfail();
-	});
 	let data = $derived(event.data);
 	let value = $derived(data?.value ?? {});
 	let image = $derived.by(() => {
@@ -35,7 +33,7 @@
 		const media = value.media as { role?: string; content?: any; alt?: string }[] | undefined;
 		const own = getEventThumbnail(media) ?? media?.find((m) => m.role === 'header');
 		const url = own?.content && getCDNImageBlobUrl({ did: data.did, blob: own.content });
-		return url || getEventExternalImage(value as any)?.url || external.thumb;
+		return url || getEventExternalImage(value as any)?.url || external?.().thumb;
 	});
 	let live = $derived(isEventOngoing(value.startsAt, value.endsAt));
 	let when = $derived.by(() => {
@@ -139,7 +137,7 @@
 				</span>
 				<span
 					class="mt-0.5 line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/event:underline"
-					>{value.name || external.title || 'Event'}</span
+					>{value.name || external?.().title || 'Event'}</span
 				>
 				{#if where}
 					<span class="mt-1 flex items-center gap-1.5 text-xs muted">
@@ -192,6 +190,8 @@
 			</span>
 		</div>
 	</div>
-{:else if !event.error}
+{:else if event.error}
+	{@render fallback()}
+{:else}
 	<div class="h-36 animate-pulse rounded-ui border line recess motion-reduce:animate-none"></div>
 {/if}

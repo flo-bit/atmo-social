@@ -1,5 +1,6 @@
 import { get, post } from './api.js';
-import { fetchLinkCard, videoSize, type PostDraft, type ReplyRule } from './compose.js';
+import { blueskyLinkPreview } from '@atmo-dev/kit';
+import { videoSize, type PostDraft, type ReplyRule } from './compose.js';
 import type { PostView } from './types.js';
 
 /**
@@ -214,7 +215,7 @@ export async function loadDraft(raw: any): Promise<ComposerState> {
 					width: Number(url.searchParams.get('ww')) || 1,
 					height: Number(url.searchParams.get('hh')) || 1
 				};
-			} else draft.link = await fetchLinkCard(external);
+			} else draft.link = await blueskyLinkPreview(external);
 		}
 		posts.push(draft);
 	}

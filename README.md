@@ -51,6 +51,17 @@ pnpm test:smoke   # signed-out browser test against a running app (default :5173
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
 ```
 
+To work on [Atmo Kit](https://github.com/flo-bit/atmo-kit) and this app together, build the kit
+(`pnpm prepack` in its checkout, or `pnpm exec svelte-package --watch`) and link it:
+
+```sh
+pnpm kit:local     # use ../../00-atmo-kit/kit, or the checkout in ATMO_KIT_PATH
+pnpm kit:registry  # back to the published kit
+```
+
+Local mode only relinks `node_modules`; `package.json` and the lockfile stay on the published
+version. Restart the dev server after switching.
+
 Appearance follows the system by default. Choose Light or Dark to override it, and
 Dim or Dark under **Dark theme** for the dark palette. Dark uses a pure-black page
 background and is the default; Dim keeps the selected neutral palette. Preferences

@@ -132,6 +132,15 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 			state.messages.push(message);
 			return json(route, message);
 		}
+		if (nsid === 'com.atproto.repo.uploadBlob')
+			return json(route, {
+				blob: {
+					$type: 'blob',
+					ref: { $link: 'bafkreiblob' },
+					mimeType: 'image/png',
+					size: route.request().postDataBuffer()?.length ?? 0
+				}
+			});
 		if (nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
 			state.writes.push(input);
@@ -446,6 +455,52 @@ test('a text reply closes the composer and appears in place before the write com
 		assert.equal(state.writes.length, 1);
 		assert.equal(state.writes[0].record.reply.parent.uri, posts[6].uri);
 		await page.screenshot({ path: '/tmp/atmo-interactions-reply.png' });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a thread with a described image and reply rules is written in order', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.getByRole('button', { name: 'New post', exact: true }).first().click();
+		const dialog = page.getByRole('dialog', { name: 'New post', exact: true });
+		const editors = dialog.getByRole('combobox', { name: 'Post text', exact: true });
+		await editors.first().fill('First of two');
+		await dialog.locator('input[type=file][accept="image/*"]').setInputFiles({
+			name: 'dot.png',
+			mimeType: 'image/png',
+			buffer: Buffer.from(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+				'base64'
+			)
+		});
+		await dialog.getByRole('button', { name: 'Add image description' }).click();
+		const description = page.getByRole('dialog', { name: 'Description', exact: true });
+		await description.getByRole('textbox', { name: 'Description' }).fill('A single dot');
+		await description.getByRole('button', { name: 'Save', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Add post to thread' }).click();
+		await editors.nth(1).fill('Second of two');
+		await dialog.getByRole('button', { name: 'Anyone can reply' }).click();
+		const interactions = page.getByRole('dialog', { name: 'Post interactions', exact: true });
+		await interactions.getByRole('radio', { name: 'Nobody' }).check();
+		await interactions.getByRole('button', { name: 'Done', exact: true }).click();
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread.png' });
+		await dialog.getByRole('button', { name: 'Post all', exact: true }).click();
+		await dialog.waitFor({ state: 'hidden' });
+		await page.getByText('Thread posted', { exact: true }).waitFor();
+		assert.deepEqual(
+			state.writes.map((write) => write.collection),
+			['app.bsky.feed.post', 'app.bsky.feed.threadgate', 'app.bsky.feed.post']
+		);
+		const [first, gate, second] = state.writes;
+		assert.equal(first.record.text, 'First of two');
+		assert.equal(first.record.embed.$type, 'app.bsky.embed.images');
+		assert.equal(first.record.embed.images[0].alt, 'A single dot');
+		assert.deepEqual(gate.record.allow, []);
+		assert.equal(second.record.text, 'Second of two');
+		assert.equal(second.record.reply.parent.uri, `at://${me.did}/app.bsky.feed.post/${first.rkey}`);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
