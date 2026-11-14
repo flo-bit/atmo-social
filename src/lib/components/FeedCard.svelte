@@ -17,12 +17,7 @@
 <div class="flex gap-3 border-b line px-4 py-3">
 	<a href={recordHref(feed.uri, feed.creator)} class="flex min-w-0 flex-1 gap-3">
 		{#if feed.avatar}
-			<img
-				src={feed.avatar}
-				alt=""
-				loading="lazy"
-				class="size-10 shrink-0 rounded-lg object-cover"
-			/>
+			<img src={feed.avatar} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
 		{:else}
 			<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
 				<Icon img={Rss} size={20} />

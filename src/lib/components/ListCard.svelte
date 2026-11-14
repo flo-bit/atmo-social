@@ -34,7 +34,7 @@
 
 <a href={recordHref(uri, creator)} class="flex gap-3 border-b line px-4 py-3 hover:recess">
 	{#if list?.avatar}
-		<img src={list.avatar} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg object-cover" />
+		<img src={list.avatar} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
 	{:else}
 		<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
 			<Icon img={pack ? Users : List} size={20} />

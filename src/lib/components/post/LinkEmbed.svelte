@@ -18,9 +18,24 @@
 	let player = $derived(resolveExternalEmbed(embed));
 	let local = $derived(localHref(external.uri));
 	setExternal(() => ({ ...external, thumb: embed.image }));
+
+	// Kit's cards load their images lazily, which shows them arriving while scrolling a feed.
+	// Rows are rendered well ahead of the reader, so load and decode them up front.
+	function eager(node: HTMLElement) {
+		const apply = () => {
+			for (const image of node.querySelectorAll<HTMLImageElement>('img[loading="lazy"]')) {
+				image.loading = 'eager';
+				image.decoding = 'sync';
+			}
+		};
+		apply();
+		const observer = new MutationObserver(apply);
+		observer.observe(node, { childList: true, subtree: true });
+		return () => observer.disconnect();
+	}
 </script>
 
-<div data-no-nav>
+<div data-no-nav {@attach eager}>
 	{#if player}
 		<ExternalEmbed {embed} />
 	{:else}

@@ -34,7 +34,7 @@
 		class="flex items-center gap-3 rounded-ui border line p-3 hover:recess"
 	>
 		{#if image}
-			<img src={image} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg object-cover" />
+			<img src={image} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
 		{:else}
 			<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
 				<Icon img={kind.icon} size={20} />

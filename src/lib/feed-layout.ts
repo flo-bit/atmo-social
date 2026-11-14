@@ -19,6 +19,9 @@ function applyMeasurements() {
  */
 export function retainRowLayout(node: HTMLElement) {
 	if (!CSS.supports('content-visibility', 'auto')) return;
+	// Safari renders a skipped row only once it is already on screen, so every row would
+	// pop in while scrolling.
+	if ('GestureEvent' in window) return;
 	observer ??= new ResizeObserver((entries) => {
 		for (const entry of entries) {
 			const height = entry.contentBoxSize[0]?.blockSize;

@@ -46,8 +46,7 @@
 			<img
 				src={image.thumb}
 				alt={image.alt ?? ''}
-				loading="lazy"
-				decoding="async"
+				decoding="sync"
 				class="absolute inset-0 size-full object-cover"
 			/>
 			{#if image.alt}

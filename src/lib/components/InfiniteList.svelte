@@ -24,6 +24,8 @@
 	} = $props();
 
 	let sentinel = $state<HTMLElement>();
+	// Far enough ahead that a fast flick does not reach the end before the next page is in.
+	const AHEAD = 6000;
 
 	$effect(() => {
 		if (active && !pager.loaded && !pager.loading && !pager.error) void pager.more();
@@ -36,7 +38,7 @@
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting) && !current.error) void current.more();
 			},
-			{ rootMargin: '2500px 0px' }
+			{ rootMargin: `${AHEAD}px 0px` }
 		);
 		observer.observe(node);
 		return () => observer.disconnect();
@@ -46,7 +48,7 @@
 		void pager.items;
 		const node = sentinel;
 		if (!active || !node || pager.loading || pager.done || pager.error || !pager.loaded) return;
-		if (node.getBoundingClientRect().top < innerHeight + 2500) void pager.more();
+		if (node.getBoundingClientRect().top < innerHeight + AHEAD) void pager.more();
 	});
 </script>
 

@@ -118,12 +118,7 @@
 			class="group/event grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[6rem_minmax(0,1fr)]"
 		>
 			{#if image}
-				<img
-					src={image}
-					alt=""
-					loading="lazy"
-					class="aspect-square w-full rounded-ui border line object-cover"
-				/>
+				<img src={image} alt="" class="aspect-square w-full rounded-ui border line object-cover" />
 			{:else}
 				<span class="grid aspect-square w-full place-items-center rounded-ui recess muted">
 					<Icon img={CalendarDays} size={28} />
