@@ -47,6 +47,16 @@ export function showPhotos(photos: Photo[], index = 0) {
 /** Mobile navigation drawer. */
 export const drawer = $state({ open: false });
 
+const HOME_TAB = 'atmo-social:home-tab';
+/** The feed shown on the home screen; kept here so other screens can choose it. */
+export const home = $state({
+	tab: typeof localStorage === 'undefined' ? '' : (localStorage.getItem(HOME_TAB) ?? '')
+});
+export function showHomeTab(tab: string) {
+	home.tab = tab;
+	if (tab) localStorage.setItem(HOME_TAB, tab);
+}
+
 /** The top bar, and on mobile the bottom bar and compose button, step aside while reading down a page. */
 export const chrome = $state({ hidden: false, topHidden: false });
 /** Only the feed and threads give up their top bar; elsewhere it stays in view. */

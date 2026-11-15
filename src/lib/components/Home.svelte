@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { Button, Icon } from '@atmo-dev/kit';
-	import { ChevronDown, List, Rss, Settings2, Users } from '@sketchyicons/svelte';
+	import { ChevronDown, List, ListFilter, Rss, Settings2, Users } from '@sketchyicons/svelte';
 	import Menu from '#lib/components/Menu.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import { feedPager, type FeedSource } from '#lib/feeds.js';
@@ -10,7 +10,8 @@
 	import { feedMeta, loadFeedMeta } from '#lib/state/feed-meta.svelte.js';
 	import { DISCOVER } from '#lib/state/prefs.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { chrome, chromeNavigated } from '#lib/state/ui.svelte.js';
+	import { localFeeds, localFeedTab } from '#lib/state/local-feeds.svelte.js';
+	import { chrome, chromeNavigated, home, showHomeTab } from '#lib/state/ui.svelte.js';
 
 	let { active }: { active: boolean } = $props();
 	type Tab = { value: string; label: string; source: FeedSource };
@@ -18,18 +19,32 @@
 	let pinned = $derived(session.prefs.savedFeeds.filter((f) => f.pinned));
 	$effect(() => loadFeedMeta(pinned));
 
+	// Feeds made on this device come after the account's own.
+	let local = $derived(
+		localFeeds.items.map((feed): Tab => ({
+			value: localFeedTab(feed.id),
+			label: feed.name,
+			source: { type: 'local', id: feed.id, rev: feed.rev }
+		}))
+	);
 	let tabs = $derived.by((): Tab[] => {
 		if (!session.signedIn)
-			return [{ value: DISCOVER, label: 'Discover', source: { type: 'feed', uri: DISCOVER } }];
-		return pinned.map((f) =>
-			f.type === 'timeline'
-				? { value: 'following', label: 'Following', source: { type: 'following' } }
-				: {
-						value: f.value,
-						label: feedMeta[f.value]?.name ?? (f.value === DISCOVER ? 'Discover' : '…'),
-						source: { type: f.type, uri: f.value } as FeedSource
-					}
-		);
+			return [
+				{ value: DISCOVER, label: 'Discover', source: { type: 'feed', uri: DISCOVER } },
+				...local
+			];
+		return [
+			...pinned.map((f): Tab =>
+				f.type === 'timeline'
+					? { value: 'following', label: 'Following', source: { type: 'following' } }
+					: {
+							value: f.value,
+							label: feedMeta[f.value]?.name ?? (f.value === DISCOVER ? 'Discover' : '…'),
+							source: { type: f.type, uri: f.value } as FeedSource
+						}
+			),
+			...local
+		];
 	});
 
 	// Once the visible feed is in, load the first page of every other tab, nearest first,
@@ -57,11 +72,7 @@
 		return () => timers.forEach(clearTimeout);
 	});
 
-	const STORAGE = 'atmo-social:home-tab';
-	let tab = $state(localStorage.getItem(STORAGE) ?? '');
-	$effect(() => {
-		if (tab) localStorage.setItem(STORAGE, tab);
-	});
+	let tab = $derived(home.tab);
 	// The remembered feed may no longer be pinned.
 	let current = $derived(tabs.find((t) => t.value === tab) ?? tabs[0]);
 
@@ -121,10 +132,17 @@
 				items={[
 					...tabs.map((t) => ({
 						label: t.label,
-						icon: t.source.type === 'following' ? Users : t.source.type === 'list' ? List : Rss,
+						icon:
+							t.source.type === 'following'
+								? Users
+								: t.source.type === 'list'
+									? List
+									: t.source.type === 'local'
+										? ListFilter
+										: Rss,
 						image: feedMeta[t.value]?.avatar,
 						checked: t.value === current.value,
-						onselect: () => (tab = t.value)
+						onselect: () => showHomeTab(t.value)
 					})),
 					{ label: 'Edit feeds', icon: Settings2, separated: true, href: '/feeds' }
 				]}
