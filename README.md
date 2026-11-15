@@ -29,6 +29,8 @@ Feeds made on this device (sources narrowed by words, media, language and likes)
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. They are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
 
+Custom pages are routes written as code under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
+
 Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 

@@ -4,6 +4,7 @@ import { get, resolveDid } from '../api.js';
 import { xrpc } from '../embeds/event/api.js';
 import { flatten, type Indexed } from '../events.js';
 import { loadFeedItems, type FeedItem } from '../feeds.js';
+import { pdsOf } from '../pages/data.js';
 import type { EventsSource, PostsSource, RecordsSource } from './types.js';
 
 // Everything a page shows from the network is read here, from what its sections declare.
@@ -42,19 +43,6 @@ export async function loadPeople(
 
 export const loadProfile = (actor: string) =>
 	get('app.bsky.actor.getProfile', { actor: actor.replace(/^@/, '') });
-
-/** Where an account keeps its records. */
-async function pdsOf(did: string): Promise<string> {
-	const url = did.startsWith('did:web:')
-		? `https://${decodeURIComponent(did.slice(8))}/.well-known/did.json`
-		: `https://plc.directory/${did}`;
-	const document = (await (await fetch(url)).json()) as {
-		service?: { id: string; serviceEndpoint: string }[];
-	};
-	const pds = document.service?.find((service) => service.id.endsWith('#atproto_pds'));
-	if (!pds || !/^https:\/\//.test(pds.serviceEndpoint)) throw new Error('Account not found');
-	return pds.serviceEndpoint.replace(/\/$/, '');
-}
 
 export type AnyRecord = { uri: string; value: Record<string, unknown> };
 

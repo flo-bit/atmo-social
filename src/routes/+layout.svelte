@@ -51,6 +51,7 @@
 		lightbox,
 		settings
 	} from '#lib/state/ui.svelte.js';
+	import { customPages } from '#lib/pages/custom.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { LayoutProps } from './$types';
@@ -231,7 +232,9 @@
 	let site = $derived(
 		localSites.items.find((entry) => entry.id === /^\/pages\/([^/]+)\/?$/.exec(path)?.[1])
 	);
-	let bare = $derived(!!site && site.sidebar !== true);
+	// So may one written as code.
+	let custom = $derived(customPages.find((entry) => path.replace(/\/$/, '') === entry.href));
+	let bare = $derived((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true));
 	let wide = $derived(
 		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) || /^\/pages\/[^/]+\/?$/.test(path)
 	);
