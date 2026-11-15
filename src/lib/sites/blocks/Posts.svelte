@@ -47,7 +47,7 @@
 		{/each}
 	</div>
 {:else}
-	<div class="-mx-4 overflow-hidden rounded-panel border line">
+	<div class="overflow-hidden rounded-panel border line">
 		{#each items as item (rowKey(item))}
 			<PostItem post={item.post} reason={item.reason} />
 		{/each}
