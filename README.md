@@ -31,6 +31,8 @@ Pages made on this device are stacks of preset sections (hero, text, links, prof
 
 Custom pages are routes written as code under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
 
+A copy of the signed-in account's whole repository is kept in the browser (`src/lib/state/repo.svelte.ts`): one download from the Hubble mirror in its compact STAR-lite form, read by `src/lib/repo/star-lite.ts`, fetched shortly after the app starts and refreshed in the background when the mirror has a newer revision. `accountRepo(actor)` gives any account's records by collection; other accounts are fetched on demand and held for the session.
+
 Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 

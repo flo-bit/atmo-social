@@ -58,6 +58,7 @@
 		"@atcute/bluesky": "^4.0.26",
 		"@atcute/bluesky-moderation": "^4.3.0",
 		"@atcute/bluesky-richtext-segmenter": "^3.0.2",
+		"@atcute/cbor": "2.3.8",
 		"@atcute/client": "^5.1.2",
 		"@atcute/lexicons": "^2.1.1",
 		"@atcute/tid": "^1.1.4",

@@ -6,23 +6,36 @@
 	import type { Snippet } from 'svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { errorMessage } from '#lib/api.js';
+	import { repoState } from '#lib/state/repo.svelte.js';
 
 	let {
 		load,
 		children,
 		empty = 'Nothing here yet'
 	}: { load: () => Promise<T>; children: Snippet<[T]>; empty?: string } = $props();
-	let pending = $derived(load());
+
+	// What is on screen stays there while a newer copy of the data is fetched behind it.
+	let shown = $state.raw<{ data: T } | null>(null);
+	let failed = $state<string | null>(null);
+	$effect(() => {
+		void repoState.version;
+		let current = true;
+		load().then(
+			(data) => current && ((shown = { data }), (failed = null)),
+			(error) => current && !shown && (failed = errorMessage(error))
+		);
+		return () => (current = false);
+	});
 </script>
 
-{#await pending}
-	<Spinner class="py-10" />
-{:then data}
-	{#if Array.isArray(data) && !data.length}
+{#if shown}
+	{#if Array.isArray(shown.data) && !shown.data.length}
 		<p class="py-6 text-sm muted">{empty}</p>
 	{:else}
-		{@render children(data)}
+		{@render children(shown.data)}
 	{/if}
-{:catch error}
-	<p class="py-6 text-sm muted">{errorMessage(error)}</p>
-{/await}
+{:else if failed}
+	<p class="py-6 text-sm muted">{failed}</p>
+{:else}
+	<Spinner class="py-10" />
+{/if}

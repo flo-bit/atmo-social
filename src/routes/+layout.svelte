@@ -53,6 +53,7 @@
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
+	import { preloadRepo } from '#lib/state/repo.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { LayoutProps } from './$types';
 
@@ -165,6 +166,14 @@
 		return () => {
 			cancelled = true;
 		};
+	});
+	// Fetch the account's whole repository once the app has settled, so pages that count
+	// through it do not have to wait.
+	$effect(() => {
+		const did = session.did;
+		if (!did) return;
+		const timer = setTimeout(() => preloadRepo(did), 2500);
+		return () => clearTimeout(timer);
 	});
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
