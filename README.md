@@ -25,6 +25,8 @@ service directly from the browser; there is no server component.
 
 Signed-out visitors can browse public content; anything that needs an account opens sign-in.
 
+Feeds made on this device (sources narrowed by words, media, language and likes) appear as home tabs and under Feeds; they stay in this browser.
+
 Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
