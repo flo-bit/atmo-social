@@ -12,7 +12,14 @@ const kitRoot = dirname(dirname(createRequire(import.meta.url).resolve('@atmo-de
 export default defineConfig({
 	resolve: { dedupe: ['svelte', 'bits-ui'] },
 	// The event UI imports a map worker by URL, which the dependency optimizer cannot bundle.
-	optimizeDeps: { exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data'] },
+	// Two of its dependencies are bundled all the same. The date library has to be the one
+	// copy bits-ui also uses: date fields do not recognise values from a second copy, and the
+	// event editor fails to render. The markdown parser pulls in a CommonJS module that the
+	// browser cannot load unbundled.
+	optimizeDeps: {
+		exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data'],
+		include: ['@atmo-dev/kit > @internationalized/date', '@atmo-dev/kit > mdast-util-from-markdown']
+	},
 	// OAuth loopback requires the literal IPv4 address; the port must not silently change.
 	server: {
 		host: '127.0.0.1',
