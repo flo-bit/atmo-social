@@ -49,9 +49,12 @@ export const drawer = $state({ open: false });
 
 /** The top bar, and on mobile the bottom bar and compose button, step aside while reading down a page. */
 export const chrome = $state({ hidden: false, topHidden: false });
+/** Only the feed and threads give up their top bar; elsewhere it stays in view. */
+export const topBarHides = (path: string) =>
+	path === '/' || /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(path);
 const setChromeHidden = (hidden: boolean) => {
 	chrome.hidden = hidden;
-	chrome.topHidden = hidden;
+	chrome.topHidden = hidden && topBarHides(location.pathname);
 };
 
 let settle = 0;

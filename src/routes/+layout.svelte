@@ -82,13 +82,9 @@
 		// Going back shows a screen as it was left; the browser is already on that entry.
 		const left = navigation.type === 'popstate' ? bars.get(entry() ?? -1) : undefined;
 		if (left) Object.assign(chrome, left);
-		// Keep Back within reach when opening a thread without bringing back the bottom controls.
-		else
-			chrome.topHidden = /^\/profile\/[^/]+\/post\/[^/]+\/?$/.test(
-				navigation.to?.url.pathname ?? ''
-			)
-				? false
-				: chrome.hidden;
+		// Every screen opens with its top bar, without bringing back the bottom controls. Only
+		// the feed resumes as it was left.
+		else chrome.topHidden = navigation.to?.url.pathname === '/' ? chrome.hidden : false;
 		const from = navigation.from?.url.pathname;
 		if (!from || !TABS.includes(from)) return;
 		if (navigation.to?.url.pathname === from) positions.delete(from);
