@@ -1,6 +1,6 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { get } from './api.js';
-import { matchesLocalFeed, type LocalFeed } from './local-feeds.js';
+import { matchesLocalFeed, type FeedRules } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
 import { Pager, pager, type Page } from './state/pager.svelte.js';
 
@@ -94,7 +94,7 @@ const createdAt = (item: FeedItem) =>
  * The cursor holds each source's own cursor; null marks a source that has run out.
  */
 async function fetchLocalPage(
-	feed: LocalFeed,
+	feed: FeedRules,
 	cursor: string | undefined
 ): Promise<Page<FeedItem>> {
 	const cursors: (string | null)[] = cursor ? JSON.parse(cursor) : feed.sources.map(() => '');
@@ -106,7 +106,10 @@ async function fetchLocalPage(
 			feed.sources.map((source, index) =>
 				cursors[index] === null
 					? null
-					: fetchPage(source, cursors[index] || undefined).catch(() => null)
+					: fetchPage(
+							source.type === 'author' ? { ...source, filter: 'posts_no_replies' } : source,
+							cursors[index] || undefined
+						).catch(() => null)
 			)
 		);
 		pages.forEach((page, index) => {
@@ -124,6 +127,18 @@ async function fetchLocalPage(
 		items,
 		cursor: cursors.some((c) => c !== null) ? JSON.stringify(cursors) : undefined
 	};
+}
+
+/** The first posts of a recipe, for showing a fixed number of them somewhere. */
+export async function loadFeedItems(feed: FeedRules, limit: number): Promise<FeedItem[]> {
+	const items = new Map<string, FeedItem>();
+	let cursor: string | undefined;
+	for (let page = 0; page < 3 && items.size < limit; page++) {
+		const next = await fetchLocalPage(feed, cursor);
+		for (const item of next.items) if (!items.has(rowKey(item))) items.set(rowKey(item), item);
+		if (!(cursor = next.cursor)) break;
+	}
+	return [...items.values()].slice(0, limit);
 }
 
 export function feedPager(source: FeedSource): Pager<FeedItem> {

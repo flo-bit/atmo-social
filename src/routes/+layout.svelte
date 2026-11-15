@@ -16,7 +16,9 @@
 	} from '@atmo-dev/kit';
 	import {
 		Bell,
+		ArrowLeft,
 		Bookmark,
+		LayoutTemplate,
 		House,
 		LogIn,
 		Menu,
@@ -49,6 +51,7 @@
 		lightbox,
 		settings
 	} from '#lib/state/ui.svelte.js';
+	import { localSites } from '#lib/state/local-sites.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { LayoutProps } from './$types';
 
@@ -174,7 +177,9 @@
 			href: '/settings',
 			active: at('/settings') || at('/moderation')
 		};
-		if (!session.signedIn) return [home, search, settings];
+		const pages = { label: 'Pages', icon: LayoutTemplate, href: '/pages', active: at('/pages') };
+		if (!session.signedIn)
+			return localSites.items.length ? [home, search, pages, settings] : [home, search, settings];
 		return [
 			home,
 			search,
@@ -193,6 +198,7 @@
 				badge: session.unreadMessages || false
 			},
 			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
+			pages,
 			{
 				label: 'Profile',
 				icon: UserRound,
@@ -221,7 +227,14 @@
 	// Conversations use the full height, so the bar would cover the message field.
 	let immersive = $derived(/^\/messages\/.+/.test(path));
 	// Event pages lay out in two columns and need more room than a feed.
-	let wide = $derived(/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path));
+	// A page made on this device, which may ask to be shown on its own.
+	let site = $derived(
+		localSites.items.find((entry) => entry.id === /^\/pages\/([^/]+)\/?$/.exec(path)?.[1])
+	);
+	let bare = $derived(!!site && site.sidebar !== true);
+	let wide = $derived(
+		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) || /^\/pages\/[^/]+\/?$/.test(path)
+	);
 	$effect(() => {
 		if (!immersive) return hideChromeOnScroll();
 	});
@@ -285,7 +298,14 @@
 	{/if}
 {/snippet}
 
-{#if small.current}
+{#if bare}
+	<IconButton
+		label="Back to Atmo Social"
+		href="/pages"
+		class="fixed top-[calc(0.75rem+env(safe-area-inset-top))] left-3 z-30 page shadow-sm"
+		><Icon img={ArrowLeft} size={18} /></IconButton
+	>
+{:else if small.current}
 	{#if !immersive}
 		<IconRail
 			label="Navigation"
@@ -308,11 +328,11 @@
 	/>
 {/if}
 
-<div class="sm:pl-18">
+<div class={bare ? '' : 'sm:pl-18'}>
 	<main
 		class="mx-auto min-h-dvh w-full {wide ? 'max-w-4xl' : 'max-w-[600px]'} {settings.hidePostLines
 			? ''
-			: 'border-x line max-sm:border-x-0'} {immersive
+			: 'border-x line max-sm:border-x-0'} {immersive || bare
 			? ''
 			: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
 	>
@@ -332,7 +352,7 @@
 	</main>
 </div>
 
-{#if small.current && session.signedIn && !immersive && !composer.open}
+{#if small.current && session.signedIn && !immersive && !bare && !composer.open}
 	<IconButton
 		label="New post"
 		variant="primary"

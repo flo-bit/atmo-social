@@ -7,6 +7,8 @@ export type LocalFeedSource =
 	| { type: 'following' }
 	| { type: 'feed'; uri: string }
 	| { type: 'list'; uri: string }
+	/** Posts by one account, without its replies. */
+	| { type: 'author'; actor: string }
 	| { type: 'search'; q: string; sort: 'top' | 'latest' };
 
 /**
@@ -59,6 +61,10 @@ function source(value: unknown): LocalFeedSource {
 			if (typeof input.uri !== 'string' || !input.uri.startsWith('at://'))
 				fail(`A ${input.type} source needs its at:// address as uri.`);
 			return { type: input.type, uri: input.uri as string };
+		case 'author':
+			if (typeof input.actor !== 'string' || !input.actor.trim())
+				fail('An author source needs a handle, actor.');
+			return { type: 'author', actor: (input.actor as string).trim().replace(/^@/, '') };
 		case 'search':
 			if (typeof input.q !== 'string' || !input.q.trim()) fail('A search source needs a query, q.');
 			return {
@@ -67,7 +73,7 @@ function source(value: unknown): LocalFeedSource {
 				sort: input.sort === 'top' ? 'top' : 'latest'
 			};
 		default:
-			return fail('A source is following, feed, list or search.');
+			return fail('A source is following, feed, list, author or search.');
 	}
 }
 
@@ -129,8 +135,11 @@ function mediaOf(item: FeedItem): 'images' | 'video' | undefined {
 	return type.includes('images') ? 'images' : type.includes('video') ? 'video' : undefined;
 }
 
+/** What a feed keeps, without its name and identity. */
+export type FeedRules = Omit<LocalFeed, 'id' | 'rev' | 'name'>;
+
 /** Whether a post belongs in the feed. */
-export function matchesLocalFeed(feed: Omit<LocalFeed, 'id' | 'rev'>, item: FeedItem): boolean {
+export function matchesLocalFeed(feed: FeedRules, item: FeedItem): boolean {
 	const record = item.post.record as { reply?: unknown; langs?: string[] };
 	if (feed.replies === false && record.reply) return false;
 	if (feed.reposts === false && item.reason?.$type === 'app.bsky.feed.defs#reasonRepost')
@@ -161,7 +170,9 @@ export function describeLocalFeed(feed: Omit<LocalFeed, 'id' | 'rev'>): string {
 					? `“${entry.q}”`
 					: entry.type === 'following'
 						? 'Following'
-						: `a ${entry.type}`
+						: entry.type === 'author'
+							? `@${entry.actor}`
+							: `a ${entry.type}`
 			)
 			.join(' + ')
 	];

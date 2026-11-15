@@ -27,6 +27,8 @@ Signed-out visitors can browse public content; anything that needs an account op
 
 Feeds made on this device (sources narrowed by words, media, language and likes) appear as home tabs and under Feeds; they stay in this browser.
 
+Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. They are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
+
 Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 

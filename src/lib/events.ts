@@ -27,7 +27,7 @@ const VOD_PLAYLIST = 'https://vod-beta.stream.place/xrpc/place.stream.playback.g
 type Blob = { ref?: { $link?: string } };
 type Profile = { did: string; handle?: string; value?: { displayName?: string; avatar?: Blob } };
 type Rsvp = { did: string; rkey?: string; value?: { status?: string; subject?: { uri?: string } } };
-type Indexed = {
+export type Indexed = {
 	uri: string;
 	cid?: string;
 	did: string;
@@ -48,7 +48,8 @@ const avatar = (profile?: Profile) => {
 		: undefined;
 };
 
-function flatten(record: Indexed): FlatEventRecord | null {
+/** An indexed event in the shape Kit's event components take. */
+export function flatten(record: Indexed): FlatEventRecord | null {
 	if (!record.value?.startsAt) return null;
 	const { uri, cid, did, rkey, rsvps, rsvpsCount } = record;
 	const { rsvpsGoingCount, rsvpsInterestedCount, rsvpsNotgoingCount } = record;
