@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { describeLocalFeed, matchesLocalFeed, normaliseLocalFeed } from './local-feeds.js';
 
+type Item = Parameters<typeof matchesLocalFeed>[1];
 const post = (record: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-	({ post: { uri: 'at://x', record, ...extra } }) as never;
+	({ post: { uri: 'at://x', record, ...extra } }) as unknown as Item;
 const feed = (rules: Record<string, unknown>) =>
 	normaliseLocalFeed({ name: 'Test', sources: [{ type: 'following' }], ...rules });
 
@@ -72,7 +73,7 @@ describe('matchesLocalFeed', () => {
 			matchesLocalFeed(feed({ reposts: false }), {
 				...post({ text: 'a' }),
 				reason: { $type: 'app.bsky.feed.defs#reasonRepost' }
-			} as never)
+			} as unknown as Item)
 		).toBe(false);
 		expect(matchesLocalFeed(feed({ minLikes: 10 }), post({ text: 'a' }, { likeCount: 3 }))).toBe(
 			false
