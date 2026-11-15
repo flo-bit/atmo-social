@@ -20,6 +20,7 @@
 		"test": "vitest --run",
 		"test:smoke": "node scripts/smoke.mjs",
 		"test:theme": "node --test scripts/test-theme.mjs",
+		"test:reset": "node --test scripts/test-reset.mjs",
 		"test:interactions": "node --test scripts/test-interactions.mjs",
 		"icons:generate": "node scripts/generate-favicons.mjs",
 		"og:generate": "node scripts/generate-og.mjs",

@@ -1,4 +1,5 @@
 import { resolveDid } from '../api.js';
+import { openDeviceDatabase } from '../device.js';
 import { Archive } from '../repo/star-lite.js';
 
 // A copy of an account's whole repository, from the Hubble mirror, in its compact
@@ -15,23 +16,10 @@ export const repoState = $state({ version: 0 });
 
 type Kept = { did: string; rev: string; at: number; bytes: Uint8Array };
 
-function database(): Promise<IDBDatabase> {
-	return new Promise((resolve, reject) => {
-		const request = indexedDB.open('atmo-social-repo', 1);
-		request.onupgradeneeded = () =>
-			request.result.createObjectStore('archives', { keyPath: 'did' });
-		request.onsuccess = () => {
-			const db = request.result;
-			if (db.objectStoreNames.contains('archives')) return resolve(db);
-			// A database without its store cannot be used or upgraded in place; start over.
-			db.close();
-			const removal = indexedDB.deleteDatabase('atmo-social-repo');
-			removal.onsuccess = () => database().then(resolve, reject);
-			removal.onerror = () => reject(removal.error);
-		};
-		request.onerror = () => reject(request.error);
-	});
-}
+const database = () =>
+	openDeviceDatabase('atmo-social-repo', (db) =>
+		db.createObjectStore('archives', { keyPath: 'did' })
+	);
 async function stored(did: string): Promise<Kept | undefined> {
 	const db = await database();
 	return new Promise((resolve, reject) => {

@@ -1,4 +1,5 @@
 import { get, post } from './api.js';
+import { openDeviceDatabase } from './device.js';
 import { blueskyLinkPreview } from '@atmo-dev/kit';
 import { videoSize, type PostDraft, type ReplyRule } from './compose.js';
 import type { PostView } from './types.js';
@@ -30,16 +31,7 @@ export type ComposerState = {
 
 const DB = 'atmo-social-drafts';
 const STORE = 'media';
-let database: Promise<IDBDatabase> | null = null;
-function open(): Promise<IDBDatabase> {
-	database ??= new Promise((resolve, reject) => {
-		const request = indexedDB.open(DB, 1);
-		request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	return database;
-}
+const open = () => openDeviceDatabase(DB, (db) => db.createObjectStore(STORE));
 async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) {
 	const db = await open();
 	return new Promise<T>((resolve, reject) => {

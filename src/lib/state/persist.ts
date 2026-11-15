@@ -1,3 +1,5 @@
+import { openDeviceDatabase } from '../device.js';
+
 /**
  * Durable copy of cached data, so a reload or a new tab starts with content instead of
  * spinners. One IndexedDB store, namespaced by account; everything in it is disposable.
@@ -9,19 +11,10 @@ const STORE = 'kv';
 const MAX_AGE = 3 * 24 * 3600_000;
 const MAX_ENTRIES = 250;
 
-let database: Promise<IDBDatabase> | null = null;
 let namespace = 'anon';
 let snapshot = new Map<string, Entry>();
 
-function open(): Promise<IDBDatabase> {
-	database ??= new Promise((resolve, reject) => {
-		const request = indexedDB.open(DB, 1);
-		request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	return database;
-}
+const open = () => openDeviceDatabase(DB, (db) => db.createObjectStore(STORE));
 const range = (ns: string) => IDBKeyRange.bound(`${ns}\n`, `${ns}\n￿`);
 const done = (tx: IDBTransaction) =>
 	new Promise<void>((resolve, reject) => {

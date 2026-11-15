@@ -33,6 +33,8 @@ Custom pages are routes written as code under `src/routes/pages/<slug>/`, each n
 
 A copy of the signed-in account's whole repository is kept in the browser (`src/lib/state/repo.svelte.ts`): one download from the Hubble mirror in its compact STAR-lite form, read by `src/lib/repo/star-lite.ts`, fetched shortly after the app starts and refreshed in the background when the mirror has a newer revision. `accountRepo(actor)` gives any account's records by collection; other accounts are fetched on demand and held for the session.
 
+**Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
+
 Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
@@ -53,6 +55,7 @@ pnpm check        # types
 pnpm lint         # prettier + eslint
 pnpm test         # unit tests
 pnpm test:theme   # appearance browser test against a running app (BASE_URL overrides :5173)
+pnpm test:reset   # mocked desktop/mobile reset tests against pnpm dev; no real account
 pnpm test:interactions # mocked browser tests against pnpm dev; BASE_URL overrides :5173
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
@@ -234,6 +237,8 @@ answers are written to the signed-in account's repository. Because this app has 
 ## Structure
 
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling
+- `src/lib/device.ts` — app-owned IndexedDB connections and device cleanup; excludes OAuth storage
+- `src/lib/reset.ts` — reset coordination with the optional live editor and a final reload
 - `src/lib/state/` — session and preferences, cached lists and queries, optimistic
   overrides for likes, follows and similar
 - `src/lib/components/` — app-specific UI built from Kit components
