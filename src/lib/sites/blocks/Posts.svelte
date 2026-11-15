@@ -4,7 +4,7 @@
 	import { rowKey } from '#lib/feeds.js';
 	import { postHref } from '#lib/util/uri.js';
 
-	let { items, view }: { items: FeedItem[]; view: 'list' | 'gallery' } = $props();
+	let { items, view }: { items: FeedItem[]; view: 'list' | 'grid' | 'gallery' } = $props();
 
 	type Shot = { key: string; src: string; alt: string; href: string };
 	// Every picture of every post, each leading to its post.
@@ -35,6 +35,15 @@
 					class="aspect-square w-full object-cover"
 				/>
 			</a>
+		{/each}
+	</div>
+{:else if view === 'grid'}
+	<!-- Cards in two columns, each as tall as its post. -->
+	<div class="gap-3 sm:columns-2">
+		{#each items as item (rowKey(item))}
+			<div class="mb-3 break-inside-avoid overflow-hidden rounded-panel border line">
+				<PostItem post={item.post} reason={item.reason} border={false} />
+			</div>
 		{/each}
 	</div>
 {:else}

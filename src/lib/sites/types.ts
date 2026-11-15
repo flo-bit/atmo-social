@@ -59,7 +59,7 @@ export type Section = Common &
 		| { type: 'text'; markdown: string }
 		| { type: 'links'; items: SiteLink[] }
 		| { type: 'profile'; actor: string }
-		| { type: 'posts'; source: PostsSource; view: 'list' | 'gallery'; limit: number }
+		| { type: 'posts'; source: PostsSource; view: 'list' | 'grid' | 'gallery'; limit: number }
 		| { type: 'events'; source: EventsSource; view: 'cards' | 'calendar' | 'map'; limit: number }
 		| { type: 'people'; actors: string[] }
 		| {
@@ -144,7 +144,7 @@ function section(value: unknown, index: number): Section {
 				...common,
 				type: 'posts',
 				source,
-				view: pick(input.view, ['list', 'gallery'] as const),
+				view: pick(input.view, ['list', 'grid', 'gallery'] as const),
 				limit: count(input.limit, 10, 50)
 			};
 		}

@@ -27,5 +27,6 @@
 		</h1>
 		{#if description}<p class="mt-3 max-w-2xl text-lg text-pretty muted">{description}</p>{/if}
 	</header>
-	<div class="grid gap-10">{@render children()}</div>
+	<!-- One column that never grows past the page, however wide its content wants to be. -->
+	<div class="grid grid-cols-[minmax(0,1fr)] gap-10">{@render children()}</div>
 </div>
