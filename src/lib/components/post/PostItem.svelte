@@ -2,16 +2,16 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
 	import { Icon } from '@atmo-dev/kit';
-	import { Pin, Repeat2 } from '@sketchyicons/svelte';
+	import { Pin, Repeat2, Reply } from '@sketchyicons/svelte';
 	import { retainRowLayout } from '#lib/feed-layout.js';
 	import { postUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { isDeleted } from '#lib/state/shadow.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
-	import { postHref, profileHref } from '#lib/util/uri.js';
+	import { parseAtUri, postHref, profileHref } from '#lib/util/uri.js';
 	import UserAvatar from '../UserAvatar.svelte';
 	import { report, type Feedback } from '#lib/feed-feedback.js';
-	import { seedPost, whenRead } from '#lib/prefetch.js';
+	import { seedPost, whenRead, type ThreadNumber } from '#lib/prefetch.js';
 	import { settings } from '#lib/state/ui.svelte.js';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
@@ -21,6 +21,7 @@
 		post,
 		reason,
 		replyTo,
+		thread,
 		lineAbove = false,
 		lineBelow = false,
 		border = true,
@@ -34,6 +35,8 @@
 		reason?: any;
 		/** Author being replied to, when the parent is not rendered above. */
 		replyTo?: { did: string; handle: string; displayName?: string };
+		/** Position in the author's own thread. */
+		thread?: ThreadNumber;
 		lineAbove?: boolean;
 		lineBelow?: boolean;
 		border?: boolean;
@@ -43,7 +46,17 @@
 		context?: 'list' | 'view';
 	} = $props();
 
-	let record = $derived(post.record as { createdAt?: string });
+	let record = $derived(
+		post.record as { createdAt?: string; reply?: { parent?: { uri?: string } } }
+	);
+	// A reply whose parent is neither above it nor known still says that it is one.
+	let parentUri = $derived(
+		!replyTo && !lineAbove && context === 'list' ? record.reply?.parent?.uri : undefined
+	);
+	let repliedTo = $derived(
+		replyTo ??
+			(parentUri && parseAtUri(parentUri)?.repo === post.author.did ? post.author : undefined)
+	);
 	let href = $derived(postHref(post));
 	let ui = $derived(postUi(post, context, session.moderation));
 
@@ -134,14 +147,22 @@
 
 				<Labels {ui} class="mb-1.5" />
 
-				{#if replyTo}
-					<p class="text-[13px] muted">
-						Replying to
-						<a href={profileHref(replyTo)} class="hover:underline">{displayName(replyTo)}</a>
+				{#if repliedTo}
+					<p class="flex items-center gap-1 text-[13px] muted">
+						<Icon img={Reply} size={13} />
+						<span class="min-w-0 truncate">
+							Replying to
+							<a href={profileHref(repliedTo)} class="hover:underline">{displayName(repliedTo)}</a>
+						</span>
+					</p>
+				{:else if parentUri}
+					<p class="flex items-center gap-1 text-[13px] muted">
+						<Icon img={Reply} size={13} />
+						<a href={postHref({ uri: parentUri })} class="hover:underline">Replying to a post</a>
 					</p>
 				{/if}
 
-				<PostBody {post} {ui} bleed="70px 16px" />
+				<PostBody {post} {ui} {thread} bleed="70px 16px" />
 
 				<PostActions {post} {feedback} />
 			</div>

@@ -41,7 +41,15 @@
 	);
 	let localUris = $derived(new Set(ownPosts.map((entry) => entry.post.uri)));
 
-	type Row = { key: string; item: FeedItem; parent?: PostView; replyTo?: PostView['author'] };
+	type Thread = { index: number; count: number };
+	type Row = {
+		key: string;
+		item: FeedItem;
+		parent?: PostView;
+		replyTo?: PostView['author'];
+		thread?: Thread;
+		parentThread?: Thread;
+	};
 
 	const isPost = (value: unknown): value is PostView =>
 		(value as { $type?: string } | undefined)?.$type === 'app.bsky.feed.defs#postView';
@@ -88,11 +96,19 @@
 				!seen.has(parent.uri) &&
 				!postUi(parent, 'list', session.moderation).filters.length;
 			if (showParent) seen.add(parent.uri);
+			// Threads of one post are not worth numbering.
+			const { opThreadPostIndex: index, opThreadPostCount: count } = item;
+			const thread = index && count && count > 1 ? { index, count } : undefined;
 			out.push({
 				key,
 				item,
 				parent: showParent ? parent : undefined,
-				replyTo: !showParent && isReply && !repost ? parent?.author : undefined
+				replyTo: !showParent && isReply ? parent?.author : undefined,
+				thread,
+				parentThread:
+					thread && thread.index > 1 && parent?.author.did === post.author.did
+						? { index: thread.index - 1, count: thread.count }
+						: undefined
 			});
 		}
 		return out;
@@ -119,13 +135,19 @@
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}
 	{#if row.parent}
-		<PostItem post={row.parent} lineBelow replyTo={row.item.reply?.grandparentAuthor} />
-		<PostItem post={row.item.post} lineAbove feedback={feedbackFor(row.item)} />
+		<PostItem
+			post={row.parent}
+			lineBelow
+			replyTo={row.item.reply?.grandparentAuthor}
+			thread={row.parentThread}
+		/>
+		<PostItem post={row.item.post} lineAbove thread={row.thread} feedback={feedbackFor(row.item)} />
 	{:else}
 		<PostItem
 			post={row.item.post}
 			reason={row.item.reason}
 			replyTo={row.replyTo}
+			thread={row.thread}
 			feedback={feedbackFor(row.item)}
 		/>
 	{/if}

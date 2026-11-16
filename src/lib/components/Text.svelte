@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { parsePlainText, safeWebUrl, type RichTextInline } from '@atmo-dev/kit/richtext';
 	import { facetsWithin, hasCode, splitCode } from '#lib/code/parse.js';
 	import { localHref, profileHref } from '#lib/util/uri.js';
@@ -10,6 +11,7 @@
 		detect = false,
 		code = true,
 		blocks = true,
+		note,
 		class: className = ''
 	}: {
 		text: string;
@@ -20,6 +22,8 @@
 		code?: boolean;
 		/** Fenced blocks as highlighted blocks; off where the text is clamped to a few lines. */
 		blocks?: boolean;
+		/** A quiet remark set after the last word, such as a thread position. */
+		note?: Snippet;
 		class?: string;
 	} = $props();
 
@@ -108,13 +112,16 @@
 				<p class="wrap-anywhere whitespace-pre-wrap">
 					{#each group.parts as part, at (at)}{#if part.type === 'code'}<code class={inlineCode}
 								>{part.value}</code
-							>{:else}{@render prose(part.inlines)}{/if}{/each}
+							>{:else}{@render prose(
+								part.inlines
+							)}{/if}{/each}{#if index === groups.length - 1}{@render note?.()}{/if}
 				</p>
 			{/if}
 		{/each}
+		{#if note && groups.at(-1)?.type === 'fence'}<p>{@render note()}</p>{/if}
 	</div>
 {:else}
 	<p class="wrap-anywhere whitespace-pre-wrap {className}">
-		{@render prose(inlines)}
+		{@render prose(inlines)}{@render note?.()}
 	</p>
 {/if}

@@ -2,14 +2,14 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
 	import { postUi } from '#lib/moderation.js';
-	import { seedPost } from '#lib/prefetch.js';
+	import { seedPost, type ThreadNumber } from '#lib/prefetch.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { postHref } from '#lib/util/uri.js';
 	import Labels from './Labels.svelte';
 	import PostBody from './PostBody.svelte';
 
 	// What a reply says, inside the nested thread; pressing it opens the reply's own thread.
-	let { post }: { post: AppBskyFeedDefs.PostView } = $props();
+	let { post, thread }: { post: AppBskyFeedDefs.PostView; thread?: ThreadNumber } = $props();
 
 	let href = $derived(postHref(post));
 	let ui = $derived(postUi(post, 'view', session.moderation));
@@ -33,5 +33,5 @@
 	onclick={open}
 >
 	<Labels {ui} class="mb-1" />
-	<PostBody {post} {ui} />
+	<PostBody {post} {ui} {thread} />
 </div>

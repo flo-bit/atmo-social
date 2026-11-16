@@ -2,6 +2,7 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi, type DisplayRestrictions } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import type { ThreadNumber } from '#lib/prefetch.js';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
 
@@ -9,10 +10,13 @@
 	let {
 		post,
 		ui,
+		thread,
 		bleed = '0px 0px'
 	}: {
 		post: AppBskyFeedDefs.PostView;
 		ui: DisplayRestrictions;
+		/** Position in the author's own thread. */
+		thread?: ThreadNumber;
 		/** How far a gallery may scroll past the left and right of the text column. */
 		bleed?: `${number}px ${number}px`;
 	} = $props();
@@ -22,6 +26,15 @@
 	let revealed = $state(false);
 	let [left, right] = $derived(bleed.split(' '));
 </script>
+
+{#snippet number()}
+	{#if thread}
+		<span class="ml-1 text-[0.87em] whitespace-nowrap muted">
+			<span class="sr-only">Post {thread.index} of {thread.count}</span>
+			<span aria-hidden="true">{thread.index}/{thread.count}</span>
+		</span>
+	{/if}
+{/snippet}
 
 {#if ui.blurs.length}
 	<div
@@ -41,7 +54,14 @@
 
 {#if !ui.blurs.length || revealed}
 	{#if record.text}
-		<Text text={record.text} facets={record.facets} class="mt-0.5 text-[15px] leading-snug" />
+		<Text
+			text={record.text}
+			facets={record.facets}
+			note={thread && number}
+			class="mt-0.5 text-[15px] leading-snug"
+		/>
+	{:else if thread}
+		<p class="mt-0.5 text-[15px] leading-snug">{@render number()}</p>
 	{/if}
 	{#if post.embed}
 		<div class="mt-2" style="--bleed-l: {left}; --bleed-r: {right}">

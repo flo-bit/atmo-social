@@ -21,17 +21,42 @@ import { actorId, atUri, parseAtUri } from './util/uri.js';
 
 /** Levels of replies loaded below a thread's post. */
 export const THREAD_DEPTH = 6;
+/** Where a post sits in its author's own thread. */
+export type ThreadNumber = { index: number; count: number };
+/**
+ * Numbers for a post and the posts above it. Only the newer thread endpoint reports them, so
+ * it is asked for just that part of the thread.
+ */
+async function threadNumbers(uri: string): Promise<Record<string, ThreadNumber>> {
+	const numbers: Record<string, ThreadNumber> = {};
+	const r = await get('app.bsky.unspecced.getPostThreadV2', {
+		anchor: uri as `at://${string}`,
+		below: 0,
+		branchingFactor: 1
+	}).catch(() => undefined);
+	for (const item of r?.thread ?? []) {
+		const { opThreadPostIndex: index, opThreadPostCount: count } = item.value as {
+			opThreadPostIndex?: number;
+			opThreadPostCount?: number;
+		};
+		if (index && count && count > 1) numbers[item.uri] = { index, count };
+	}
+	return numbers;
+}
 export const threadQuery = (actor: string, rkey: string) =>
 	[
 		`thread:${actor}/${rkey}`,
 		async () => {
-			const thread = await get('app.bsky.feed.getPostThread', {
-				uri: atUri(actor, 'app.bsky.feed.post', rkey),
-				depth: THREAD_DEPTH,
-				parentHeight: 80
-			});
+			const uri = atUri(actor, 'app.bsky.feed.post', rkey);
+			// A post that starts a conversation nobody has answered is not part of a thread.
+			const known = seededPost(actor, rkey);
+			const alone = known && !(known.record as { reply?: unknown }).reply && known.replyCount === 0;
+			const [thread, numbers] = await Promise.all([
+				get('app.bsky.feed.getPostThread', { uri, depth: THREAD_DEPTH, parentHeight: 80 }),
+				alone ? ({} as Record<string, ThreadNumber>) : threadNumbers(uri)
+			]);
 			seedThread(thread.thread);
-			return thread;
+			return { ...thread, numbers };
 		}
 	] as const;
 export const profileQuery = (actor: string) =>

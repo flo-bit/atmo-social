@@ -506,3 +506,178 @@ test('a thread with a described image and reply rules is written in order', asyn
 		await browser.close();
 	}
 });
+
+test('a follow notification links to each person who followed', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const other = { did: 'did:plc:other', handle: 'other.test', displayName: 'Other' };
+		await page.route(/\/xrpc\/app\.bsky\.notification\.listNotifications/, (route) =>
+			route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({
+					notifications: [author, other].map((by) => ({
+						uri: `at://${by.did}/app.bsky.graph.follow/1`,
+						cid: 'bafyreidummy',
+						author: by,
+						reason: 'follow',
+						record: {},
+						isRead: true,
+						indexedAt: date
+					}))
+				})
+			})
+		);
+		await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+		await page.getByText('followed you').waitFor();
+		await page.screenshot({ path: '/tmp/atmo-interactions-follows.png' });
+		await page.getByRole('link', { name: "Other's profile" }).click();
+		await page.waitForURL('**/profile/other.test');
+		await page.goBack();
+		await page.getByRole('link', { name: 'Author', exact: true }).click();
+		await page.waitForURL('**/profile/author.test');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('feed rows say when they are replies and where they sit in a thread', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const reply = (id, parent) => {
+			const view = post(id, `Reply ${id}`);
+			const ref = { uri: `at://${parent}/app.bsky.feed.post/parent-${id}`, cid: 'bafyreidummy' };
+			view.record.reply = { root: ref, parent: ref };
+			return view;
+		};
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getAuthorFeed/, (route) =>
+			route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({
+					feed: [
+						{
+							post: post('first', 'Start of a thread'),
+							opThreadPostIndex: 1,
+							opThreadPostCount: 3
+						},
+						{ post: reply('self', author.did) },
+						{ post: reply('stranger', 'did:plc:stranger') },
+						{ post: post('alone', 'Not a thread'), opThreadPostIndex: 1, opThreadPostCount: 1 }
+					]
+				})
+			})
+		);
+		await page.locator('[data-home-view] article a[href="/profile/author.test"]').first().click();
+		const row = (id) => page.locator(`article[data-post-uri$="/${id}"]`);
+		await row('first').waitFor();
+		await page.screenshot({ path: '/tmp/atmo-interactions-replies.png' });
+		await row('first').getByText('Post 1 of 3').waitFor();
+		assert.equal(await row('first').getByText('Replying to').count(), 0);
+		await row('self').getByText('Replying to Author').waitFor();
+		await row('stranger').getByRole('link', { name: 'Replying to a post' }).waitFor();
+		assert.equal(
+			await row('alone')
+				.getByText(/^Post \d/)
+				.count(),
+			0
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the thread line runs straight from an ancestor into the focused post', async () => {
+	const path = '/profile/author.test/post/post-0';
+	const { browser, page, errors } = await open({ signedIn: true, path });
+	try {
+		const lines = page.locator('[data-thread-view] article .w-0\\.5');
+		await page.locator('[data-thread-focus] article').waitFor();
+		await page.waitForFunction(
+			() => document.querySelectorAll('[data-thread-view] article').length > 1
+		);
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-line.png' });
+		const boxes = await lines.evaluateAll((nodes) =>
+			nodes.map((node) => {
+				const { left, top, bottom, width } = node.getBoundingClientRect();
+				return { left, top, bottom, width, drawn: getComputedStyle(node).backgroundColor };
+			})
+		);
+		const drawn = boxes.filter((box) => !box.drawn.endsWith(', 0)') && box.drawn !== 'transparent');
+		assert.equal(drawn.length, 2);
+		const [below, above] = drawn;
+		assert.equal(below.left, above.left);
+		assert.equal(below.width, above.width);
+		assert.equal(below.bottom, above.top);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('opening a reply from a thread lands on that reply, and the thread is numbered', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const node = (view, extra) => ({
+			$type: 'app.bsky.feed.defs#threadViewPost',
+			post: view,
+			...extra
+		});
+		const first = posts[0];
+		const second = post('second', 'The thread goes on');
+		const ancestor = node(post('parent', 'An ancestor\n'.repeat(14)), { replies: [] });
+		const fulfill = (route, body) =>
+			route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) =>
+			fulfill(route, {
+				thread: new URL(route.request().url()).searchParams.get('uri').endsWith('/second')
+					? node(second, { parent: node(first, { parent: ancestor }), replies: [] })
+					: node(first, { parent: ancestor, replies: [node(second, { replies: [] })] })
+			})
+		);
+		await page.route(/\/xrpc\/app\.bsky\.unspecced\.getPostThreadV2/, (route) => {
+			const item = (view, index) => ({
+				uri: view.uri,
+				depth: 0,
+				value: {
+					$type: 'app.bsky.unspecced.defs#threadItemPost',
+					post: view,
+					opThreadPostIndex: index,
+					opThreadPostCount: 3
+				}
+			});
+			const items = [item(ancestor.post, 1), item(first, 2)];
+			if (new URL(route.request().url()).searchParams.get('anchor').endsWith('/second'))
+				items.push(item(second, 3));
+			return fulfill(route, { thread: items });
+		});
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		const view = page.locator('[data-thread-view]');
+		const focus = page.locator('[data-thread-focus] article');
+		const reply = view.getByText('The thread goes on');
+		await reply.waitFor();
+		// The service numbers the focused post and its ancestors; the replies below are counted on.
+		await focus.getByText('Post 2 of 3').waitFor();
+		await page.locator('article[data-post-uri$="/parent"]').getByText('Post 1 of 3').waitFor();
+		await view.getByText('Post 3 of 3').waitFor();
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-numbers.png' });
+		await reply.hover();
+		await wait(300);
+		await reply.click();
+		await page.waitForURL('**/post/second');
+		await focus.getByText('The thread goes on').waitFor();
+		await wait(400);
+		const offset = await page.evaluate(
+			() =>
+				document.querySelector('[data-thread-focus]').getBoundingClientRect().top -
+				document.querySelector('[data-page-header]').getBoundingClientRect().bottom
+		);
+		assert.ok(Math.abs(offset) <= 1, `focused post is ${offset}px from the header`);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

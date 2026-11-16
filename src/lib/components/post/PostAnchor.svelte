@@ -4,6 +4,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { settings } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
+	import type { ThreadNumber } from '#lib/prefetch.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import FollowButton from '../FollowButton.svelte';
 	import Text from '../Text.svelte';
@@ -15,10 +16,13 @@
 	// The focused post of a thread, shown larger with full details.
 	let {
 		post,
+		thread,
 		lineAbove = false,
 		onreply
 	}: {
 		post: AppBskyFeedDefs.PostView;
+		/** Position in the author's own thread. */
+		thread?: ThreadNumber;
 		lineAbove?: boolean;
 		onreply?: (uri: string) => void;
 	} = $props();
@@ -32,10 +36,22 @@
 	let collapsed = $derived(ui.blurs.length > 0 && !revealed);
 </script>
 
+{#snippet number()}
+	{#if thread}
+		<span class="ml-1 text-[0.87em] whitespace-nowrap muted">
+			<span class="sr-only">Post {thread.index} of {thread.count}</span>
+			<span aria-hidden="true">{thread.index}/{thread.count}</span>
+		</span>
+	{/if}
+{/snippet}
+
 <article class="line px-4 {settings.hidePostLines ? '' : 'border-b'}">
 	<div class="flex items-center gap-3">
 		<div class="flex flex-col items-center self-stretch">
-			<div class="h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"></div>
+			<!-- In line with the narrower avatars of the posts above. -->
+			<div
+				class="ml-5 h-3 w-0.5 self-start {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
+			></div>
 			<UserAvatar profile={post.author} size={48} />
 		</div>
 		<a href={profileHref(post.author)} class="min-w-0 flex-1 pt-3">
@@ -73,7 +89,14 @@
 
 	{#if !collapsed}
 		{#if record.text}
-			<Text text={record.text} facets={record.facets} class="mt-3 text-lg leading-snug" />
+			<Text
+				text={record.text}
+				facets={record.facets}
+				note={thread && number}
+				class="mt-3 text-lg leading-snug"
+			/>
+		{:else if thread}
+			<p class="mt-3 text-lg leading-snug">{@render number()}</p>
 		{/if}
 		{#if post.embed}
 			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">

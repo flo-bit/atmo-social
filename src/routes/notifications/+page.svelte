@@ -89,30 +89,37 @@
 						{:else}
 							{@const kind = kinds[entry.reason] ?? { icon: Bell, text: 'interacted with you' }}
 							{@const first = entry.authors[0]}
-							<a
-								href={entry.subject
-									? postHref(entry.subject)
-									: entry.authors.length === 1
-										? profileHref(first)
-										: '#'}
-								class="flex gap-3 border-b line px-4 py-3 hover:recess {entry.unread
+							{@const href = entry.subject
+								? postHref(entry.subject)
+								: entry.authors.length === 1
+									? profileHref(first)
+									: undefined}
+							<div
+								class="relative flex gap-3 border-b line px-4 py-3 hover:recess {entry.unread
 									? 'bg-accent-500/5'
 									: ''}"
 							>
+								<!-- The row opens its subject; the people in it sit above and open themselves. -->
+								{#if href}
+									<a {href} class="absolute inset-0" aria-label="{displayName(first)} {kind.text}"
+									></a>
+								{/if}
 								<span class="flex w-[42px] shrink-0 justify-end pt-1 {kind.class ?? 'muted'}">
 									<Icon img={entry.reason === 'like' ? filled(kind.icon) : kind.icon} size={22} />
 								</span>
 								<span class="min-w-0 flex-1">
 									<span class="flex items-center gap-1">
 										{#each entry.authors.slice(0, 6) as author (author.did)}
-											<UserAvatar profile={author} size={30} link={false} />
+											<UserAvatar profile={author} size={30} class="relative" />
 										{/each}
 										{#if entry.authors.length > 6}
 											<span class="pl-1 text-sm muted">+{entry.authors.length - 6}</span>
 										{/if}
 									</span>
 									<span class="mt-1.5 block text-[15px] leading-snug">
-										<span class="font-semibold">{displayName(first)}</span>
+										<a href={profileHref(first)} class="relative font-semibold hover:underline"
+											>{displayName(first)}</a
+										>
 										{#if entry.authors.length > 1}
 											and {entry.authors.length - 1}
 											{entry.authors.length === 2 ? 'other' : 'others'}
@@ -126,7 +133,7 @@
 										</span>
 									{/if}
 								</span>
-							</a>
+							</div>
 						{/if}
 					{/snippet}
 				</InfiniteList>

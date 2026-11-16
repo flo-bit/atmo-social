@@ -72,6 +72,27 @@
 	const time = (p: PostView) =>
 		Date.parse((p.record as { createdAt?: string }).createdAt ?? p.indexedAt);
 
+	/**
+	 * Positions in the author's own thread. The service numbers the focused post and those
+	 * above it; the rest of the thread below is the author's earliest reply at each step.
+	 */
+	let numbers = $derived.by(() => {
+		const known = thread.data?.numbers ?? {};
+		const from = root && known[root.post.uri];
+		if (!root || !from) return known;
+		const out = { ...known };
+		let node: ThreadPost | undefined = root;
+		for (let index = from.index + 1; node && index <= from.count; index++) {
+			const author: string = node.post.author.did;
+			const replies: ThreadPost[] = ((node.replies ?? []) as unknown[]).filter(isThread);
+			node = replies
+				.filter((reply) => reply.post.author.did === author)
+				.sort((a, b) => time(a.post) - time(b.post))[0];
+			if (node) out[node.post.uri] = { index, count: from.count };
+		}
+		return out;
+	});
+
 	function ordered(replies: unknown[] | undefined, op: string): ThreadPost[] {
 		const visible = (replies ?? [])
 			.filter(isThread)
@@ -231,6 +252,9 @@
 	$effect(() => {
 		const node = ancestors;
 		if (!node || !anchor) return;
+		// Another thread in the same view starts over: its ancestors replace the previous
+		// ones, which is not growth to make up for.
+		void uri;
 		position();
 		let height = node.getBoundingClientRect().height;
 		const observer = new ResizeObserver(() => {
@@ -322,7 +346,13 @@
 				</p>
 			{/if}
 			{#each parents.posts as parent, index (parent.uri)}
-				<PostItem post={parent} context="view" lineAbove={index > 0} lineBelow />
+				<PostItem
+					post={parent}
+					context="view"
+					thread={numbers[parent.uri]}
+					lineAbove={index > 0}
+					lineBelow
+				/>
 			{/each}
 		</div>
 		<div bind:this={anchor} data-thread-focus>
@@ -331,6 +361,7 @@
 			{:else}
 				<PostAnchor
 					post={focused}
+					thread={numbers[focused.uri]}
 					lineAbove={parents.posts.length > 0}
 					onreply={() => thread.reload()}
 				/>
@@ -357,7 +388,10 @@
 					postUrl={(reply) => reply.href}
 					profileUrl={(reply) => profileHref(reply.view.author)}
 				>
-					{#snippet content(reply)}<ThreadReply post={reply.view} />{/snippet}
+					{#snippet content(reply)}<ThreadReply
+							post={reply.view}
+							thread={numbers[reply.uri]}
+						/>{/snippet}
 					{#snippet actions(reply)}<PostActions
 							post={reply.view}
 							onreply={() => thread.reload()}
@@ -370,6 +404,7 @@
 				<PostItem
 					post={row.post}
 					context="view"
+					thread={numbers[row.post.uri]}
 					lineAbove={row.lineAbove}
 					lineBelow={row.lineBelow}
 					border={!row.more}
