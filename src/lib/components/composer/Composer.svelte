@@ -8,13 +8,11 @@
 		type ComposerDrafts
 	} from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
-	import { MAX_IMAGES, publishThread, type ReplyRule } from '#lib/compose.js';
+	import { MAX_IMAGES, type ReplyRule } from '#lib/compose.js';
 	import { deleteDraft, listDrafts, loadDraft, saveDraft, type DraftSummary } from '#lib/drafts.js';
-	import { dropPagers } from '#lib/state/pager.svelte.js';
+	import { interactionDefaults, publish } from '#lib/publish.js';
 	import { setPref } from '#lib/state/prefs.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { publishText } from '#lib/state/publications.svelte.js';
-	import { incrementReplies } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { compose, composer, saveSettings, settings } from '#lib/state/ui.svelte.js';
 	import { displayName } from '#lib/util/format.js';
@@ -34,25 +32,12 @@
 		r.type === 'list'
 			? { $type: 'app.bsky.feed.threadgate#listRule', list: r.list }
 			: { $type: `app.bsky.feed.threadgate#${r.type}Rule` };
-	/** The account's saved defaults for who can reply and quote. */
-	function defaults() {
-		const pref = session.prefs.raw.find(
-			(p) => p.$type === 'app.bsky.actor.defs#postInteractionSettingsPref'
-		);
-		const rules: ReplyRule[] | undefined = pref?.threadgateAllowRules?.map((r: any) =>
-			r.$type?.endsWith('listRule')
-				? { type: 'list', list: r.list }
-				: { type: r.$type?.replace(/^.*#|Rule$/g, '') }
-		);
-		return { rules, quotes: !pref?.postgateEmbeddingRules?.length };
-	}
-
 	// Fresh settings for every opening.
 	let wasOpen = false;
 	let saved = '';
 	$effect.pre(() => {
 		if (composer.open && !wasOpen) {
-			const preset = defaults();
+			const preset = interactionDefaults();
 			quote = composer.quote;
 			languages = settings.languages.length ? [...settings.languages] : [browserLanguage()];
 			replyRules = preset.rules;
@@ -68,46 +53,8 @@
 		saveSettings({ languages: [...languages] });
 	});
 
-	async function submit(content: ComposerContent, status: (text: string) => void) {
-		const { replyTo, onpost } = composer;
-		// A plain single post needs no upload or post-publication permission writes, so it is
-		// sent in the background. Media, threads, quotes and restricted posts show progress.
-		const [single] = content.posts;
-		if (
-			content.posts.length === 1 &&
-			!single.images.length &&
-			!single.video &&
-			!single.gif &&
-			!single.link &&
-			!quote &&
-			content.allowQuotes &&
-			(!content.replyRules || replyTo) &&
-			publishText({
-				text: single.text,
-				facets: single.facets,
-				languages: content.languages,
-				replyTo,
-				onpost
-			})
-		)
-			return;
-		const uri = await publishThread(
-			content.posts,
-			{
-				replyTo,
-				quote,
-				languages: content.languages,
-				replyRules: content.replyRules,
-				allowQuotes: content.allowQuotes
-			},
-			status
-		);
-		if (replyTo) incrementReplies(replyTo);
-		// Own profile lists are stale now.
-		dropPagers(`feed:author|${session.did}`);
-		toast(replyTo ? 'Reply sent' : content.posts.length > 1 ? 'Thread posted' : 'Posted');
-		onpost?.(uri);
-	}
+	const submit = (content: ComposerContent, status: (text: string) => void) =>
+		publish(content, { replyTo: composer.replyTo, quote, onpost: composer.onpost }, status);
 
 	type Draft = DraftSummary & { detail: string };
 	const drafts: ComposerDrafts<Draft> = {

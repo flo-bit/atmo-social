@@ -13,7 +13,8 @@
 	import { report, type Feedback } from '#lib/feed-feedback.js';
 	import { share, toggleBookmark, toggleLike, toggleRepost } from '#lib/actions.js';
 	import { postState } from '#lib/state/shadow.svelte.js';
-	import { compose } from '#lib/state/ui.svelte.js';
+	import { compose, inlineReply, startReply } from '#lib/state/ui.svelte.js';
+	import { loadInlineReply } from '../composer/load.js';
 	import { compact } from '#lib/util/format.js';
 	import { filled } from '#lib/util/icons.js';
 	import { postHref } from '#lib/util/uri.js';
@@ -24,13 +25,49 @@
 		post,
 		large = false,
 		feedback,
-		onreply
+		onreply,
+		replyKey
 	}: {
 		post: AppBskyFeedDefs.PostView;
 		large?: boolean;
 		feedback?: Feedback;
 		onreply?: (uri: string) => void;
+		/** Lets a control elsewhere open this row's reply field (see anchorReplyKey). */
+		replyKey?: string;
 	} = $props();
+
+	const id = $props.id();
+	let key = $derived(replyKey ?? id);
+	let replying = $derived(inlineReply.key === key);
+	const replied = (uri: string) => {
+		report(feedback, post.uri, 'interactionReply');
+		onreply?.(uri);
+	};
+	const actions = {
+		reply: () => startReply(key, post, replied),
+		repost() {
+			if (!shadow.repost) report(feedback, post.uri, 'interactionRepost');
+			void toggleRepost(post);
+		},
+		quote() {
+			if (post.viewer?.embeddingDisabled) return;
+			compose({ quote: post, onpost: () => report(feedback, post.uri, 'interactionQuote') });
+		},
+		like() {
+			if (!shadow.like) report(feedback, post.uri, 'interactionLike');
+			void toggleLike(post);
+		},
+		save: () => void toggleBookmark(post)
+	};
+	// Keyboard shortcuts act on the post in focus through its own actions (see shortcuts.ts).
+	function shortcut(node: HTMLElement) {
+		const act = (event: Event) => actions[(event as CustomEvent<keyof typeof actions>).detail]?.();
+		node.addEventListener('postaction', act);
+		return () => node.removeEventListener('postaction', act);
+	}
+	$effect(() => () => {
+		if (inlineReply.key === key) inlineReply.key = null;
+	});
 
 	let shadow = $derived(postState(post));
 	let size = $derived(large ? 20 : 17);
@@ -39,7 +76,12 @@
 		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 hover:text-base-950 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
 
-<div data-no-nav class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'}">
+<div
+	data-no-nav
+	data-post-actions
+	class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'}"
+	{@attach shortcut}
+>
 	<div class="flex flex-1">
 		<button
 			type="button"
@@ -49,15 +91,8 @@
 				: `Reply (${shadow.replyCount})`}
 			title={post.viewer?.replyDisabled ? 'Replies are limited by the author' : undefined}
 			aria-disabled={post.viewer?.replyDisabled}
-			onclick={() =>
-				!post.viewer?.replyDisabled &&
-				compose({
-					replyTo: post,
-					onpost: (uri) => {
-						report(feedback, post.uri, 'interactionReply');
-						onreply?.(uri);
-					}
-				})}
+			aria-expanded={replying}
+			onclick={() => (replying ? (inlineReply.key = null) : actions.reply())}
 		>
 			<Icon img={MessageCircle} {size} />
 			{#if shadow.replyCount}<span>{compact(shadow.replyCount)}</span>{/if}
@@ -72,16 +107,12 @@
 				{
 					label: shadow.repost ? 'Undo repost' : 'Repost',
 					icon: Repeat2,
-					onselect: () => {
-						if (!shadow.repost) report(feedback, post.uri, 'interactionRepost');
-						void toggleRepost(post);
-					}
+					onselect: actions.repost
 				},
 				!post.viewer?.embeddingDisabled && {
 					label: 'Quote post',
 					icon: Quote,
-					onselect: () =>
-						compose({ quote: post, onpost: () => report(feedback, post.uri, 'interactionQuote') })
+					onselect: actions.quote
 				}
 			]}
 		>
@@ -106,10 +137,7 @@
 			class="{button} {shadow.like ? 'action' : 'muted'}"
 			aria-label="Like ({shadow.likeCount})"
 			aria-pressed={!!shadow.like}
-			onclick={() => {
-				if (!shadow.like) report(feedback, post.uri, 'interactionLike');
-				void toggleLike(post);
-			}}
+			onclick={actions.like}
 		>
 			<Icon img={shadow.like ? filled(Heart) : Heart} {size} />
 			{#if shadow.likeCount}<span>{compact(shadow.likeCount)}</span>{/if}
@@ -122,7 +150,7 @@
 			class="{button} {shadow.bookmarked ? 'action' : 'muted'}"
 			aria-label={shadow.bookmarked ? 'Remove from saved' : 'Save'}
 			aria-pressed={shadow.bookmarked}
-			onclick={() => toggleBookmark(post)}
+			onclick={actions.save}
 		>
 			<Icon img={shadow.bookmarked ? filled(Bookmark) : Bookmark} {size} />
 		</button>
@@ -145,3 +173,11 @@
 		</Menu>
 	</div>
 </div>
+
+{#if replying}
+	<div data-no-nav>
+		{#await loadInlineReply() then InlineReply}
+			<InlineReply {post} onpost={replied} onclose={() => (inlineReply.key = null)} />
+		{/await}
+	</div>
+{/if}

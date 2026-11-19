@@ -4,6 +4,7 @@
 	import { causeLabel, postUi, type DisplayRestrictions } from '#lib/moderation.js';
 	import { withoutEmbedLink } from '#lib/post-text.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { shownEmbed } from '#lib/state/shadow.svelte.js';
 	import type { ThreadNumber } from '#lib/prefetch.js';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
@@ -79,7 +80,7 @@
 	{#if post.embed}
 		<div class={large ? 'mt-3' : 'mt-2'} style="--bleed-l: {left}; --bleed-r: {right}">
 			<Embed
-				embed={post.embed}
+				embed={shownEmbed(post)}
 				blurMedia={media.blurs.length > 0}
 				blurLabel={causeLabel(media.blurs[0])}
 				noOverride={media.noOverride}

@@ -11,7 +11,7 @@ import {
 import { parseRichText, richTextToPlainText } from '@atmo-dev/kit/richtext';
 import { createRecord, deleteRecord, putRecord } from '#lib/actions.js';
 import { get, resolveDid } from '#lib/api.js';
-import { uploadBlob } from '#lib/compose.js';
+import { uploadBlob, withoutMetadata } from '#lib/compose.js';
 import { session } from '#lib/state/session.svelte.js';
 import {
 	EVENT,
@@ -263,7 +263,7 @@ export const eventAdapter: EditorAdapter = {
 	async deleteRecord({ collection, rkey }) {
 		await deleteRecord(`at://${session.did}/${collection}/${rkey}`);
 	},
-	uploadBlob: (blob) => uploadBlob(blob) as never,
+	uploadBlob: async (blob) => (await uploadBlob(await withoutMetadata(blob))) as never,
 	async getRecord({ did, collection, rkey }) {
 		const { value } = await get('com.atproto.repo.getRecord', {
 			repo: did as never,

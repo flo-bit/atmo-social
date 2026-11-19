@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import type { ThreadNumber } from '#lib/prefetch.js';
+	import { isReplyHidden } from '#lib/state/shadow.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { postHref, profileHref } from '#lib/util/uri.js';
 	import UserAvatar from '../UserAvatar.svelte';
@@ -31,7 +32,12 @@
 		'pointer-events-none absolute left-[13px] border-l-2 border-base-300 dark:border-base-700';
 </script>
 
-<article class="relative min-w-0 {spaced ? 'pt-3' : ''}" data-post-uri={post.uri}>
+<article
+	class="relative min-w-0 rounded-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300 {spaced
+		? 'pt-3'
+		: ''}"
+	data-post-uri={post.uri}
+>
 	{#if lineAbove}<span data-thread-line aria-hidden="true" class="{line} top-0 h-2"></span>{/if}
 	{#if lineBelow}<span
 			data-thread-line
@@ -54,6 +60,9 @@
 		</span>
 	</div>
 	<div class="min-w-0 pt-0.5 pl-[38px]">
+		{#if isReplyHidden(post.uri)}
+			<p class="text-xs muted">Hidden by the thread's author</p>
+		{/if}
 		<ThreadReply {post} {thread} />
 		<PostActions {post} {onreply} />
 	</div>

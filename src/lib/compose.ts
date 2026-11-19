@@ -5,6 +5,7 @@ import { get as getStore } from 'svelte/store';
 import { get, post } from './api.js';
 import { auth } from './atproto.js';
 import { session } from './state/session.svelte.js';
+import { stripImage, stripVideo } from './strip-metadata.js';
 import { atUri } from './util/uri.js';
 
 type PostView = AppBskyFeedDefs.PostView;
@@ -38,7 +39,31 @@ function loadImage(file: Blob | File): Promise<HTMLImageElement> {
 	});
 }
 
-/** Scale and re-encode an image to fit the record's blob size limit. */
+const encode = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
+	new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+
+/**
+ * A picture without its location, camera and time, for uploads that are otherwise sent as
+ * they are. One that is shown rotated by its metadata is redrawn upright instead.
+ */
+export async function withoutMetadata(blob: Blob): Promise<Blob> {
+	const clean = await stripImage(blob);
+	if (!clean) return blob;
+	if (clean.orientation === 1) return clean.blob;
+	const image = await loadImage(blob);
+	const canvas = document.createElement('canvas');
+	canvas.width = image.naturalWidth;
+	canvas.height = image.naturalHeight;
+	canvas.getContext('2d')!.drawImage(image, 0, 0);
+	const png = blob.type === 'image/png';
+	return (await encode(canvas, png ? 'image/png' : 'image/jpeg', 0.92)) ?? clean.blob;
+}
+
+/**
+ * Scale and re-encode an image to fit the record's blob size limit. Its metadata (location,
+ * camera, time) never leaves the device: an image that already fits has it removed from
+ * its bytes, and a redrawn one does not carry it.
+ */
 export async function prepareImage(
 	file: File
 ): Promise<{ blob: Blob; width: number; height: number }> {
@@ -48,17 +73,20 @@ export async function prepareImage(
 		file.size <= MAX_IMAGE_BYTES &&
 		Math.max(width, height) <= MAX_IMAGE_SIDE &&
 		file.type !== 'image/heic'
-	)
-		return { blob: file, width, height };
+	) {
+		const clean = await stripImage(file);
+		// Formats without readable metadata sections, such as GIF, go as they are.
+		if (!clean) return { blob: file, width, height };
+		if (clean.orientation === 1) return { blob: clean.blob, width, height };
+		// The rotation was part of the metadata; drawing it applies the rotation.
+	}
 	let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
 	for (let quality = 0.9; ; quality -= 0.1) {
 		const canvas = document.createElement('canvas');
 		canvas.width = Math.round(width * scale);
 		canvas.height = Math.round(height * scale);
 		canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-		const blob = await new Promise<Blob | null>((resolve) =>
-			canvas.toBlob(resolve, 'image/jpeg', quality)
-		);
+		const blob = await encode(canvas, 'image/jpeg', quality);
 		if (blob && blob.size <= MAX_IMAGE_BYTES)
 			return { blob, width: canvas.width, height: canvas.height };
 		if (quality <= 0.5) {
@@ -106,7 +134,7 @@ async function uploadVideo(file: File, onstatus: (text: string) => void): Promis
 	const res = await fetch(url, {
 		method: 'POST',
 		headers: { authorization: `Bearer ${token}`, 'content-type': file.type || 'video/mp4' },
-		body: file
+		body: await stripVideo(file)
 	});
 	const body = await res.json().catch(() => ({}));
 	// A re-upload of an already processed video reports its existing job.

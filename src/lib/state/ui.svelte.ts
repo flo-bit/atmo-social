@@ -34,6 +34,23 @@ export function compose(
 	composer.open = true;
 }
 
+/** The post with a reply being written under it, by the key of the actions row that shows it. */
+export const inlineReply = $state<{ key: string | null }>({ key: null });
+/**
+ * Reply to a post: under the post itself where there is room, in the composer dialog on a
+ * small screen, where the dialog follows the on-screen keyboard.
+ */
+export function startReply(key: string, post: PostView, onpost?: (uri: string) => void) {
+	if (!session.require() || post.viewer?.replyDisabled) return;
+	if (matchMedia('(width < 40rem)').matches) compose({ replyTo: post, onpost });
+	else inlineReply.key = key;
+}
+/** The key a post's main reply field goes by, for controls outside its actions row. */
+export const anchorReplyKey = (uri: string) => `anchor:${uri}`;
+
+/** The list of keyboard shortcuts. */
+export const shortcuts = $state({ open: false });
+
 export const lightbox = $state<{ open: boolean; photos: Photo[]; index: number }>({
 	open: false,
 	photos: [],
@@ -68,6 +85,17 @@ const setChromeHidden = (hidden: boolean) => {
 	chrome.topHidden = hidden && topBarHides(location.pathname);
 };
 
+/** How far down the page the bars stay put: hidden there, the top bar would leave a gap. */
+const TOP = 56;
+/**
+ * At the top of a page the bars are always shown. The page can get there without the reader
+ * scrolling (choosing Home again, switching feeds, a restored position), which is otherwise
+ * not taken as a reason to change them.
+ */
+export function showChromeAtTop() {
+	if (scrollY < TOP && (chrome.hidden || chrome.topHidden)) setChromeHidden(false);
+}
+
 let settle = 0;
 let moved = false;
 /** Whether the reader has touched the page since it last moved by itself. */
@@ -82,7 +110,6 @@ export const chromeNavigated = () => {
 /** Hide the chrome after scrolling down a little and bring it back on scrolling up. */
 export function hideChromeOnScroll() {
 	const DISTANCE = 24;
-	const TOP = 56;
 	// Rubber-band overscroll at either end is not a change of direction.
 	const position = () =>
 		Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
@@ -106,6 +133,7 @@ export function hideChromeOnScroll() {
 		moved = false;
 		if (jumped || shifted || performance.now() < settle) {
 			steps = 0;
+			showChromeAtTop();
 			return void (last = turn = y);
 		}
 		if (y > last !== last > turn) {

@@ -37,10 +37,13 @@
 	import { warmComposer } from '#lib/components/composer/load.js';
 	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
 	import { navigated } from '#lib/components/PageHeader.svelte';
+	import ProfileHoverCard from '#lib/components/ProfileHoverCard.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
+	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
+	import { keyboardShortcuts } from '#lib/shortcuts.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import {
 		chrome,
@@ -50,7 +53,8 @@
 		drawer,
 		hideChromeOnScroll,
 		lightbox,
-		settings
+		settings,
+		showChromeAtTop
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
@@ -66,7 +70,12 @@
 
 	onMount(() => {
 		session.start();
-		return navigateOnIntent(document.body);
+		const stopIntent = navigateOnIntent(document.body);
+		const stopKeys = keyboardShortcuts();
+		return () => {
+			stopIntent();
+			stopKeys();
+		};
 	});
 	// The main tabs keep their place: returning through the navigation resumes where you
 	// left off, and choosing the tab you are already on goes to the top.
@@ -106,6 +115,9 @@
 		here = entry();
 		if (navigation.from && navigation.type !== 'popstate') navigated();
 		chromeNavigated();
+		// A screen that opens at its top has its bars, however the last one was left. Checked
+		// once its position has been restored.
+		void tick().then(() => requestAnimationFrame(() => requestAnimationFrame(showChromeAtTop)));
 		const top = positions.get(navigation.to?.url.pathname ?? '');
 		// Back and forward are restored by the router itself.
 		if (!top || navigation.type === 'popstate' || navigation.type === 'enter') return;
@@ -117,6 +129,8 @@
 		if (session.ready) return warmUp();
 	});
 
+	// The lightbox shows a photo as large as the window allows, enlarging small ones (see its
+	// class below).
 	// A click on the photo itself closes the lightbox too, not only one beside it. Swipes
 	// and drags end in a click as well; those are told apart by how far the pointer moved.
 	$effect(() => {
@@ -187,6 +201,12 @@
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
 
+	// Anyone's profile, and the lists of who follows whom under it; not posts, feeds or lists,
+	// which are reached from everywhere.
+	let onProfile = $derived(
+		/^\/profile\/[^/]+(\/(followers|follows|known-followers))?\/?$/.test(path)
+	);
+
 	let items = $derived.by((): IconRailItem[] => {
 		const home = { label: 'Home', icon: House, href: '/', active: path === '/' };
 		const search = { label: 'Search', icon: Search, href: '/search', active: at('/search') };
@@ -229,7 +249,7 @@
 				label: 'Profile',
 				icon: UserRound,
 				href: own,
-				active: !!session.profile && decodeURIComponent(path) === decodeURIComponent(own)
+				active: onProfile
 			},
 			settings,
 			{
@@ -425,10 +445,12 @@
 	photos={lightbox.photos}
 	bind:open={lightbox.open}
 	bind:index={lightbox.index}
-	class="[&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
+	class="[&_[data-lightbox-slide]>img]:size-full [&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
 />
 {#if session.signedIn}
 	{#if Composer}<Composer />{/if}
 	<Reporter />
 {/if}
+<ProfileHoverCard />
+<Shortcuts />
 <Toaster />
