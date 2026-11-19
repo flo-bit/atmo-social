@@ -85,6 +85,17 @@ const setChromeHidden = (hidden: boolean) => {
 	chrome.topHidden = hidden && topBarHides(location.pathname);
 };
 
+/** How far down the page the bars stay put: hidden there, the top bar would leave a gap. */
+const TOP = 56;
+/**
+ * At the top of a page the bars are always shown. The page can get there without the reader
+ * scrolling (choosing Home again, switching feeds, a restored position), which is otherwise
+ * not taken as a reason to change them.
+ */
+export function showChromeAtTop() {
+	if (scrollY < TOP && (chrome.hidden || chrome.topHidden)) setChromeHidden(false);
+}
+
 let settle = 0;
 let moved = false;
 /** Whether the reader has touched the page since it last moved by itself. */
@@ -99,7 +110,6 @@ export const chromeNavigated = () => {
 /** Hide the chrome after scrolling down a little and bring it back on scrolling up. */
 export function hideChromeOnScroll() {
 	const DISTANCE = 24;
-	const TOP = 56;
 	// Rubber-band overscroll at either end is not a change of direction.
 	const position = () =>
 		Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
@@ -123,6 +133,7 @@ export function hideChromeOnScroll() {
 		moved = false;
 		if (jumped || shifted || performance.now() < settle) {
 			steps = 0;
+			showChromeAtTop();
 			return void (last = turn = y);
 		}
 		if (y > last !== last > turn) {

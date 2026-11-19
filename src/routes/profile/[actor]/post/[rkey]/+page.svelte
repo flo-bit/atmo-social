@@ -424,8 +424,9 @@
 			{/each}
 		</div>
 		<!-- Just tall enough for the post to reach the top bar, whatever is above it; a fixed
-		     height also keeps late replies from changing the available scroll range. -->
-		<div class="min-h-[calc(100dvh-3.5rem-env(safe-area-inset-top))]">
+		     height also keeps late replies from changing the available scroll range. The room
+		     at the end keeps the last reply, or a reply being written, off the window's edge. -->
+		<div class="min-h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] pb-24">
 			<div bind:this={anchor} data-thread-focus>
 				{#if isDeleted(focused.uri)}
 					<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>

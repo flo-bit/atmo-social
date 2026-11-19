@@ -53,7 +53,8 @@
 		drawer,
 		hideChromeOnScroll,
 		lightbox,
-		settings
+		settings,
+		showChromeAtTop
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
@@ -114,6 +115,9 @@
 		here = entry();
 		if (navigation.from && navigation.type !== 'popstate') navigated();
 		chromeNavigated();
+		// A screen that opens at its top has its bars, however the last one was left. Checked
+		// once its position has been restored.
+		void tick().then(() => requestAnimationFrame(() => requestAnimationFrame(showChromeAtTop)));
 		const top = positions.get(navigation.to?.url.pathname ?? '');
 		// Back and forward are restored by the router itself.
 		if (!top || navigation.type === 'popstate' || navigation.type === 'enter') return;
@@ -197,6 +201,12 @@
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
 
+	// Anyone's profile, and the lists of who follows whom under it; not posts, feeds or lists,
+	// which are reached from everywhere.
+	let onProfile = $derived(
+		/^\/profile\/[^/]+(\/(followers|follows|known-followers))?\/?$/.test(path)
+	);
+
 	let items = $derived.by((): IconRailItem[] => {
 		const home = { label: 'Home', icon: House, href: '/', active: path === '/' };
 		const search = { label: 'Search', icon: Search, href: '/search', active: at('/search') };
@@ -239,7 +249,7 @@
 				label: 'Profile',
 				icon: UserRound,
 				href: own,
-				active: !!session.profile && decodeURIComponent(path) === decodeURIComponent(own)
+				active: onProfile
 			},
 			settings,
 			{

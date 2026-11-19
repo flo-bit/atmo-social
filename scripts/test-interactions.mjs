@@ -1474,3 +1474,125 @@ test('a small picture fills the window when opened', async () => {
 		await browser.close();
 	}
 });
+
+test('a thread ends with room under its last reply, and under a reply being written', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const node = (view, replies = []) => ({
+			$type: 'app.bsky.feed.defs#threadViewPost',
+			post: view,
+			replies
+		});
+		const replies = Array.from({ length: 12 }, (_, index) => node(post(`reply-${index}`)));
+		// The first post has replies; the second has none.
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) => {
+			const first = new URL(route.request().url()).searchParams.get('uri').endsWith('/post-0');
+			return route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({ thread: first ? node(posts[0], replies) : node(posts[1]) })
+			});
+		});
+		/** Space between the end of what is shown and the end of the page, scrolled to the end. */
+		const room = (selector) =>
+			page.evaluate((selector) => {
+				scrollTo(0, document.documentElement.scrollHeight);
+				const last = [...document.querySelectorAll(selector)].at(-1);
+				return (
+					document.documentElement.scrollHeight - scrollY - last.getBoundingClientRect().bottom
+				);
+			}, selector);
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		await page.locator('[data-thread-view]').getByText('Post reply-11').waitFor();
+		assert.ok((await room('[data-thread-view] article')) >= 90, 'room under the last reply');
+		// A post nobody has answered, with its reply field open and taller than the window.
+		await page.setViewportSize({ width: 1200, height: 420 });
+		await page.getByRole('link', { name: 'Home', exact: true }).click();
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-1"]')
+			.first()
+			.click();
+		await page.getByRole('button', { name: /Write your reply/ }).click();
+		await page.locator('[data-inline-reply]').waitFor();
+		assert.ok((await room('[data-inline-reply]')) >= 90, 'room under the reply field');
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-end.png' });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the top bar is back whenever Home is at its top, and Profile is marked on any profile', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		await page.evaluate(async () => {
+			const load = (path) =>
+				import(
+					performance
+						.getEntriesByType('resource')
+						.map((entry) => entry.name)
+						.find((url) => new URL(url).pathname === path)
+				);
+			const { session } = await load('/src/lib/state/session.svelte.ts');
+			const { parsePrefs } = await load('/src/lib/state/prefs.ts');
+			// A second feed, so that Home has its bar of tabs.
+			session.prefs = parsePrefs([
+				{
+					$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+					items: [
+						{ id: 'timeline', type: 'timeline', value: 'following', pinned: true },
+						{
+							id: 'other',
+							type: 'feed',
+							value: 'at://did:plc:author/app.bsky.feed.generator/other',
+							pinned: true
+						}
+					]
+				}
+			]);
+		});
+		const bar = page.locator('[data-top-bar]');
+		await bar.waitFor();
+		const gone = () => bar.evaluate((node) => node.inert);
+		const read = async () => {
+			await page.mouse.move(600, 400);
+			for (let index = 0; index < 5; index++) {
+				await page.mouse.wheel(0, 150);
+				await wait(60);
+			}
+		};
+		await wait(400);
+		await read();
+		assert.equal(await gone(), true);
+		// Choosing Home again goes to the top without the reader scrolling there.
+		await page.getByRole('link', { name: 'Home', exact: true }).click();
+		await page.waitForFunction(() => scrollY === 0);
+		await wait(300);
+		assert.equal(await gone(), false);
+		// So does coming back to a Home that was left at its top with the bars away.
+		await read();
+		await page.evaluate(() => scrollTo(0, 0));
+		await wait(300);
+		assert.equal(await gone(), false);
+
+		const profile = page.getByRole('navigation').getByRole('link', { name: 'Profile' });
+		const marked = () => profile.getAttribute('aria-current');
+		assert.equal(await marked(), null);
+		await page.locator('[data-home-view] article a[href="/profile/author.test"]').nth(1).click();
+		await page.waitForURL('**/profile/author.test');
+		assert.equal(await marked(), 'page');
+		// A post is not a profile, though its address is under one.
+		await page.goBack();
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		await page.waitForURL('**/post/post-0');
+		assert.equal(await marked(), null);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
