@@ -1,4 +1,4 @@
-# The automatic pre-script install would undo the opt-in local kit link (pnpm kit:local).
+# The automatic pre-script install would undo the opt-in local links (pnpm kit:local, pnpm oauth:local).
 verifyDepsBeforeRun: false
 engineStrict: true
 allowBuilds:

@@ -50,9 +50,17 @@ const publicClient = new Client({
 	handler: labeled(simpleFetchHandler({ service: 'https://public.api.bsky.app' }))
 });
 let clients: Clients | null = null;
+let owner: string | null = null;
+/** Counts account changes, so a response for the previous account can be told apart. */
+let epoch = 0;
+const sameAccount = (started: number) => {
+	if (started !== epoch) throw new ApiError('AccountChanged', 'The account changed', 409);
+};
 
 /** Called by the session when the signed-in account changes. */
-export function setHandler(handler: { handle: FetchHandler } | null) {
+export function setHandler(handler: { handle: FetchHandler } | null, did: string | null = null) {
+	if (did !== owner) epoch++;
+	owner = did;
 	if (!handler) {
 		clients = null;
 		return;
@@ -97,8 +105,11 @@ export async function get<K extends keyof XRPCQueries & string>(
 	// Drop undefined values so optional parameters can be passed through unconditionally.
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
 	await authPending;
+	const started = epoch;
 	const client = pick(nsid) as Client<any, any>;
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
+	// Never hand one account's data to screens and caches that now belong to another.
+	sameAccount(started);
 	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
 	return res.data as QueryOutput<K>;
 }
@@ -109,6 +120,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 	options: Options & { params?: Record<string, unknown> } = {}
 ): Promise<ProcedureOutput<K>> {
 	await authPending;
+	const started = epoch;
 	const client = (
 		options.proxy && clients
 			? new Client({ handler: clients.base, proxy: options.proxy as any })
@@ -121,6 +133,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 		// Many procedures return no body, which the JSON format rejects.
 		as: 'blob'
 	});
+	sameAccount(started);
 	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
 	const body = res.data as Blob;
 	return (body.size ? JSON.parse(await body.text()) : undefined) as ProcedureOutput<K>;

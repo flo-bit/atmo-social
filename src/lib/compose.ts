@@ -198,9 +198,11 @@ async function mediaEmbed(
 	};
 }
 
-const create = (collection: string, rkey: string, record: Record<string, unknown>) =>
+// The repository is fixed when publishing starts: if the account changes part-way through a
+// thread, the remaining writes are refused instead of continuing as the other account.
+const create = (did: string, collection: string, rkey: string, record: Record<string, unknown>) =>
 	post('com.atproto.repo.createRecord', {
-		repo: session.did!,
+		repo: did,
 		collection,
 		rkey,
 		record: { $type: collection, ...record }
@@ -238,7 +240,7 @@ export async function publishThread(
 		onstatus(prefix + 'Posting…');
 		const rkey = TID.now();
 		const createdAt = new Date().toISOString();
-		const result = await create('app.bsky.feed.post', rkey, {
+		const result = await create(did, 'app.bsky.feed.post', rkey, {
 			text: draft.text,
 			facets: draft.facets.length ? draft.facets : undefined,
 			langs: options.languages.length ? options.languages.slice(0, 3) : undefined,
@@ -253,7 +255,7 @@ export async function publishThread(
 		const uri = atUri(did, 'app.bsky.feed.post', rkey);
 		// Reply rules belong to the thread root, so replies cannot set their own.
 		if (index === 0 && !options.replyTo && options.replyRules)
-			await create('app.bsky.feed.threadgate', rkey, {
+			await create(did, 'app.bsky.feed.threadgate', rkey, {
 				post: uri,
 				allow: options.replyRules.map((rule) =>
 					rule.type === 'list'
@@ -263,7 +265,7 @@ export async function publishThread(
 				createdAt
 			});
 		if (!options.allowQuotes)
-			await create('app.bsky.feed.postgate', rkey, {
+			await create(did, 'app.bsky.feed.postgate', rkey, {
 				post: uri,
 				embeddingRules: [{ $type: 'app.bsky.feed.postgate#disableRule' }],
 				createdAt

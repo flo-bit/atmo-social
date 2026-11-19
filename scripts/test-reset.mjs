@@ -142,8 +142,30 @@ test('reset preserves the login marker and releases connections held by another 
 			await openDeviceDatabase('atmo-social-repo', () => {});
 		});
 		const result = await page.evaluate(async () => {
-			// Test the real login key before reloading (there are no valid OAuth tokens in
-			// this fixture, so the OAuth library would remove a fake login on reload).
+			// Test the real login keys. The other tab follows the active account, and would
+			// remove a login that has no stored session behind it.
+			const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+				'sign',
+				'verify'
+			]);
+			localStorage.setItem(
+				'atcute-oauth:sessions:did:plc:fixture',
+				JSON.stringify({
+					value: {
+						dpopKey: { ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), alg: 'ES256' },
+						info: { sub: 'did:plc:fixture', aud: 'https://pds.fixture.invalid', server: {} },
+						token: {
+							scope: 'atproto',
+							type: 'DPoP',
+							access: 'TEST-ONLY',
+							refresh: 'TEST-ONLY',
+							expires_at: Date.now() + 3600_000
+						}
+					},
+					expiresAt: null,
+					revision: 1
+				})
+			);
 			localStorage.setItem('atproto-current-login', 'did:plc:fixture');
 			const resource = performance
 				.getEntriesByType('resource')
@@ -158,11 +180,13 @@ test('reset preserves the login marker and releases connections held by another 
 			}
 			return {
 				login: localStorage.getItem('atproto-current-login'),
+				session: localStorage.getItem('atcute-oauth:sessions:did:plc:fixture') !== null,
 				lateWriteBlocked,
 				databases: (await indexedDB.databases()).map((db) => db.name)
 			};
 		});
 		assert.equal(result.login, 'did:plc:fixture');
+		assert.equal(result.session, true);
 		assert.equal(result.lateWriteBlocked, true);
 		assert.equal(result.databases.includes('atmo-social-repo'), false);
 	} finally {

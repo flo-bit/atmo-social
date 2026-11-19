@@ -4,9 +4,11 @@ import {
 	type InterpretedLabelMapping,
 	type ModerationOptions
 } from '@atcute/bluesky-moderation';
+import { goto } from '$app/navigation';
+import { AccountSwitchError } from '@svelte-atproto/oauth/browser';
 import { auth } from '../atproto.js';
-import { clearChat } from '../chat.js';
-import { clearPublications } from './publications.svelte.js';
+import { clearChat, hasUnsentMessages } from '../chat.js';
+import { clearPublications, publications } from './publications.svelte.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
 import { hydrate, persist, persisted, wipe } from './persist.js';
@@ -17,6 +19,18 @@ import { toast } from './toast.svelte.js';
 
 /** Where the OAuth library records the signed-in account. */
 const CURRENT_LOGIN = 'atproto-current-login';
+
+/** What to show for signed-in accounts that are not the active one. Display only. */
+const KNOWN_ACCOUNTS = 'atmo-social:accounts';
+export type Account = { did: string; name?: string; handle?: string; avatar?: string };
+type Known = Record<string, Omit<Account, 'did'>>;
+function readKnown(): Known {
+	try {
+		return JSON.parse(localStorage.getItem(KNOWN_ACCOUNTS) ?? '{}') ?? {};
+	} catch {
+		return {};
+	}
+}
 
 const authErrors: Record<string, string> = {
 	denied: 'Sign-in was cancelled',
@@ -40,6 +54,11 @@ class Session {
 	unreadNotifications = $state(0);
 	unreadMessages = $state(0);
 	loginOpen = $state(false);
+	/** Other accounts signed in on this device. */
+	accounts = $state.raw<Account[]>([]);
+	#retained: string[] = [];
+	#looked = new Set<string>();
+	#settled = false;
 	#started = false;
 	#timer: ReturnType<typeof setInterval> | undefined;
 
@@ -60,9 +79,25 @@ class Session {
 		// the background and requests wait for it.
 		const stored = localStorage.getItem(CURRENT_LOGIN);
 		const boot = this.#restore(stored);
+		auth.accounts.subscribe((accounts) => {
+			const before = this.#retained;
+			this.#retained = accounts.map((account) => account.did);
+			// An account signed out, here or in another tab, leaves nothing behind. The one
+			// on screen is cleared when the app moves off it.
+			const gone = before.filter((did) => !this.#retained.includes(did));
+			for (const did of gone) if (did !== this.did) void wipe(did);
+			if (gone.length) this.#forget();
+			this.#listAccounts();
+		});
+		// Another tab may have learned an account's name.
+		addEventListener('storage', (event) => {
+			if (event.key === KNOWN_ACCOUNTS) this.#listAccounts();
+		});
+		// One account change at a time, in order: a second switch must not overtake the first.
+		let queue = boot;
 		auth.user.subscribe((user) => {
 			if (user.isInitializing) return;
-			void boot.then(() => this.#authenticated(user));
+			queue = queue.then(() => this.#authenticated(user)).catch(() => {});
 		});
 		void auth.init().catch(() => {
 			settleAuth();
@@ -96,21 +131,98 @@ class Session {
 		authorizationError: string | null;
 	}) {
 		if (user.authorizationError) toast(authErrors[user.authorizationError] ?? 'Sign-in failed');
-		setHandler(user.agent);
+		// Nobody is active (an expired login, or a sign-out elsewhere) but another account
+		// is still signed in: continue as that one instead of showing the signed-out app.
+		if (!user.did && (await this.#fallback())) return;
+		setHandler(user.agent, user.did);
 		const previous = this.did;
 		if (user.did !== previous) {
-			// The cached account is not the one that is signed in (expired login, sign-out,
-			// or a switch in another tab): discard what was shown.
+			// The account on screen is not the one that is signed in (a switch, here or in
+			// another tab, a sign-out or an expired login): discard what was shown.
 			dropPagers();
 			dropQueries();
 			clearShadows();
 			clearChat();
 			clearPublications();
-			if (previous) void wipe(previous);
+			// A signed-in account keeps its cache for when it is switched back to.
+			if (previous && !this.#retained.includes(previous)) void wipe(previous);
 			await this.#restore(user.did);
+			// The route may belong to the previous account, such as one of its conversations.
+			// Not at startup, where a returning sign-in chooses its own destination.
+			if (this.#settled && previous && user.did) void goto('/');
 		}
+		this.#settled = true;
 		settleAuth();
+		this.#listAccounts();
 		void this.#load();
+	}
+
+	#listAccounts() {
+		const known = readKnown();
+		const others = this.#retained.filter((did) => did !== this.did);
+		this.accounts = others.map((did) => ({ did, ...known[did] }));
+		const unknown = others.filter((did) => !known[did] && !this.#looked.has(did));
+		if (!unknown.length) return;
+		for (const did of unknown) this.#looked.add(did);
+		void get('app.bsky.actor.getProfiles', { actors: unknown.slice(0, 25) })
+			.then(({ profiles }) => profiles.forEach((profile) => this.#remember(profile)))
+			.catch(() => {
+				/* Listed by identifier until the profile can be read. */
+			});
+	}
+
+	#remember(profile: { did: string; handle: string; displayName?: string; avatar?: string }) {
+		const known = readKnown();
+		const entry = { name: profile.displayName, handle: profile.handle, avatar: profile.avatar };
+		if (JSON.stringify(known[profile.did]) !== JSON.stringify(entry)) {
+			known[profile.did] = entry;
+			localStorage.setItem(KNOWN_ACCOUNTS, JSON.stringify(known));
+		}
+		this.#listAccounts();
+	}
+
+	/** Drop the remembered details of accounts that are no longer signed in. */
+	#forget() {
+		const known = readKnown();
+		const gone = Object.keys(known).filter((did) => !this.#retained.includes(did));
+		if (!gone.length) return;
+		for (const did of gone) delete known[did];
+		localStorage.setItem(KNOWN_ACCOUNTS, JSON.stringify(known));
+	}
+
+	/** Make another signed-in account active. False when none of them can be used. */
+	async #fallback(except?: string): Promise<boolean> {
+		for (const did of this.#retained) {
+			if (did === except) continue;
+			try {
+				await auth.switchAccount(did);
+				return true;
+			} catch (e) {
+				// An account that needs signing in again is skipped; a network failure ends the search.
+				if (!(e instanceof AccountSwitchError) || e.reason !== 'reauthorization_required')
+					return false;
+			}
+		}
+		return false;
+	}
+
+	#busy() {
+		if (!hasUnsentMessages() && !publications.items.some((entry) => entry.status === 'sending'))
+			return false;
+		toast('Wait until everything has been sent');
+		return true;
+	}
+
+	async switchTo(did: string) {
+		if (did === this.did || this.#busy()) return;
+		try {
+			await auth.switchAccount(did);
+		} catch (e) {
+			if (e instanceof AccountSwitchError && e.reason === 'reauthorization_required') {
+				toast('Sign in again to use this account');
+				await auth.login(did, { returnTo: '/' }).catch(() => toast('Sign-in failed. Try again.'));
+			} else toast('Could not switch accounts. Try again.');
+		}
 	}
 
 	async #load() {
@@ -134,6 +246,7 @@ class Session {
 		if (did !== this.did) return;
 		this.profile = profile;
 		persist('session:profile', profile);
+		this.#remember(profile);
 	}
 
 	async loadPrefs() {
@@ -200,8 +313,13 @@ class Session {
 		return false;
 	}
 
+	/** Sign out the active account and continue as another signed-in one, if there is one. */
 	async signOut() {
-		await auth.logout();
+		const did = this.did;
+		if (!did || this.#busy()) return;
+		// Switching first avoids passing through the signed-out app.
+		if (await this.#fallback(did)) await auth.logout({ did });
+		else await auth.logout();
 	}
 }
 

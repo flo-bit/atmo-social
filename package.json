@@ -25,8 +25,11 @@
 		"icons:generate": "node scripts/generate-favicons.mjs",
 		"og:generate": "node scripts/generate-og.mjs",
 		"test:icons": "node --test scripts/test-favicons.mjs",
-		"kit:local": "node scripts/kit-dev.mjs local",
-		"kit:registry": "node scripts/kit-dev.mjs registry",
+		"kit:local": "node scripts/local-dep.mjs kit local",
+		"kit:registry": "node scripts/local-dep.mjs kit registry",
+		"oauth:local": "node scripts/local-dep.mjs oauth local",
+		"oauth:registry": "node scripts/local-dep.mjs oauth registry",
+		"test:accounts": "node --test scripts/test-accounts.mjs",
 		"test:pwa": "node --test scripts/test-pwa.mjs"
 	},
 	"devDependencies": {
