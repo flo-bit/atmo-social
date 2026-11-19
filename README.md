@@ -29,6 +29,8 @@ service directly from the browser; there is no server component.
 
 Signed-out visitors can browse public content; anything that needs an account opens sign-in.
 
+Several accounts can be signed in at once. The account menu lists the others, adds another, and signs out the current one, continuing as a remaining account. The active account is shared by all tabs. Each account keeps its own cache on the device until it is signed out.
+
 Feeds made on this device (sources narrowed by words, media, language and likes) appear as home tabs and under Feeds; they stay in this browser.
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. They are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
@@ -39,11 +41,11 @@ Custom pages are routes written as code under `src/routes/pages/<slug>/`, each n
 
 A copy of the signed-in account's whole repository is kept in the browser (`src/lib/state/repo.svelte.ts`): one download from the Hubble mirror in its compact STAR-lite form, read by `src/lib/repo/star-lite.ts`, fetched shortly after the app starts and refreshed in the background when the mirror has a newer revision. `accountRepo(actor)` gives any account's records by collection; other accounts are fetched on demand and held for the session.
 
-**Saved** searches the signed-in account's saved, liked, own and reposted posts on this device, with the same filters as Search (`from:`, `has:`, `since:`, `domain:`, `#tag`, quoted phrases, `-` to exclude). A worker (`src/lib/library/`) keeps a small searchable copy of each post in IndexedDB: likes, posts and reposts are listed from the repository copy, saved posts from the account, and their content is fetched in the background from the public API, most recent first, starting shortly after sign-in. One tab fetches at a time; it waits on a data-saver connection until Saved is opened. Results are shown at once from the copy of each post kept here, then replaced by the posts as they are now, so counts and moderation catch up a moment later; posts that no longer exist drop out. Saved can also exclude media (`-has:media`, `-has:video`), which the network search cannot. The copy is removed on sign-out and by Reset. `src/lib/state/library.svelte.ts` is the page's side of it.
+**Saved** searches the signed-in account's saved, liked, own and reposted posts on this device, with the same filters as Search (`from:`, `has:`, `since:`, `domain:`, `#tag`, quoted phrases, `-` to exclude). A worker (`src/lib/library/`) keeps a small searchable copy of each post in IndexedDB: likes, posts and reposts are listed from the repository copy, saved posts from the account, and their content is fetched in the background from the public API, most recent first, starting shortly after sign-in. One tab fetches at a time; it waits on a data-saver connection until Saved is opened. Results are shown at once from the copy of each post kept here, then replaced by the posts as they are now, so counts and moderation catch up a moment later; posts that no longer exist drop out. Saved can also exclude media (`-has:media`, `-has:video`), which the network search cannot. Each signed-in account has its own copy, kept while switching between accounts; it is removed when that account signs out, and by Reset. `src/lib/state/library.svelte.ts` is the page's side of it.
 
 **Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
 
-Not included: multiple accounts, image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
+Not included: image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
 ## Development
@@ -65,6 +67,7 @@ pnpm test         # unit tests
 pnpm test:theme   # appearance browser test against a running app (BASE_URL overrides :5173)
 pnpm test:reset   # mocked desktop/mobile reset tests against pnpm dev; no real account
 pnpm test:interactions # mocked browser tests against pnpm dev; BASE_URL overrides :5173
+pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
@@ -76,6 +79,13 @@ To work on [Atmo Kit](https://github.com/flo-bit/atmo-kit) and this app together
 ```sh
 pnpm kit:local     # use ../../00-atmo-kit/kit, or the checkout in ATMO_KIT_PATH
 pnpm kit:registry  # back to the published kit
+```
+
+The OAuth library works the same way, after `pnpm build` in its checkout:
+
+```sh
+pnpm oauth:local     # use ../../04-svelte-atproto/svelte-atproto-oauth, or SVELTE_ATPROTO_OAUTH_PATH
+pnpm oauth:registry  # back to the published library
 ```
 
 Local mode only relinks `node_modules`; `package.json` and the lockfile stay on the published

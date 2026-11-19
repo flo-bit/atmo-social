@@ -310,6 +310,15 @@
 			profileHref={own}
 			{expanded}
 			onprofile={close}
+			accounts={session.accounts}
+			onswitch={(did) => {
+				close();
+				void session.switchTo(did);
+			}}
+			onadd={() => {
+				close();
+				session.loginOpen = true;
+			}}
 			onsignout={() => {
 				close();
 				void session.signOut();
@@ -399,11 +408,16 @@
 	persistRecentAccounts
 	showApps={false}
 	login={async (identifier) => {
-		await auth.login(identifier, { returnTo: page.url.pathname + page.url.search });
+		// An added account starts at Home; the current page may belong to this one.
+		await auth.login(identifier, {
+			returnTo: session.signedIn ? '/' : page.url.pathname + page.url.search
+		});
 		return true;
 	}}
 	signup={async () => {
-		await auth.signup({ returnTo: page.url.pathname + page.url.search });
+		await auth.signup({
+			returnTo: session.signedIn ? '/' : page.url.pathname + page.url.search
+		});
 		return true;
 	}}
 />

@@ -186,7 +186,8 @@ async function fetchPosts(uris: string[]): Promise<PostView[] | null> {
 	if (response.status === 400) return [];
 	if (!response.ok) return null;
 	try {
-		return ((await response.json()) as { posts: PostView[] }).posts;
+		const { posts } = (await response.json()) as { posts?: PostView[] };
+		return Array.isArray(posts) ? posts : null;
 	} catch {
 		return null;
 	}

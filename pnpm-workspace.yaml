@@ -1,8 +1,9 @@
-# The automatic pre-script install would undo the opt-in local kit link (pnpm kit:local).
+# The automatic pre-script install would undo the opt-in local links (pnpm kit:local, pnpm oauth:local).
 verifyDepsBeforeRun: false
 engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.15.0'
+  - '@atmo-dev/kit@0.18.0'
+  - '@svelte-atproto/oauth@0.5.0'

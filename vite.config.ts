@@ -6,8 +6,11 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { searchForWorkspaceRoot } from 'vite';
 
-// The installed kit, which `pnpm kit:local` points at a checkout outside this project.
-const kitRoot = dirname(dirname(createRequire(import.meta.url).resolve('@atmo-dev/kit/theme.css')));
+// The installed libraries, which `pnpm kit:local` and `pnpm oauth:local` point at checkouts
+// outside this project.
+const require = createRequire(import.meta.url);
+const kitRoot = dirname(dirname(require.resolve('@atmo-dev/kit/theme.css')));
+const oauthRoot = dirname(dirname(dirname(require.resolve('@svelte-atproto/oauth/browser'))));
 
 export default defineConfig({
 	resolve: { dedupe: ['svelte', 'bits-ui'] },
@@ -25,7 +28,7 @@ export default defineConfig({
 		host: '127.0.0.1',
 		port: Number(process.env.PORT) || 5173,
 		strictPort: true,
-		fs: { allow: [searchForWorkspaceRoot(process.cwd()), kitRoot] }
+		fs: { allow: [searchForWorkspaceRoot(process.cwd()), kitRoot, oauthRoot] }
 	},
 	plugins: [
 		tailwindcss(),

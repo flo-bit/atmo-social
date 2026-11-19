@@ -1,5 +1,5 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
-import { get } from '../api.js';
+import { get, requestAccount } from '../api.js';
 import { openDeviceDatabase } from '../device.js';
 import { SOURCES, toDoc, type Source } from '../library/doc.js';
 import type { Change, Counts, Ref } from '../library/index.js';
@@ -54,6 +54,8 @@ let running: Running | undefined;
 
 function call<T = void>(run: Running, message: Request): Promise<T> {
 	return new Promise<T>((resolve, reject) => {
+		// A stopped worker never answers.
+		if (run.stop.signal.aborted) return reject(new Error('Stopped'));
 		const id = run.next++;
 		run.calls.set(id, { resolve, reject });
 		run.worker.postMessage({ id, ...message });
@@ -172,7 +174,8 @@ function syncBookmarks(run: Running): Promise<void> {
 		let cursor: string | undefined;
 		do {
 			const page = await get('app.bsky.bookmark.getBookmarks', { limit: 100, cursor });
-			if (running !== run) return;
+			// Saved posts are private: they are kept only for the account they were read as.
+			if (running !== run || requestAccount() !== run.did) return;
 			const change: Required<Pick<Change, 'docs' | 'refs'>> = { docs: [], refs: [] };
 			const seen: PostView[] = [];
 			for (const bookmark of page.bookmarks) {

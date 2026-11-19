@@ -2,7 +2,9 @@
 	"extends": "$app/tsconfig",
 	"compilerOptions": {
 		"strict": true,
-		"types": ["$app/types", "node"]
+		"types": ["$app/types", "node"],
+		// One copy of Svelte's types, also for a library linked from a local checkout.
+		"paths": { "svelte": ["./node_modules/svelte"], "svelte/*": ["./node_modules/svelte/*"] }
 	},
 	"include": ["src", "vite.config.ts", "prettier.config.js", "eslint.config.js"],
 	"exclude": ["src/service-worker"]

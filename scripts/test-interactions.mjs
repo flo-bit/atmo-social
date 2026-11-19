@@ -176,9 +176,12 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 				const { session } = await load('/src/lib/state/session.svelte.ts');
 				const { parsePrefs } = await load('/src/lib/state/prefs.ts');
 				const { setHandler, settleAuth } = await load('/src/lib/api.ts');
-				setHandler({
-					handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init)
-				});
+				setHandler(
+					{
+						handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init)
+					},
+					me.did
+				);
 				settleAuth();
 				session.did = me.did;
 				session.profile = me;
