@@ -44,6 +44,10 @@ describe('uri', () => {
 	it('keeps bsky.app links in the app', () => {
 		expect(localHref('https://bsky.app/profile/a.test/post/3k')).toBe('/profile/a.test/post/3k');
 		expect(localHref('https://bsky.app/about')).toBeUndefined();
+		for (const app of ['blacksky.community', 'witchsky.app', 'mu.social'])
+			expect(localHref(`https://${app}/profile/did:plc:a/post/3k`)).toBe(
+				'/profile/did:plc:a/post/3k'
+			);
 		expect(localHref('https://example.com/profile/a')).toBeUndefined();
 	});
 });

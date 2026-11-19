@@ -18,11 +18,9 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { whenVisible, type ThreadNumber } from '#lib/prefetch.js';
 	import { settings } from '#lib/state/ui.svelte.js';
-	import { ago, displayName, fullDate, plural } from '#lib/util/format.js';
-	import { postHref, profileHref } from '#lib/util/uri.js';
-	import UserAvatar from '../UserAvatar.svelte';
-	import PostActions from './PostActions.svelte';
-	import ThreadReply from './ThreadReply.svelte';
+	import { displayName, plural } from '#lib/util/format.js';
+	import { postHref } from '#lib/util/uri.js';
+	import ThreadPost from './ThreadPost.svelte';
 	import ThreadTree from './ThreadTree.svelte';
 
 	// Replies under the post they answer. A reply with a single answer continues straight
@@ -120,41 +118,13 @@
 		>
 			{#if depth}{@render branch(index === replies.length - 1, 'h-[27px]')}{/if}
 			{#each chain as reply, step (reply.uri)}
-				{@const { post } = reply}
-				{@const created = (post.record as { createdAt?: string }).createdAt ?? post.indexedAt}
-				<article class="relative min-w-0 {step ? 'pt-3' : ''}" data-post-uri={post.uri}>
-					{#if step}<span
-							data-thread-line
-							aria-hidden="true"
-							class="pointer-events-none absolute top-0 left-[13px] h-2 border-l-2 {line}"
-						></span>{/if}
-					{#if reply !== tail || below.length || unloaded}<span
-							data-thread-line
-							aria-hidden="true"
-							class="pointer-events-none absolute bottom-0 left-[13px] border-l-2 {line} {step
-								? 'top-11'
-								: 'top-8'}"
-						></span>{/if}
-					<div class="flex min-w-0 items-center gap-2.5 text-sm">
-						<UserAvatar profile={post.author} size={28} />
-						<span class="flex min-w-0 items-baseline gap-x-1.5">
-							<a
-								href={profileHref(post.author)}
-								class="max-w-[65%] shrink-0 truncate font-medium hover:underline"
-								>{displayName(post.author)}</a
-							><span class="min-w-0 truncate muted">@{post.author.handle}</span><span
-								class="muted"
-								aria-hidden="true">·</span
-							><a href={postHref(post)} class="shrink-0 muted hover:underline"
-								><time datetime={created} title={fullDate(created)}>{ago(created)}</time></a
-							>
-						</span>
-					</div>
-					<div class="min-w-0 pt-0.5 pl-[38px]">
-						<ThreadReply {post} thread={numbers[post.uri]} />
-						<PostActions {post} {onreply} />
-					</div>
-				</article>
+				<ThreadPost
+					post={reply.post}
+					thread={numbers[reply.uri]}
+					lineAbove={step > 0}
+					lineBelow={reply !== tail || below.length > 0 || unloaded > 0}
+					{onreply}
+				/>
 			{/each}
 			{#if open}
 				<div class="thread-children relative">

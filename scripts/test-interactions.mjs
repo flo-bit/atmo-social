@@ -554,7 +554,9 @@ test('the thread line runs straight from an ancestor into the focused post', asy
 	const path = '/profile/author.test/post/post-0';
 	const { browser, page, errors } = await open({ signedIn: true, path });
 	try {
-		const lines = page.locator('[data-thread-view] article .w-0\\.5');
+		const lines = page.locator(
+			'[data-thread-view] article [data-thread-line], [data-thread-focus] article .w-0\\.5'
+		);
 		await page.locator('[data-thread-focus] article').waitFor();
 		await page.waitForFunction(
 			() => document.querySelectorAll('[data-thread-view] article').length > 1
@@ -563,7 +565,10 @@ test('the thread line runs straight from an ancestor into the focused post', asy
 		const boxes = await lines.evaluateAll((nodes) =>
 			nodes.map((node) => {
 				const { left, top, bottom, width } = node.getBoundingClientRect();
-				return { left, top, bottom, width, drawn: getComputedStyle(node).backgroundColor };
+				const style = getComputedStyle(node);
+				const drawn =
+					node.dataset.threadLine === undefined ? style.backgroundColor : style.borderLeftColor;
+				return { left, top, bottom, width, drawn };
 			})
 		);
 		const drawn = boxes.filter((box) => !box.drawn.endsWith(', 0)') && box.drawn !== 'transparent');

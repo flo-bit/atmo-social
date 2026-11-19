@@ -40,11 +40,14 @@ export function recordHref(uri: string, creator?: Actor): string | undefined {
 	}
 }
 
-/** Map bsky.app links to in-app routes so shared links stay inside the client. */
+/** Apps that show the same posts and profiles under the same paths as this one. */
+const APPS = new Set(['bsky.app', 'blacksky.community', 'witchsky.app', 'mu.social']);
+
+/** Map links to those apps to in-app routes so shared links stay inside the client. */
 export function localHref(url: string): string | undefined {
 	try {
 		const u = new URL(url);
-		if (u.hostname !== 'bsky.app') return;
+		if (!APPS.has(u.hostname.replace(/^www\./, ''))) return;
 		if (/^\/(profile|hashtag|starter-pack|search)(\/|$)/.test(u.pathname))
 			return u.pathname + u.search;
 	} catch {

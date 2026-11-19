@@ -58,6 +58,11 @@
 			(parentUri && parseAtUri(parentUri)?.repo === post.author.did ? post.author : undefined)
 	);
 	let href = $derived(postHref(post));
+	// A repost or pin says so above the post, which then sits closer to that note.
+	let noted = $derived(
+		reason?.$type === 'app.bsky.feed.defs#reasonRepost' ||
+			reason?.$type === 'app.bsky.feed.defs#reasonPin'
+	);
 	let ui = $derived(postUi(post, context, session.moderation));
 
 	const interactive = 'a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]';
@@ -112,25 +117,27 @@
 		{#if reason?.$type === 'app.bsky.feed.defs#reasonRepost'}
 			<a
 				href={profileHref(reason.by)}
-				class="flex items-center gap-2 pt-2.5 pl-[30px] text-[13px] font-medium muted hover:underline"
+				class="flex items-center gap-1.5 pt-2.5 text-[13px] font-medium muted hover:underline"
 			>
 				<Icon img={Repeat2} size={14} />
 				<span class="truncate">Reposted by {displayName(reason.by)}</span>
 			</a>
 		{:else if reason?.$type === 'app.bsky.feed.defs#reasonPin'}
-			<p class="flex items-center gap-2 pt-2.5 pl-[30px] text-[13px] font-medium muted">
+			<p class="flex items-center gap-1.5 pt-2.5 text-[13px] font-medium muted">
 				<Icon img={Pin} size={14} /> Pinned
 			</p>
 		{/if}
 
 		<div class="flex gap-3">
 			<div class="flex shrink-0 flex-col items-center">
-				<div class="h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"></div>
+				<div
+					class="{noted ? 'h-1.5' : 'h-3'} w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
+				></div>
 				<UserAvatar profile={post.author} />
 				{#if lineBelow}<div class="mt-1 w-0.5 flex-1 bg-base-300 dark:bg-base-700"></div>{/if}
 			</div>
 
-			<div class="min-w-0 flex-1 pt-3 pb-2.5">
+			<div class="min-w-0 flex-1 {noted ? 'pt-1.5' : 'pt-3'} pb-2.5">
 				<div class="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-snug">
 					<a href={profileHref(post.author)} class="min-w-0 truncate hover:underline">
 						<span class="font-semibold">{displayName(post.author)}</span>

@@ -10,7 +10,7 @@
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
-	import PostItem from '#lib/components/post/PostItem.svelte';
+	import ThreadPost from '#lib/components/post/ThreadPost.svelte';
 	import ThreadTree, { type Reply } from '#lib/components/post/ThreadTree.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
@@ -395,15 +395,21 @@
 					Earlier posts in this thread are unavailable.
 				</p>
 			{/if}
-			{#each parents.posts as parent, index (parent.uri)}
-				<PostItem
-					post={parent}
-					context="view"
-					thread={numbers[parent.uri]}
-					lineAbove={index > 0}
-					lineBelow
-				/>
-			{/each}
+			<!-- Set as the replies below are, so the thread reads the same in both directions. -->
+			<div class="px-4">
+				{#each parents.posts as parent, index (parent.uri)}
+					{#if !isDeleted(parent.uri)}
+						<ThreadPost
+							post={parent}
+							thread={numbers[parent.uri]}
+							lineAbove={index > 0}
+							lineBelow
+							spaced
+							onreply={() => thread.reload()}
+						/>
+					{/if}
+				{/each}
+			</div>
 		</div>
 		<!-- Just tall enough for the post to reach the top bar, whatever is above it; a fixed
 		     height also keeps late replies from changing the available scroll range. -->

@@ -53,7 +53,7 @@
 		<div class="flex flex-col items-center self-stretch">
 			<!-- In line with the narrower avatars of the posts above. -->
 			<div
-				class="ml-5 h-3 w-0.5 self-start {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
+				class="ml-[13px] h-3 w-0.5 self-start {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
 			></div>
 			<UserAvatar profile={post.author} size={48} />
 		</div>
