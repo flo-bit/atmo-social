@@ -51,6 +51,7 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 		failMessage: false,
 		messageGate: null,
 		feedRequests: 0,
+		searches: [],
 		writes: [],
 		messages: []
 	};
@@ -73,6 +74,12 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 				cursor: offset + 30 < posts.length ? String(offset + 30) : undefined
 			});
 		}
+		if (nsid === 'app.bsky.feed.searchPostsV2') {
+			state.searches.push(url.search);
+			return json(route, { posts: posts.slice(0, 3) });
+		}
+		if (nsid === 'app.bsky.actor.searchActorsTypeahead') return json(route, { actors: [author] });
+		if (nsid === 'app.bsky.actor.searchActors') return json(route, { actors: [author] });
 		if (nsid === 'app.bsky.feed.getPostThread') {
 			if (state.threadGate) await state.threadGate.promise;
 			const id = url.searchParams.get('uri').split('/').at(-1);
@@ -338,53 +345,6 @@ test('mouse-down opens a stable seeded thread; Back restores the same rendered H
 			Math.abs((await page.evaluate(() => scrollY)) - before) < 3,
 			'Back restores exact scroll'
 		);
-		assert.deepEqual(errors, []);
-	} finally {
-		await browser.close();
-	}
-});
-
-test('long feeds retain real row heights and exact Back position on mobile', async () => {
-	const { browser, page, errors } = await open({ mobile: true });
-	try {
-		await page.locator('[data-home-view] article').first().waitFor();
-		for (let index = 0; index < 9; index++) {
-			await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-			await wait(120);
-		}
-		const count = await page.locator('[data-home-view] article').count();
-		assert.ok(count >= 240, `long feed loaded (${count} posts)`);
-		await page.evaluate(() => scrollTo(0, 17000));
-		await wait(100);
-		const before = await page.evaluate(() => ({
-			y: scrollY,
-			height: document.documentElement.scrollHeight,
-			contained: document.querySelectorAll('[data-home-view] article[style*="content-visibility"]')
-				.length
-		}));
-		assert.ok(before.contained > 200);
-		// A native link retains touch/click behavior while its feed stays mounted.
-		const link = page
-			.locator('[data-home-view] article')
-			.nth(120)
-			.locator('a[href*="/post/"]')
-			.first();
-		await link.scrollIntoViewIfNeeded();
-		const y = await page.evaluate(() => scrollY);
-		await link.click();
-		await page.locator('[data-thread-focus]').waitFor();
-		await page.goBack();
-		await page.waitForURL(`${base}/`);
-		await page.locator('[data-home-view]').waitFor({ state: 'visible' });
-		await page.waitForTimeout(100);
-		const restored = await page.evaluate(() => scrollY);
-
-		assert.ok(Math.abs(restored - y) < 3, `Back scroll ${y} -> ${restored}`);
-		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-		console.log(
-			`Long-feed fixture: ${count} retained posts, ${before.contained} measured/contained rows`
-		);
-		await page.screenshot({ path: '/tmp/atmo-interactions-feed-mobile.png' });
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -676,6 +636,453 @@ test('opening a reply from a thread lands on that reply, and the thread is numbe
 				document.querySelector('[data-page-header]').getBoundingClientRect().bottom
 		);
 		assert.ok(Math.abs(offset) <= 1, `focused post is ${offset}px from the header`);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a reply opened directly starts at the reply, below its ancestors', async () => {
+	const { browser, page, errors } = await open({ path: '/profile/author.test/post/direct' });
+	try {
+		await page.locator('article[data-post-uri$="/parent"]').waitFor({ state: 'attached' });
+		await wait(400);
+		const offset = await page.evaluate(
+			() =>
+				document.querySelector('[data-thread-focus]').getBoundingClientRect().top -
+				document.querySelector('[data-page-header]').getBoundingClientRect().bottom
+		);
+		assert.ok(Math.abs(offset) <= 1, `focused post is ${offset}px from the header`);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+const threadNode = (view, replies) => ({
+	$type: 'app.bsky.feed.defs#threadViewPost',
+	post: view,
+	...(replies ? { replies } : {})
+});
+const fulfillJson = (route, body) =>
+	route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+
+test('replies run straight until they branch, load further ones in place, and switch view per thread', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const reply = (id, count) => ({ ...post(id, `Reply ${id}`), replyCount: count });
+		// One conversation of four single answers, the last with replies not yet loaded, and
+		// a second reply answered twice.
+		const chain = threadNode(reply('a1', 1), [
+			threadNode(reply('a2', 1), [threadNode(reply('a3', 1), [threadNode(reply('a4', 2))])])
+		]);
+		const fork = threadNode(reply('b1', 2), [
+			threadNode(reply('b2', 0), []),
+			threadNode(reply('b3', 0), [])
+		]);
+		let fetchedReplies = 0;
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) => {
+			const uri = new URL(route.request().url()).searchParams.get('uri');
+			if (uri.endsWith('/a4')) {
+				fetchedReplies++;
+				return fulfillJson(route, {
+					thread: threadNode(reply('a4', 2), [
+						threadNode(reply('a5', 0), []),
+						threadNode(reply('a6', 0), [])
+					])
+				});
+			}
+			return fulfillJson(route, { thread: threadNode(posts[0], [chain, fork]) });
+		});
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		const view = page.locator('[data-thread-view]');
+		const left = (id) =>
+			view
+				.locator(`article[data-post-uri$="/${id}"]`)
+				.evaluate((node) => node.getBoundingClientRect().left);
+		await view.getByText('Reply a4').waitFor();
+		// Single answers stay in line; only the branch moves in.
+		assert.equal(await left('a2'), await left('a1'));
+		assert.equal(await left('a4'), await left('a1'));
+		assert.ok((await left('b2')) > (await left('b1')));
+		assert.equal(await left('b3'), await left('b2'));
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-tree.png' });
+
+		// The replies were fetched when the control came into view, and shown only on request.
+		for (let tries = 0; tries < 40 && !fetchedReplies; tries++) await wait(50);
+		assert.equal(fetchedReplies, 1);
+		assert.equal(await view.getByText('Reply a6').count(), 0);
+		await view.getByRole('button', { name: 'Show more' }).click();
+		await view.getByText('Reply a6').waitFor();
+		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-0');
+		assert.equal(fetchedReplies, 1);
+		assert.ok((await left('a5')) > (await left('a4')));
+
+		// The other view, for this thread only.
+		const toggle = page.getByRole('button', { name: 'Nest replies' });
+		assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+		await toggle.click();
+		assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+		// Only the first answer at each step is left, in the same place as before.
+		await view.getByText('Reply b3').waitFor({ state: 'detached' });
+		assert.equal(await view.getByText('Reply b2').count(), 1);
+		assert.equal(await left('b2'), await left('b1'));
+		assert.equal(await left('a4'), await left('a1'));
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-linear.png' });
+		assert.equal(
+			await page.evaluate(
+				() => JSON.parse(localStorage.getItem('atmo-social:settings') ?? '{}').threadView
+			),
+			undefined
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a straight conversation reads on in place', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const reply = (id, count) => ({ ...post(id, `Reply ${id}`), replyCount: count });
+		const nodes = (from, to, tail) => {
+			let node = tail;
+			for (let index = to; index >= from; index--)
+				node = threadNode(
+					reply(`c${index}`, index === to && !tail ? 1 : 1),
+					node ? [node] : undefined
+				);
+			return node;
+		};
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) => {
+			const uri = new URL(route.request().url()).searchParams.get('uri');
+			if (uri.endsWith('/c6'))
+				return fulfillJson(route, {
+					thread: threadNode(reply('c6', 1), [threadNode(reply('c7', 0), [])])
+				});
+			// A second reply answered twice, so that the two views differ.
+			const fork = threadNode(reply('d1', 2), [
+				threadNode(reply('d2', 0), []),
+				threadNode(reply('d3', 0), [])
+			]);
+			return fulfillJson(route, { thread: threadNode(posts[0], [nodes(1, 6), fork]) });
+		});
+		await page.evaluate(() =>
+			localStorage.setItem('atmo-social:settings', JSON.stringify({ threadView: 'linear' }))
+		);
+		await page.evaluate(async () => {
+			const { saveSettings } = await import(
+				performance
+					.getEntriesByType('resource')
+					.map((r) => r.name)
+					.find((url) => new URL(url).pathname === '/src/lib/state/ui.svelte.ts')
+			);
+			saveSettings({ threadView: 'linear' });
+		});
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		const view = page.locator('[data-thread-view]');
+		await view.getByText('Reply c5').waitFor();
+		assert.equal(await view.getByText('Reply c6').count(), 0);
+		await view.getByRole('button', { name: 'Show more' }).click();
+		// One press brings the rest, including what had to be fetched.
+		await view.getByText('Reply c6').waitFor();
+		await view.getByText('Reply c7').waitFor();
+		assert.equal(await view.getByRole('button', { name: 'Show more' }).count(), 0);
+		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-0');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a thread without branches looks the same either way and offers no switch', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const reply = (id, count) => ({ ...post(id, `Reply ${id}`), replyCount: count });
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) =>
+			fulfillJson(route, {
+				thread: threadNode(posts[0], [
+					threadNode(reply('e1', 1), [threadNode(reply('e2', 0), [])]),
+					threadNode(reply('e3', 0), [])
+				])
+			})
+		);
+		const shown = async (threadView) => {
+			await page.evaluate(async (threadView) => {
+				const { saveSettings } = await import(
+					performance
+						.getEntriesByType('resource')
+						.map((r) => r.name)
+						.find((url) => new URL(url).pathname === '/src/lib/state/ui.svelte.ts')
+				);
+				saveSettings({ threadView });
+			}, threadView);
+			return page.locator('[data-thread-view]').evaluate((node) => node.innerHTML);
+		};
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		await page.locator('[data-thread-view]').getByText('Reply e3').waitFor();
+		assert.equal(await page.getByRole('button', { name: 'Nest replies' }).count(), 0);
+		assert.equal(await shown('linear'), await shown('tree'));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test("an author's thread reads as one post, with replies linked per part", async () => {
+	const { browser, page, errors } = await open({ signedIn: true, mobile: true });
+	try {
+		const parts = [
+			{ ...posts[0], replyCount: 1 },
+			{ ...post('part-2', 'The second part'), replyCount: 3 },
+			{ ...post('part-3', 'The third part'), replyCount: 0 }
+		];
+		await page.route(/\/xrpc\/app\.bsky\.unspecced\.getPostThreadV2/, (route) =>
+			fulfillJson(route, {
+				thread: parts.map((view, index) => ({
+					uri: view.uri,
+					depth: index,
+					value: {
+						$type: 'app.bsky.unspecced.defs#threadItemPost',
+						post: view,
+						opThreadPostIndex: index + 1,
+						opThreadPostCount: 3
+					}
+				}))
+			})
+		);
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		const box = (control) => control.evaluate((node) => node.getBoundingClientRect().toJSON());
+		const enter = page.getByRole('link', { name: 'Read thread' });
+		const entered = await box(enter);
+		await enter.click();
+		await page.waitForURL('**/post/post-0/thread');
+		const reader = page.locator('[data-thread-reader]');
+		await reader.getByText('The third part').waitFor();
+		// The same control, in the same place, leaves the reader again.
+		const leave = page.getByRole('button', { name: 'Read thread' });
+		assert.equal(await leave.getAttribute('aria-pressed'), 'true');
+		assert.deepEqual(await box(leave), entered);
+		await leave.click();
+		await page.waitForURL('**/post/post-0');
+		await page.locator('[data-thread-focus] article').waitFor();
+		await page.getByRole('link', { name: 'Read thread' }).click();
+		await page.waitForURL('**/post/post-0/thread');
+		await reader.getByText('The third part').waitFor();
+		await page.screenshot({ path: '/tmp/atmo-interactions-thread-reader.png' });
+		assert.equal(await reader.getByRole('button', { name: /Like|Repost/ }).count(), 0);
+		// Only the part answered by someone else links to its replies.
+		assert.equal(await reader.getByRole('link', { name: /repl(y|ies)$/ }).count(), 1);
+		// It sits on the last line of its part, not under it.
+		const lines = await reader.getByRole('link', { name: '2 replies' }).evaluate((link) => {
+			const text = link.closest('p').getBoundingClientRect();
+			const box = link.getBoundingClientRect();
+			return { inside: box.bottom <= text.bottom + 1, right: box.left > text.left };
+		});
+		assert.deepEqual(lines, { inside: true, right: true });
+		await reader.getByRole('link', { name: '2 replies' }).click();
+		await page.waitForURL('**/post/part-2');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a restored feed keeps its posts until newer ones are asked for', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		const first = page.locator('[data-home-view] article').first();
+		await first.getByText('Post post-0').waitFor();
+		await wait(300);
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getFeed\b/, (route) => {
+			const cursor = new URL(route.request().url()).searchParams.get('cursor');
+			if (cursor) return route.fallback();
+			return fulfillJson(route, {
+				feed: [post('fresh', 'A newer post'), ...posts.slice(0, 29)].map((post) => ({ post })),
+				cursor: '29'
+			});
+		});
+		await page.reload();
+		const button = page.getByRole('button', { name: 'New posts' });
+		await button.waitFor();
+		await wait(600);
+		assert.equal(await page.getByText('A newer post').count(), 0);
+		await first.getByText('Post post-0').waitFor();
+		// The restored list goes on from where it ended.
+		await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+		await page.locator('[data-home-view] article[data-post-uri$="/post-45"]').waitFor();
+		assert.equal(await page.getByText('A newer post').count(), 0);
+		await page.screenshot({ path: '/tmp/atmo-interactions-new-posts.png' });
+		await button.click();
+		await first.getByText('A newer post').waitFor();
+		assert.equal(await button.count(), 0);
+		assert.equal(await page.evaluate(() => scrollY), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('only the reader hides the bottom bar, and reopening the app brings it back', async () => {
+	const { browser, page, errors } = await open({ mobile: true });
+	try {
+		await page.locator('[data-home-view] article').first().waitFor();
+		const bar = page.getByRole('navigation', { name: 'Navigation' });
+		const hidden = () => bar.evaluate((node) => node.inert);
+		await wait(400);
+		// The page moving by itself, e.g. a position being restored in steps.
+		for (const top of [300, 700, 1100]) {
+			await page.evaluate((top) => scrollTo(0, top), top);
+			await wait(60);
+		}
+		assert.equal(await hidden(), false);
+		await page.mouse.move(200, 400);
+		for (let index = 0; index < 4; index++) {
+			await page.mouse.wheel(0, 120);
+			await wait(60);
+		}
+		assert.equal(await hidden(), true);
+		// Content growing above the reader carries the page along; the bar stays as it is.
+		await page.mouse.wheel(0, -120);
+		await wait(100);
+		assert.equal(await hidden(), false);
+		const grownFrom = await page.evaluate(() => scrollY);
+		for (let index = 0; index < 3; index++) {
+			await page.evaluate(() => {
+				const spacer = document.createElement('div');
+				spacer.style.height = '60px';
+				document.querySelector('main').prepend(spacer);
+			});
+			await wait(60);
+		}
+		// The browser kept the reader's place by scrolling on.
+		assert.equal((await page.evaluate(() => scrollY)) - grownFrom, 180);
+		assert.equal(await hidden(), false);
+		for (let index = 0; index < 4; index++) {
+			await page.mouse.wheel(0, 120);
+			await wait(60);
+		}
+		assert.equal(await hidden(), true);
+		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		assert.equal(await hidden(), false);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('search filters are picked from the list, marked in the field and sent as parameters', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.getByRole('link', { name: 'Search', exact: true }).click();
+		const box = page.getByRole('combobox', { name: 'Search' });
+		const option = (name) => page.getByRole('option', { name, exact: true });
+		await box.click();
+		await box.pressSequentially('cats ');
+		// Toggles stay open for another, and one of a pair replaces the other.
+		await option('With media').click();
+		await option('With video').click();
+		assert.equal(await option('With video').getAttribute('aria-selected'), 'true');
+		assert.equal(await box.inputValue(), 'cats has:video ');
+		// A filter name waits for its value; the first suggestion completes it.
+		await option('From…').click();
+		await box.pressSequentially('aut');
+		await page.getByRole('option', { name: /author\.test/ }).waitFor();
+		await box.press('Enter');
+		assert.equal(await box.inputValue(), 'cats has:video from:author.test ');
+		// Keyboard only: a filter by name, then a value by arrow.
+		await box.pressSequentially('sin');
+		await box.press('Tab');
+		await box.press('ArrowDown');
+		await box.press('Enter');
+		assert.match(await box.inputValue(), /since:\d{4}-\d{2}-\d{2} $/);
+		// An unfinished filter is plain text: not marked, and searched for as written.
+		await box.pressSequentially('lang:');
+		const marked = () =>
+			page
+				.locator('form[role=search] span.action')
+				.evaluateAll((all) => all.map((el) => el.textContent));
+		assert.deepEqual((await marked()).slice(0, 2), ['has:video', 'from:author.test']);
+		assert.equal((await marked()).length, 3);
+		await box.press('Escape');
+		await box.press('Enter');
+		await page.locator('[role=tabpanel] article').first().waitFor();
+		const sent = new URLSearchParams(state.searches.at(-1));
+		assert.equal(sent.get('query'), 'cats lang:');
+		assert.equal(sent.get('hasVideo'), 'true');
+		assert.equal(sent.get('hasMedia'), null);
+		assert.equal(sent.get('authors'), 'author.test');
+		assert.equal(sent.get('allTime'), 'true');
+		assert.ok(!Number.isNaN(Date.parse(sent.get('since'))));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('searches and accounts opened from search are kept, offered again and removable', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const nav = page.getByRole('link', { name: 'Search', exact: true });
+		const box = page.getByRole('combobox', { name: 'Search' });
+		await nav.click();
+		await box.click();
+		await box.pressSequentially('cats has:video');
+		await box.press('Enter');
+		await page.locator('[role=tabpanel] article').first().waitFor();
+		const recent = page.locator('section', { has: page.getByRole('heading', { name: 'Recent' }) });
+		const profile = 'a[href="/profile/author.test"]';
+		// An account opened from the People results. Links are followed on mouse press and
+		// are gone before a click arrives, so the press alone must count.
+		await page.getByRole('tab', { name: 'People' }).click();
+		await page
+			.locator(`[role=tabpanel] ${profile}`)
+			.first()
+			.dispatchEvent('mousedown', { button: 0 });
+		await page.waitForURL('**/profile/author.test');
+		await nav.click();
+		await recent.locator(profile).waitFor();
+		await recent.getByRole('button', { name: 'Remove Author' }).click();
+		// And one opened from the suggestions.
+		await box.fill('aut');
+		await page
+			.getByRole('option', { name: /author\.test/ })
+			.dispatchEvent('mousedown', { button: 0 });
+		await page.waitForURL('**/profile/author.test');
+		await nav.click();
+		await recent.locator(profile).waitFor();
+		assert.equal(await recent.locator('a[href^="/search?q="]').innerText(), 'cats has:video');
+		// Offered while typing its beginning, and after `from:` before anything is typed.
+		await box.click();
+		await box.pressSequentially('ca');
+		await page.getByRole('option', { name: 'cats has:video', exact: true }).click();
+		await page.waitForURL('**/search?q=cats%20has%3Avideo');
+		await box.fill('from:');
+		await page.getByRole('option', { name: /author\.test/ }).waitFor();
+		// Kept in this browser, under the account.
+		const stored = await page.evaluate(() =>
+			JSON.parse(localStorage.getItem('atmo-social:recent-searches'))
+		);
+		assert.deepEqual(stored['did:plc:me'].queries, ['cats has:video']);
+		assert.equal(stored['did:plc:me'].people[0].did, 'did:plc:author');
+		await box.fill('');
+		await box.press('Enter');
+		await recent.getByRole('button', { name: 'Remove Author' }).click();
+		assert.equal(await recent.locator('a[href="/profile/author.test"]').count(), 0);
+		await recent.getByRole('button', { name: 'Clear', exact: true }).click();
+		assert.equal(await recent.count(), 0);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

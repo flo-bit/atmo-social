@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ExternalEmbed, LinkCard, LinkEmbed, resolveExternalEmbed } from '@atmo-dev/kit';
-	import { linkEmbeds } from '#lib/embeds/registry.js';
-	import { setExternal, type External } from '#lib/embeds/types.js';
+	import { linkEmbeds } from '#lib/apps/index.js';
+	import { setExternal, type External } from '#lib/apps/external.js';
 	import { localHref } from '#lib/util/uri.js';
 
 	let { external, hideImage = false }: { external: External; hideImage?: boolean } = $props();
@@ -14,7 +14,7 @@
 		image: hideImage ? undefined : external.thumb
 	});
 	// Videos and GIFs play in place; links to known kinds of records get a richer embed
-	// (see lib/embeds/registry.ts); everything else is a link card.
+	// (see lib/apps); everything else is a link card.
 	let player = $derived(resolveExternalEmbed(embed));
 	let local = $derived(localHref(external.uri));
 	setExternal(() => ({ ...external, thumb: embed.image }));

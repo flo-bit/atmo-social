@@ -69,6 +69,10 @@ body {
 .tabs-bar > [role='tablist'] > * {
 	flex-shrink: 0;
 }
+/* A single section needs no row to choose it from. */
+.tabs-single > [role='tablist'] {
+	display: none;
+}
 .tabs-bar > [role='tabpanel'] {
 	padding-top: 0;
 	/* Switching to a shorter tab must not pull the page up. */

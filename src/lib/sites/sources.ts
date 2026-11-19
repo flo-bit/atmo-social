@@ -1,8 +1,7 @@
 import type { AppBskyActorDefs } from '@atcute/bluesky';
 import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
 import { get, resolveDid } from '../api.js';
-import { xrpc } from '../embeds/event/api.js';
-import { flatten, type Indexed } from '../events.js';
+import { flatten, xrpc, type Indexed } from '../apps/events/api.js';
 import { loadFeedItems, type FeedItem } from '../feeds.js';
 import { pdsOf } from '../pages/data.js';
 import type { EventsSource, PostsSource, RecordsSource } from './types.js';

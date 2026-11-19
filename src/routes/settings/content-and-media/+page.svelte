@@ -26,3 +26,9 @@
 	checked={settings.showLabels}
 	onchange={(showLabels) => saveSettings({ showLabels })}
 />
+<SettingToggle
+	label="Nest replies"
+	description="Replies sit under the post they answer. Each thread can be switched on its own."
+	checked={settings.threadView === 'tree'}
+	onchange={(nested) => saveSettings({ threadView: nested ? 'tree' : 'linear' })}
+/>

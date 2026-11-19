@@ -1,5 +1,6 @@
 import * as TID from '@atcute/tid';
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
+import { noteLibrary } from './library.svelte.js';
 import { ApiError, errorMessage, get, post } from '../api.js';
 import { session } from './session.svelte.js';
 import { incrementReplies } from './shadow.svelte.js';
@@ -123,6 +124,7 @@ async function send(entry: Publication, retry: boolean) {
 		if (!current(entry)) return;
 		entry.post = { ...entry.post, cid: result.cid };
 		entry.status = 'sent';
+		noteLibrary('posts', entry.post, true);
 		if (entry.replyTo) incrementReplies(entry.replyTo);
 		toast(entry.replyTo ? 'Reply sent' : 'Posted');
 		// A view refresh failing must never turn a confirmed write back into a failed send.

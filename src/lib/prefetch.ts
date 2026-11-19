@@ -43,6 +43,51 @@ async function threadNumbers(uri: string): Promise<Record<string, ThreadNumber>>
 	}
 	return numbers;
 }
+/** Every post of the author's own thread that `uri` belongs to, in order. */
+async function authorThread(uri: string): Promise<PostView[]> {
+	const parts = new Map<number, PostView>();
+	let anchor: PostView | undefined;
+	let count = 0;
+	const read = async (from: string) => {
+		const r = await get('app.bsky.unspecced.getPostThreadV2', {
+			anchor: from as `at://${string}`,
+			below: 20,
+			branchingFactor: 1,
+			sort: 'oldest'
+		});
+		for (const item of r.thread) {
+			const value = item.value as {
+				post?: PostView;
+				opThreadPostIndex?: number;
+				opThreadPostCount?: number;
+			};
+			if (!value.post) continue;
+			if (item.depth === 0) anchor ??= value.post;
+			if (!value.opThreadPostIndex) continue;
+			parts.set(value.opThreadPostIndex, value.post);
+			count = Math.max(count, value.opThreadPostCount ?? 0);
+		}
+	};
+	const edge = (pick: (...values: number[]) => number) => pick(...parts.keys());
+	await read(uri);
+	if (!parts.size) return anchor ? [anchor] : [];
+	// The start may lie further up than was returned.
+	if (!parts.has(1)) {
+		const first = parts.get(edge(Math.min))!.record as { reply?: { root?: { uri?: string } } };
+		if (first.reply?.root?.uri) await read(first.reply.root.uri);
+	}
+	// A long thread arrives a stretch at a time.
+	for (let last = edge(Math.max); last < count; last = edge(Math.max)) {
+		await read(parts.get(last)!.uri);
+		if (edge(Math.max) === last) break;
+	}
+	return [...parts].sort((a, b) => a[0] - b[0]).map(([, post]) => post);
+}
+export const authorThreadQuery = (actor: string, rkey: string) =>
+	[
+		`author-thread:${actor}/${rkey}`,
+		() => authorThread(atUri(actor, 'app.bsky.feed.post', rkey))
+	] as const;
 export const threadQuery = (actor: string, rkey: string) =>
 	[
 		`thread:${actor}/${rkey}`,
@@ -198,7 +243,7 @@ export function prefetchHref(href: string): Promise<unknown> | void {
 		if (!session.signedIn) return;
 		if (section === 'notifications') void warm(notificationPager(false));
 		if (section === 'messages') void warm(convoPager('accepted'));
-		if (section === 'saved') void warm(feedPager({ type: 'bookmarks' }));
+		if (section === 'saved') void warm(feedPager({ type: 'library', source: 'bookmarks', q: '' }));
 		return;
 	}
 	if (section === 'messages' && parts.length === 2) {
@@ -210,6 +255,8 @@ export function prefetchHref(href: string): Promise<unknown> | void {
 		void prefetchProfile(actor);
 	} else if (kind === 'post' && rkey && parts.length === 4) {
 		void prefetch(...threadQuery(actor, rkey));
+	} else if (kind === 'post' && rkey && parts[4] === 'thread' && parts.length === 5) {
+		void prefetch(...authorThreadQuery(actor, rkey));
 	} else if (kind === 'feed' && rkey && parts.length === 4) {
 		return prefetch(...feedInfoQuery(actor, rkey)).then(
 			(info) => info && warm(feedPager({ type: 'feed', uri: info.view.uri }))
@@ -363,6 +410,23 @@ export function whenRead(post: PostView, onread?: () => void) {
 			clearTimeout(watched.get(node)?.timer);
 			observer!.unobserve(node);
 		};
+	};
+}
+
+/** Attachment: run `load` once the element is on screen, e.g. to fetch what it would show. */
+export function whenVisible(load: () => void) {
+	return (node: Element) => {
+		if (saveData()) return;
+		const visible = new IntersectionObserver(
+			(entries) => {
+				if (!entries.some((entry) => entry.isIntersecting)) return;
+				visible.disconnect();
+				load();
+			},
+			{ rootMargin: '200px 0px' }
+		);
+		visible.observe(node);
+		return () => visible.disconnect();
 	};
 }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi } from '#lib/moderation.js';
+	import { withoutEmbedLink } from '#lib/post-text.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { settings } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
@@ -30,6 +31,8 @@
 	let record = $derived(
 		post.record as { text?: string; facets?: unknown; createdAt?: string; langs?: string[] }
 	);
+	// The embed already shows where a closing link to it leads.
+	let body = $derived(withoutEmbedLink(record.text, record.facets, post.embed));
 	let ui = $derived(postUi(post, 'view', session.moderation));
 	let media = $derived(postUi(post, 'media', session.moderation));
 	let revealed = $state(false);
@@ -88,10 +91,10 @@
 	{/if}
 
 	{#if !collapsed}
-		{#if record.text}
+		{#if body.text}
 			<Text
-				text={record.text}
-				facets={record.facets}
+				text={body.text}
+				facets={body.facets}
 				note={thread && number}
 				class="mt-3 text-lg leading-snug"
 			/>

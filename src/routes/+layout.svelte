@@ -28,6 +28,7 @@
 		SquarePen,
 		UserRound
 	} from '@sketchyicons/svelte';
+	import { appEnabled, optionalApps } from '#lib/apps/index.js';
 	import { auth } from '#lib/atproto.js';
 	import { hasUnsentMessages } from '#lib/chat.js';
 	import { publications } from '#lib/state/publications.svelte.js';
@@ -53,7 +54,8 @@
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
-	import { preloadRepo } from '#lib/state/repo.svelte.js';
+	import { refreshLibrary, startLibrary } from '#lib/state/library.svelte.js';
+	import { preloadRepo, repoState } from '#lib/state/repo.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { LayoutProps } from './$types';
 
@@ -172,8 +174,15 @@
 	$effect(() => {
 		const did = session.did;
 		if (!did) return;
-		const timer = setTimeout(() => preloadRepo(did), 2500);
+		// The posts in it, and the saved ones, are then made searchable in the background.
+		const timer = setTimeout(() => {
+			preloadRepo(did);
+			startLibrary(did);
+		}, 2500);
 		return () => clearTimeout(timer);
+	});
+	$effect(() => {
+		if (repoState.version) refreshLibrary();
 	});
 	let own = $derived(session.profile ? profileHref(session.profile) : '/');
 	const at = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
@@ -188,8 +197,14 @@
 			active: at('/settings') || at('/moderation')
 		};
 		const pages = { label: 'Pages', icon: LayoutTemplate, href: '/pages', active: at('/pages') };
+		// Apps the reader switched on, each with a page of its own.
+		const added = optionalApps.flatMap((app) =>
+			app.page && appEnabled(app)
+				? [{ label: app.label, icon: app.icon, href: app.page, active: at(app.page) }]
+				: []
+		);
 		if (!session.signedIn)
-			return localSites.items.length ? [home, search, pages, settings] : [home, search, settings];
+			return [home, search, ...added, ...(localSites.items.length ? [pages] : []), settings];
 		return [
 			home,
 			search,
@@ -208,6 +223,7 @@
 				badge: session.unreadMessages || false
 			},
 			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
+			...added,
 			pages,
 			{
 				label: 'Profile',

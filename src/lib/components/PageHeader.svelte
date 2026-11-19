@@ -8,6 +8,11 @@
 		if (depth > 0) history.back();
 		else void goto('/');
 	}
+	/** Back in history, or to the page this one belongs to when the app was opened on it. */
+	export function leave(parent: string) {
+		if (depth > 0) history.back();
+		else void goto(parent, { replaceState: true });
+	}
 </script>
 
 <script lang="ts">
@@ -44,10 +49,12 @@
 		{#if !root}
 			<IconButton label="Back" onclick={goBack}><Icon img={ArrowLeft} /></IconButton>
 		{/if}
-		<div class="min-w-0 flex-1 px-1">
-			{#if title}<h1 class="truncate text-base leading-tight font-semibold">{title}</h1>{/if}
-			{#if subtitle}<p class="truncate text-xs muted">{subtitle}</p>{/if}
-		</div>
+		{#if title || subtitle}
+			<div class="min-w-0 flex-1 px-1">
+				{#if title}<h1 class="truncate text-base leading-tight font-semibold">{title}</h1>{/if}
+				{#if subtitle}<p class="truncate text-xs muted">{subtitle}</p>{/if}
+			</div>
+		{/if}
 		{@render children?.()}
 	</div>
 	{@render below?.()}

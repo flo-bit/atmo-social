@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
 	import { postUi } from '#lib/moderation.js';
@@ -8,8 +9,21 @@
 	import Labels from './Labels.svelte';
 	import PostBody from './PostBody.svelte';
 
-	// What a reply says, inside the nested thread; pressing it opens the reply's own thread.
-	let { post, thread }: { post: AppBskyFeedDefs.PostView; thread?: ThreadNumber } = $props();
+	// What a post says, without its author or actions; pressing it opens the post's own thread.
+	let {
+		post,
+		thread,
+		note,
+		large = false,
+		bleed
+	}: {
+		post: AppBskyFeedDefs.PostView;
+		thread?: ThreadNumber;
+		/** A quiet remark set after the last word. */
+		note?: Snippet;
+		large?: boolean;
+		bleed?: `${number}px ${number}px`;
+	} = $props();
 
 	let href = $derived(postHref(post));
 	let ui = $derived(postUi(post, 'view', session.moderation));
@@ -33,5 +47,5 @@
 	onclick={open}
 >
 	<Labels {ui} class="mb-1" />
-	<PostBody {post} {ui} {thread} />
+	<PostBody {post} {ui} {thread} {note} {large} {bleed} />
 </div>

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs, AppBskyGraphDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
-	import { Button, Subheading, Tabs } from '@atmo-dev/kit';
+	import { Button, Subheading, Tabs, ToggleGroup, ToggleGroupItem } from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
+	import { appEnabled, optionalApps } from '#lib/apps/index.js';
 	import FeedCard from '#lib/components/FeedCard.svelte';
 	import FeedsManager from '#lib/components/FeedsManager.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
@@ -12,6 +13,7 @@
 	import ProfileHeader from '#lib/components/ProfileHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { feedPager } from '#lib/feeds.js';
+	import { pdsOf } from '#lib/pages/data.js';
 	import { profileQuery } from '#lib/prefetch.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
@@ -25,7 +27,7 @@
 	let shadow = $derived(data && profileState(data));
 	let mine = $derived(!!data && data.did === session.did);
 
-	let tabs = $derived([
+	let posts = $derived([
 		{ value: 'posts', label: 'Posts' },
 		{ value: 'replies', label: 'Replies' },
 		{ value: 'media', label: 'Media' },
@@ -36,7 +38,32 @@
 		...(data?.associated?.starterPacks ? [{ value: 'packs', label: 'Starter packs' }] : [])
 	]);
 	let tabKey = $derived(`${session.did ?? 'anon'}:${data?.did ?? actor}`);
-	let tab = $derived(profileTabs.get(tabKey) ?? 'posts');
+
+	// Apps the reader switched on are offered where the account has records of theirs.
+	let enabled = $derived(optionalApps.filter((app) => app.profile && appEnabled(app)));
+	let collections = $derived(
+		data && enabled.length
+			? query(`collections:${data.did}`, async () => {
+					const search = new URLSearchParams({ repo: data.did });
+					const response = await fetch(
+						`${await pdsOf(data.did)}/xrpc/com.atproto.repo.describeRepo?${search}`
+					);
+					return ((await response.json()) as { collections?: string[] }).collections ?? [];
+				})
+			: undefined
+	);
+	let used = $derived(
+		enabled.filter((app) =>
+			app.profile!.collections.some((name) => collections?.data?.includes(name))
+		)
+	);
+	// The app being looked at; none means the account's posts.
+	let app = $derived(used.find((entry) => entry.id === profileTabs.get(`${tabKey}:app`)));
+	let tabs = $derived(
+		app ? app.profile!.sections.map(({ id, label }) => ({ value: id, label })) : posts
+	);
+	let key = $derived(app ? `${tabKey}:${app.id}` : tabKey);
+	let tab = $derived(profileTabs.get(key) ?? tabs[0].value);
 
 	const filters: Record<string, string> = {
 		posts: 'posts_and_author_threads',
@@ -90,9 +117,9 @@
 			author(filters.media),
 			author(filters.videos),
 			...(mine ? [feedPager({ type: 'likes', actor: did })] : []),
-			...(tabs.some((t) => t.value === 'feeds') && feeds ? [feeds] : []),
-			...(tabs.some((t) => t.value === 'lists') && lists ? [lists] : []),
-			...(tabs.some((t) => t.value === 'packs') && packs ? [packs] : [])
+			...(posts.some((t) => t.value === 'feeds') && feeds ? [feeds] : []),
+			...(posts.some((t) => t.value === 'lists') && lists ? [lists] : []),
+			...(posts.some((t) => t.value === 'packs') && packs ? [packs] : [])
 		];
 		const timers = rest.map((pager, order) =>
 			setTimeout(
@@ -118,15 +145,37 @@
 		</p>
 	{:else}
 		<div class="border-t line">
+			{#if enabled.length}
+				<!-- Always there once an app is on, so the page does not move when the answer arrives. -->
+				<ToggleGroup
+					size="xs"
+					aria-label="Apps"
+					class="mx-3 mt-2.5"
+					bind:value={
+						() => app?.id ?? 'posts', (value) => value && rememberProfileTab(`${tabKey}:app`, value)
+					}
+				>
+					<ToggleGroupItem size="xs" value="posts">Bluesky</ToggleGroupItem>
+					{#each enabled as entry (entry.id)}
+						<ToggleGroupItem size="xs" value={entry.id} disabled={!used.includes(entry)}
+							>{entry.label}</ToggleGroupItem
+						>
+					{/each}
+				</ToggleGroup>
+			{/if}
 			<Tabs
 				items={tabs}
-				bind:value={() => tab, (value) => rememberProfileTab(tabKey, value)}
+				bind:value={() => tab, (value) => rememberProfileTab(key, value)}
 				label="Profile sections"
-				class="tabs-bar"
+				class="tabs-bar {tabs.length === 1 ? 'tabs-single mt-2.5' : ''}"
 			>
 				{#snippet children(value)}
 					{#if value === tab}
-						{#if value in filters}
+						{#if app}
+							{#await app.profile!.load() then { default: Section }}
+								<Section did={data.did} {mine} section={value} />
+							{/await}
+						{:else if value in filters}
 							<PostFeed source={{ type: 'author', actor: data.did, filter: filters[value] }} />
 						{:else if value === 'likes'}
 							<PostFeed source={{ type: 'likes', actor: data.did }} empty="No likes yet" />

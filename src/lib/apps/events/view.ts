@@ -6,59 +6,33 @@ import {
 	type EditorAdapter,
 	type EditorViewer,
 	type EventViewData,
-	type FlatEventRecord,
 	type HostProfile
 } from '@atmo-dev/kit/events-data';
 import { parseRichText, richTextToPlainText } from '@atmo-dev/kit/richtext';
-import { createRecord, deleteRecord, putRecord } from './actions.js';
-import { get, resolveDid } from './api.js';
-import { uploadBlob } from './compose.js';
-import { EVENT, RSVP, xrpc, type RsvpStatus } from './embeds/event/api.js';
-import { session } from './state/session.svelte.js';
+import { createRecord, deleteRecord, putRecord } from '#lib/actions.js';
+import { get, resolveDid } from '#lib/api.js';
+import { uploadBlob } from '#lib/compose.js';
+import { session } from '#lib/state/session.svelte.js';
+import {
+	EVENT,
+	EVENTS_HOST,
+	RSVP,
+	avatar,
+	eventHref,
+	flatten,
+	xrpc,
+	type Indexed,
+	type Profile,
+	type Rsvp,
+	type RsvpStatus
+} from './api.js';
 
 /*
  * Event pages are Kit's EventView fed from atmo.rsvp's public index. The index is read
  * straight from the browser; answers are written to the viewer's own repository.
  */
 
-export const EVENTS_HOST = 'https://atmo.rsvp';
 const VOD_PLAYLIST = 'https://vod-beta.stream.place/xrpc/place.stream.playback.getVideoPlaylist';
-
-type Blob = { ref?: { $link?: string } };
-type Profile = { did: string; handle?: string; value?: { displayName?: string; avatar?: Blob } };
-type Rsvp = { did: string; rkey?: string; value?: { status?: string; subject?: { uri?: string } } };
-export type Indexed = {
-	uri: string;
-	cid?: string;
-	did: string;
-	rkey: string;
-	value?: Record<string, any>;
-	rsvps?: Record<string, Rsvp[]>;
-	rsvpsCount?: number;
-	rsvpsGoingCount?: number;
-	rsvpsInterestedCount?: number;
-	rsvpsNotgoingCount?: number;
-	profiles?: Profile[];
-};
-
-const avatar = (profile?: Profile) => {
-	const cid = profile?.value?.avatar?.ref?.$link;
-	return cid && profile
-		? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${cid}@jpeg`
-		: undefined;
-};
-
-/** An indexed event in the shape Kit's event components take. */
-export function flatten(record: Indexed): FlatEventRecord | null {
-	if (!record.value?.startsAt) return null;
-	const { uri, cid, did, rkey, rsvps, rsvpsCount } = record;
-	const { rsvpsGoingCount, rsvpsInterestedCount, rsvpsNotgoingCount } = record;
-	return {
-		...record.value,
-		...{ uri, cid: cid ?? null, did, rkey, rsvps, rsvpsCount },
-		...{ rsvpsGoingCount, rsvpsInterestedCount, rsvpsNotgoingCount }
-	} as FlatEventRecord;
-}
 
 function host(did: string, profiles?: Profile[]): HostProfile | null {
 	const profile = profiles?.find((entry) => entry.did === did);
@@ -275,7 +249,7 @@ export const eventAdapter: EditorAdapter = {
 	features: { delete: false, recurring: false },
 	urls: {
 		profile: (actor) => `/profile/${encodeURIComponent(actor)}`,
-		event: (actor, rkey) => `/profile/${encodeURIComponent(actor)}/event/${rkey}`,
+		event: eventHref,
 		edit: (actor, rkey) => `${EVENTS_HOST}/p/${actor}/e/${rkey}/edit`,
 		talks: (actor, rkey) => `${EVENTS_HOST}/p/${actor}/e/${rkey}/talks`
 	},

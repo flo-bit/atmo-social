@@ -1,0 +1,20 @@
+import { settings } from '#lib/state/ui.svelte.js';
+import { events } from './events/index.js';
+import { grain } from './grain/index.js';
+import { tangled } from './tangled/index.js';
+import type { AtmoApp } from './types.js';
+
+/**
+ * Other Atmosphere apps shown inside this one.
+ *
+ * To add one: create a folder here whose `index.ts` exports an `AtmoApp` (see `types.ts`),
+ * then list it below. A page of its own is an ordinary route that the app names in `page`.
+ */
+export const apps: AtmoApp[] = [events, grain, tangled];
+
+/** Tried in order; the first match wins and everything else is an ordinary link card. */
+export const linkEmbeds = apps.flatMap((app) => app.linkEmbeds ?? []);
+
+/** Apps that can be switched on: those with a page or a place on profiles. */
+export const optionalApps = apps.filter((app) => app.page || app.profile);
+export const appEnabled = (app: AtmoApp) => settings.apps.includes(app.id);

@@ -1,19 +1,25 @@
 /** App-owned browser storage. OAuth storage is deliberately not included. */
-const DATABASES = ['atmo-social-cache', 'atmo-social-drafts', 'atmo-social-repo'];
+const DATABASES = [
+	'atmo-social-cache',
+	'atmo-social-drafts',
+	'atmo-social-repo',
+	'atmo-social-library'
+];
 const connections = new Map<string, Promise<IDBDatabase>>();
 let resetting = false;
 
 /** Reuse connections, and release them when another tab resets this device's data. */
 export async function openDeviceDatabase(
 	name: string,
-	upgrade: (db: IDBDatabase) => void
+	upgrade: (db: IDBDatabase) => void,
+	version = 1
 ): Promise<IDBDatabase> {
 	if (resetting) throw new Error('Reset in progress');
 	if (!name.startsWith('atmo-social-')) throw new Error('Not an app-owned database');
 	let pending = connections.get(name);
 	if (!pending) {
 		pending = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open(name, 1);
+			const request = indexedDB.open(name, version);
 			request.onupgradeneeded = () => upgrade(request.result);
 			request.onsuccess = () => {
 				const db = request.result;

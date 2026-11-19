@@ -9,18 +9,22 @@ service directly from the browser; there is no server component.
 - Home with pinned feed tabs and Following-feed preferences
 - Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
   replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
-- Threads with ancestors and replies nested under the post they answer, with foldable branches,
-  reply sorting and a linear view
+- Threads with ancestors and replies nested under the post they answer (indented only where a
+  post is answered more than once), foldable branches, reply sorting, a linear view that can be
+  chosen per thread, further replies loaded in place, and an author's own thread read as one post
 - Composer with threads, mentions, links, tags, up to ten images (gallery beyond four) with
   descriptions, video with captions, GIFs, emoji, link previews, quotes, post languages,
   reply and quote rules with saved defaults, content warnings, drafts, and drag, drop and paste
 - Profiles with tabs, follow/mute/block, list membership, editing and messaging
-- Search (posts, people, feeds), trending topics, hashtags
+- Search (posts, people, feeds) with post filters typed into the query or picked from the list
+  under the field (`from:`, `mentions:`, `since:`, `until:`, `lang:`, `domain:`, `has:media`,
+  `has:video`, `is:reply`, `#tag`, `-` to exclude), recent searches and accounts opened from search
+  (kept on this device, per account), trending topics, hashtags
 - Notifications with grouping and a mentions filter
 - Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
 - Direct messages with reactions, requests and unread counts
-- Saved posts, appearance, languages, content filters, muted words, muted/blocked accounts
+- Saved posts, with search across saved, liked, own and reposted posts; appearance, languages, content filters, muted words, muted/blocked accounts
 - Moderation labels, mutes, blocks and muted words applied everywhere content is shown
 
 Signed-out visitors can browse public content; anything that needs an account opens sign-in.
@@ -29,9 +33,13 @@ Feeds made on this device (sources narrowed by words, media, language and likes)
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. They are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
 
+Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in. Pages and profile sections appear for the apps switched on under **Settings → Apps**, a choice kept on this device. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed.
+
 Custom pages are routes written as code under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
 
 A copy of the signed-in account's whole repository is kept in the browser (`src/lib/state/repo.svelte.ts`): one download from the Hubble mirror in its compact STAR-lite form, read by `src/lib/repo/star-lite.ts`, fetched shortly after the app starts and refreshed in the background when the mirror has a newer revision. `accountRepo(actor)` gives any account's records by collection; other accounts are fetched on demand and held for the session.
+
+**Saved** searches the signed-in account's saved, liked, own and reposted posts on this device, with the same filters as Search (`from:`, `has:`, `since:`, `domain:`, `#tag`, quoted phrases, `-` to exclude). A worker (`src/lib/library/`) keeps a small searchable copy of each post in IndexedDB: likes, posts and reposts are listed from the repository copy, saved posts from the account, and their content is fetched in the background from the public API, most recent first, starting shortly after sign-in. One tab fetches at a time; it waits on a data-saver connection until Saved is opened. Results are shown at once from the copy of each post kept here, then replaced by the posts as they are now, so counts and moderation catch up a moment later; posts that no longer exist drop out. Saved can also exclude media (`-has:media`, `-has:video`), which the network search cannot. The copy is removed on sign-out and by Reset. `src/lib/state/library.svelte.ts` is the page's side of it.
 
 **Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
 

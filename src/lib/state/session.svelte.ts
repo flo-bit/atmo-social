@@ -9,6 +9,7 @@ import { clearChat } from '../chat.js';
 import { clearPublications } from './publications.svelte.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
+import { wipeLibrary } from './library.svelte.js';
 import { hydrate, persist, persisted, wipe } from './persist.js';
 import { dropQueries, restoreQueries } from './query.svelte.js';
 import { clearShadows } from './shadow.svelte.js';
@@ -106,7 +107,11 @@ class Session {
 			clearShadows();
 			clearChat();
 			clearPublications();
-			if (previous) void wipe(previous);
+			if (previous) {
+				void wipe(previous);
+				// Saved posts are private; nothing of them stays once the account has left.
+				void wipeLibrary(previous);
+			}
 			await this.#restore(user.did);
 		}
 		settleAuth();

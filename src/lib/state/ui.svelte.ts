@@ -1,5 +1,6 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { accentColors, baseColors, type Photo } from '@atmo-dev/kit';
+import { SvelteMap } from 'svelte/reactivity';
 import { session } from './session.svelte.js';
 
 type PostView = AppBskyFeedDefs.PostView;
@@ -69,10 +70,13 @@ const setChromeHidden = (hidden: boolean) => {
 
 let settle = 0;
 let moved = false;
+/** Whether the reader has touched the page since it last moved by itself. */
+let handled = false;
 /** A navigation moves the page by itself; that is not the reader scrolling. */
 export const chromeNavigated = () => {
 	settle = performance.now() + 250;
 	moved = true;
+	handled = false;
 };
 
 /** Hide the chrome after scrolling down a little and bring it back on scrolling up. */
@@ -85,26 +89,56 @@ export function hideChromeOnScroll() {
 	let last = position();
 	// Where the current run in one direction started.
 	let turn = last;
+	let height = document.documentElement.scrollHeight;
+	// Scroll reports in the current run downwards.
+	let steps = 0;
 	const scroll = () => {
 		const y = position();
+		// Content that changes size above the reader carries the page along with it, e.g.
+		// pictures arriving in rows scrolled back to. That is not a finger.
+		const grown = document.documentElement.scrollHeight - height;
+		height += grown;
+		const shifted = grown !== 0 && Math.abs(y - last - grown) <= DISTANCE;
 		// After a back swipe iOS can report the restored position long after the navigation,
 		// so time alone does not tell: neither does the first report nor a jump of more than
 		// a screen come from a finger.
 		const jumped = moved || Math.abs(y - last) > innerHeight;
 		moved = false;
-		if (jumped || performance.now() < settle) return void (last = turn = y);
-		if (y > last !== last > turn) turn = last;
+		if (jumped || shifted || performance.now() < settle) {
+			steps = 0;
+			return void (last = turn = y);
+		}
+		if (y > last !== last > turn) {
+			turn = last;
+			steps = 0;
+		}
+		if (y > last) steps++;
 		last = y;
 		if (y < TOP || turn - y > DISTANCE) setChromeHidden(false);
-		else if (y - turn > DISTANCE) setChromeHidden(true);
+		// Only a reader hides the bars: the page moving on its own arrives without a touch,
+		// or as a single step.
+		else if (handled && steps > 1 && y - turn > DISTANCE) setChromeHidden(true);
+	};
+	const input = () => (handled = true);
+	// An app that is opened again starts with its bars, however it was left.
+	const resume = () => {
+		if (document.visibilityState !== 'visible') return;
+		handled = false;
+		steps = 0;
+		last = turn = position();
+		setChromeHidden(false);
 	};
 	// A page opened with the chrome hidden may have nothing to scroll; pulling down at the
 	// top still brings it back.
 	const wheel = (event: WheelEvent) => {
+		handled = true;
 		if (event.deltaY < 0 && position() < TOP) setChromeHidden(false);
 	};
 	let touch = 0;
-	const start = (event: TouchEvent) => (touch = event.touches[0].clientY);
+	const start = (event: TouchEvent) => {
+		handled = true;
+		touch = event.touches[0].clientY;
+	};
 	const move = (event: TouchEvent) => {
 		if (event.touches[0].clientY - touch > DISTANCE && position() < TOP) setChromeHidden(false);
 	};
@@ -112,7 +146,15 @@ export function hideChromeOnScroll() {
 	addEventListener('wheel', wheel, { passive: true });
 	addEventListener('touchstart', start, { passive: true });
 	addEventListener('touchmove', move, { passive: true });
+	addEventListener('keydown', input, { passive: true });
+	addEventListener('pointerdown', input, { passive: true });
+	addEventListener('pageshow', resume);
+	document.addEventListener('visibilitychange', resume);
 	return () => {
+		removeEventListener('keydown', input);
+		removeEventListener('pointerdown', input);
+		removeEventListener('pageshow', resume);
+		document.removeEventListener('visibilitychange', resume);
 		removeEventListener('scroll', scroll);
 		removeEventListener('wheel', wheel);
 		removeEventListener('touchstart', start);
@@ -169,8 +211,10 @@ export type LocalSettings = {
 	hidePostLines: boolean;
 	/** Show informational moderation labels on posts. */
 	showLabels: boolean;
-	/** Replies nested under the post they answer, or one conversation after another. */
+	/** Replies nested under the post they answer, or one conversation after another. Each thread can differ. */
 	threadView: 'tree' | 'linear';
+	/** Apps (see lib/apps) given a place in the navigation and on profiles. */
+	apps: string[];
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -180,7 +224,8 @@ const settingDefaults: LocalSettings = {
 	hideSidebar: false,
 	hidePostLines: true,
 	showLabels: false,
-	threadView: 'tree'
+	threadView: 'tree',
+	apps: []
 };
 function readSettings(): LocalSettings {
 	try {
@@ -195,6 +240,30 @@ export const settings = $state<LocalSettings>(
 export function saveSettings(patch: Partial<LocalSettings>) {
 	Object.assign(settings, patch);
 	localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+export type ThreadView = LocalSettings['threadView'];
+const THREAD_VIEWS = 'atmo-social:thread-views';
+function readThreadViews(): [string, ThreadView][] {
+	try {
+		return Object.entries(JSON.parse(localStorage.getItem(THREAD_VIEWS) ?? '{}'));
+	} catch {
+		return [];
+	}
+}
+/** Threads shown differently from the setting, by the post that starts them. */
+export const threadViews = new SvelteMap<string, ThreadView>(
+	typeof localStorage === 'undefined' ? [] : readThreadViews()
+);
+export function setThreadView(thread: string, view: ThreadView) {
+	threadViews.delete(thread);
+	if (view !== settings.threadView) threadViews.set(thread, view);
+	// The most recent choices are enough to remember.
+	for (const key of threadViews.keys()) {
+		if (threadViews.size <= 200) break;
+		threadViews.delete(key);
+	}
+	localStorage.setItem(THREAD_VIEWS, JSON.stringify(Object.fromEntries(threadViews)));
 }
 
 /** Subject of the report dialog: a record (post, list, feed…) or an account. */

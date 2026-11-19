@@ -1,5 +1,6 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { errorMessage, post as call } from './api.js';
+import { noteLibrary } from './state/library.svelte.js';
 import { patchPost, patchProfile, postState, profileState } from './state/shadow.svelte.js';
 import { session } from './state/session.svelte.js';
 import { setPref } from './state/prefs.js';
@@ -82,7 +83,7 @@ export function toggleLike(post: PostView) {
 			await optimistic(
 				() => patchPost(post.uri, { like: null }),
 				() => patchPost(post.uri, { like }),
-				() => deleteRecord(like)
+				() => deleteRecord(like).then(() => noteLibrary('likes', post, false))
 			);
 		} else {
 			const res = await optimistic(
@@ -91,6 +92,7 @@ export function toggleLike(post: PostView) {
 				() => createRecord('app.bsky.feed.like', { subject: ref(post), createdAt: now() })
 			);
 			if (res) patchPost(post.uri, { like: res.uri });
+			if (res) noteLibrary('likes', post, true);
 		}
 	});
 }
@@ -103,7 +105,7 @@ export function toggleRepost(post: PostView) {
 			await optimistic(
 				() => patchPost(post.uri, { repost: null }),
 				() => patchPost(post.uri, { repost }),
-				() => deleteRecord(repost)
+				() => deleteRecord(repost).then(() => noteLibrary('reposts', post, false))
 			);
 		} else {
 			const res = await optimistic(
@@ -112,6 +114,7 @@ export function toggleRepost(post: PostView) {
 				() => createRecord('app.bsky.feed.repost', { subject: ref(post), createdAt: now() })
 			);
 			if (res) patchPost(post.uri, { repost: res.uri });
+			if (res) noteLibrary('reposts', post, true);
 		}
 	});
 }
@@ -124,9 +127,10 @@ export function toggleBookmark(post: PostView) {
 			() => patchPost(post.uri, { bookmarked: !bookmarked }),
 			() => patchPost(post.uri, { bookmarked }),
 			() =>
-				bookmarked
+				(bookmarked
 					? call('app.bsky.bookmark.deleteBookmark', { uri: post.uri })
 					: call('app.bsky.bookmark.createBookmark', ref(post))
+				).then(() => noteLibrary('bookmarks', post, !bookmarked))
 		);
 		if (!bookmarked) toast('Saved');
 	});
@@ -138,6 +142,7 @@ export async function deletePost(post: PostView) {
 		() => patchPost(post.uri, { deleted: false }),
 		async () => (await deleteRecord(post.uri), true)
 	);
+	if (done) noteLibrary('posts', post, false);
 	if (done) toast('Post deleted');
 	return !!done;
 }

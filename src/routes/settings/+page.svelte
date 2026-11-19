@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { Button } from '@atmo-dev/kit';
-	import { Image, Languages, ListFilter, Palette, ShieldCheck } from '@sketchyicons/svelte';
+	import {
+		Image,
+		Languages,
+		LayoutGrid,
+		ListFilter,
+		Palette,
+		ShieldCheck
+	} from '@sketchyicons/svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SettingLink from '#lib/components/SettingLink.svelte';
 	import ResetSettings from '#lib/components/ResetSettings.svelte';
@@ -44,6 +51,7 @@
 			: 'Light'}
 />
 <SettingLink href="/settings/content-and-media" label="Content and media" icon={Image} />
+<SettingLink href="/settings/apps" label="Apps" icon={LayoutGrid} />
 {#if session.signedIn}
 	<SettingLink href="/settings/following-feed" label="Following feed" icon={ListFilter} />
 	<SettingLink href="/settings/language" label="Languages" icon={Languages} />

@@ -1,6 +1,8 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi, type DisplayRestrictions } from '#lib/moderation.js';
+	import { withoutEmbedLink } from '#lib/post-text.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { ThreadNumber } from '#lib/prefetch.js';
 	import Text from '../Text.svelte';
@@ -11,20 +13,29 @@
 		post,
 		ui,
 		thread,
+		note,
+		large = false,
 		bleed = '0px 0px'
 	}: {
 		post: AppBskyFeedDefs.PostView;
 		ui: DisplayRestrictions;
 		/** Position in the author's own thread. */
 		thread?: ThreadNumber;
+		/** A quiet remark set after the last word, following the thread position. */
+		note?: Snippet;
+		/** Set for reading rather than for a list. */
+		large?: boolean;
 		/** How far a gallery may scroll past the left and right of the text column. */
 		bleed?: `${number}px ${number}px`;
 	} = $props();
 
-	let record = $derived(post.record as { text?: string; facets?: unknown });
+	let source = $derived(post.record as { text?: string; facets?: unknown });
+	// The embed already shows where a closing link to it leads.
+	let record = $derived(withoutEmbedLink(source.text, source.facets, post.embed));
 	let media = $derived(postUi(post, 'media', session.moderation));
 	let revealed = $state(false);
 	let [left, right] = $derived(bleed.split(' '));
+	let text = $derived(large ? 'text-lg leading-snug' : 'mt-0.5 text-[15px] leading-snug');
 </script>
 
 {#snippet number()}
@@ -35,6 +46,8 @@
 		</span>
 	{/if}
 {/snippet}
+
+{#snippet remarks()}{@render number()}{@render note?.()}{/snippet}
 
 {#if ui.blurs.length}
 	<div
@@ -57,14 +70,14 @@
 		<Text
 			text={record.text}
 			facets={record.facets}
-			note={thread && number}
-			class="mt-0.5 text-[15px] leading-snug"
+			note={(thread || note) && remarks}
+			class={text}
 		/>
-	{:else if thread}
-		<p class="mt-0.5 text-[15px] leading-snug">{@render number()}</p>
+	{:else if thread || note}
+		<p class={text}>{@render remarks()}</p>
 	{/if}
 	{#if post.embed}
-		<div class="mt-2" style="--bleed-l: {left}; --bleed-r: {right}">
+		<div class={large ? 'mt-3' : 'mt-2'} style="--bleed-l: {left}; --bleed-r: {right}">
 			<Embed
 				embed={post.embed}
 				blurMedia={media.blurs.length > 0}

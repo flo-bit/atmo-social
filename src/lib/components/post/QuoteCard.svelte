@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { postUi, causeLabel } from '#lib/moderation.js';
+	import { withoutEmbedLink } from '#lib/post-text.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ago, displayName } from '#lib/util/format.js';
 	import { postHref } from '#lib/util/uri.js';
@@ -13,6 +14,7 @@
 
 	let href = $derived(postHref(record));
 	let value = $derived(record.value ?? {});
+	let body = $derived(withoutEmbedLink(value.text, value.facets, record.embeds?.[0]));
 	// Moderation expects a post view; a quoted record has the same relevant fields.
 	let asPost = $derived({ ...record, record: value, embed: record.embeds?.[0] });
 	let ui = $derived(postUi(asPost, 'list', session.moderation));
@@ -55,11 +57,11 @@
 			</a>
 			<span class="shrink-0 muted">· {ago(value.createdAt ?? record.indexedAt)}</span>
 		</div>
-		{#if value.text}
+		{#if body.text}
 			<Text
 				blocks={false}
-				text={value.text}
-				facets={value.facets}
+				text={body.text}
+				facets={body.facets}
 				class="mt-1 line-clamp-6 text-sm leading-snug"
 			/>
 		{/if}

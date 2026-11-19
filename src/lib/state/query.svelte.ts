@@ -17,7 +17,7 @@ const LIMIT = 2000;
 /** Data this recent is shown without asking the network again. */
 const FRESH = 30_000;
 /** Small, widely reused views worth keeping across reloads. */
-const DURABLE = /^(profile|feed|list|pack|explore):/;
+const DURABLE = /^(profile|feed|list|pack|explore|collections):/;
 
 function remember(key: string, data: unknown, at = Date.now()) {
 	store.delete(key);

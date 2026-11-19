@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
+	import { Button } from '@atmo-dev/kit';
 	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { postUi } from '#lib/moderation.js';
@@ -114,15 +115,18 @@
 		return out;
 	});
 
-	// A newer first page that arrived while the reader was scrolled into a restored list is
-	// shown once they are back at the top, where nothing moves under them.
+	// A newer first page that arrives while a restored list is on screen waits to be asked for.
 	$effect(() => {
-		if (!active || !pager.pending) return;
+		if (!active) return;
 		const list = pager;
-		const swap = () => scrollY < 50 && void list.refresh();
-		swap();
-		addEventListener('scroll', swap, { passive: true });
-		return () => removeEventListener('scroll', swap);
+		list.shown = true;
+		return () => (list.shown = false);
+	});
+	// A feed that stays mounted keeps its list, however many others are opened meanwhile.
+	$effect(() => {
+		const list = pager;
+		list.held++;
+		return () => void list.held--;
 	});
 
 	const feedbackFor = (item: FeedItem): Feedback | undefined =>
@@ -131,6 +135,20 @@
 			: undefined;
 </script>
 
+{#if active && pager.pending}
+	<div
+		class="pointer-events-none sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 flex h-0 justify-center"
+	>
+		<Button
+			size="sm"
+			class="pointer-events-auto rounded-full shadow-sm"
+			onclick={() => {
+				pager.swap();
+				scrollTo({ top: 0 });
+			}}>New posts</Button
+		>
+	</div>
+{/if}
 {#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}

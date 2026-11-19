@@ -1,21 +1,20 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { navigating, page } from '$app/state';
-	import { Button, Icon, NestedComments, type PostData } from '@atmo-dev/kit';
-	import { ChevronDown } from '@sketchyicons/svelte';
-	import { errorMessage } from '#lib/api.js';
+	import { Button, Icon, IconButton } from '@atmo-dev/kit';
+	import { ChevronDown, ListTree, ScrollText } from '@sketchyicons/svelte';
+	import { errorMessage, get } from '#lib/api.js';
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
-	import PostActions from '#lib/components/post/PostActions.svelte';
 	import PostItem from '#lib/components/post/PostItem.svelte';
-	import ThreadReply from '#lib/components/post/ThreadReply.svelte';
+	import ThreadTree, { type Reply } from '#lib/components/post/ThreadTree.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { postUi, profileUi } from '#lib/moderation.js';
+	import { postUi } from '#lib/moderation.js';
 	import { seededPost, THREAD_DEPTH, threadQuery } from '#lib/prefetch.js';
 	import { setPref, type ThreadSort } from '#lib/state/prefs.js';
 	import { query } from '#lib/state/query.svelte.js';
@@ -24,9 +23,14 @@
 	import { publications } from '#lib/state/publications.svelte.js';
 	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { chromeNavigated, compose, saveSettings, settings } from '#lib/state/ui.svelte.js';
-	import { displayName } from '#lib/util/format.js';
-	import { atUri, postHref, profileHref } from '#lib/util/uri.js';
+	import {
+		chromeNavigated,
+		compose,
+		setThreadView,
+		settings,
+		threadViews
+	} from '#lib/state/ui.svelte.js';
+	import { atUri, postHref } from '#lib/util/uri.js';
 
 	type PostView = AppBskyFeedDefs.PostView;
 	type ThreadPost = AppBskyFeedDefs.ThreadViewPost;
@@ -109,62 +113,115 @@
 		});
 	}
 
-	type Reply = PostData & { view: PostView; replies?: Reply[] };
-	/** Replies nested under the post they answer. */
-	function nest(replies: unknown[] | undefined, op: string, level = 1): Reply[] {
-		return ordered(replies, op).map(({ post, replies }) => {
-			const record = post.record as { text?: string; createdAt?: string };
-			const { author } = post;
-			return {
+	// Each thread can be shown differently from the setting; the choice follows its posts.
+	let threadKey = $derived(
+		(focused?.record as { reply?: { root?: { uri?: string } } } | undefined)?.reply?.root?.uri ??
+			uri
+	);
+	let view = $derived(threadViews.get(threadKey) ?? settings.threadView);
+
+	// Replies below the loaded depth are fetched where they are asked for.
+	const fetched = new SvelteMap<string, unknown[]>();
+	const fetching = new SvelteSet<string>();
+	const repliesOf = (node: ThreadPost): unknown[] | undefined =>
+		fetched.get(node.post.uri) ?? node.replies;
+	// Asked for as soon as the control that shows them is on screen, so a tap needs no wait.
+	const requests = new Map<string, Promise<unknown[]>>();
+	function preloadReplies(post: PostView): Promise<unknown[]> {
+		let request = requests.get(post.uri);
+		if (!request) {
+			request = get('app.bsky.feed.getPostThread', {
 				uri: post.uri,
-				href: postHref(post),
-				author: {
-					did: author.did,
-					handle: author.handle,
-					name: displayName(author),
-					// Labeled avatars fall back to the placeholder.
-					avatar: profileUi(author, 'media', session.moderation).blurs.length
-						? undefined
-						: author.avatar
-				},
-				text: record.text ?? '',
-				createdAt: record.createdAt ?? post.indexedAt,
-				replyCount: post.replyCount,
-				view: post,
-				// Below the loaded depth, the reply links to its own thread instead.
-				replies: level < THREAD_DEPTH ? nest(replies, op, level + 1) : undefined
+				depth: THREAD_DEPTH,
+				parentHeight: 0
+			}).then((r) => (isThread(r.thread) ? (r.thread.replies ?? []) : []));
+			requests.set(post.uri, request);
+			// A failure is reported, and tried again, when the replies are asked for.
+			request.catch(() => requests.delete(post.uri));
+		}
+		return request;
+	}
+	async function loadReplies(post: PostView) {
+		if (fetched.has(post.uri) || fetching.has(post.uri)) return;
+		fetching.add(post.uri);
+		try {
+			fetched.set(post.uri, await preloadReplies(post));
+		} catch (e) {
+			toast(errorMessage(e));
+		} finally {
+			fetching.delete(post.uri);
+		}
+	}
+
+	/** Replies nested under the post they answer. */
+	function nest(replies: unknown[] | undefined, op: string): Reply[] {
+		return ordered(replies, op).map((node) => {
+			const loaded = repliesOf(node);
+			const nested = loaded && nest(loaded, op);
+			return {
+				uri: node.post.uri,
+				post: node.post,
+				replies: nested,
+				fork: (nested?.length ?? 0) > 1
 			};
 		});
 	}
-	// Narrow screens run out of room sooner; deeper replies are one tap away.
+	// Narrow screens run out of room sooner; deeper branches are one tap away.
 	const narrow = new MediaQuery('max-width: 480px');
-	let tree = $derived(
-		root && settings.threadView === 'tree' ? nest(root.replies, root.post.author.did) : []
-	);
+	let nested = $derived(root ? nest(root.replies, root.post.author.did) : []);
+	// The two views only differ once some reply has been answered more than once.
+	const forks = (replies: Reply[]): boolean =>
+		replies.some((reply) => reply.fork || forks(reply.replies ?? []));
+	let forked = $derived(forks(nested));
+	let linear = $derived(forked && view === 'linear');
 
-	type Row = { post: PostView; lineAbove: boolean; lineBelow: boolean; more?: number };
-	/** Each top-level reply followed by its leading chain of replies. */
-	let branches = $derived.by(() => {
-		if (!root || settings.threadView === 'tree') return [];
-		const op = root.post.author.did;
-		return ordered(root.replies, op).map((reply) => {
-			const rows: Row[] = [];
-			let node: ThreadPost | undefined = reply;
-			for (let depth = 0; node && depth < 5; depth++) {
-				const children: ThreadPost[] = ordered(node.replies, op);
-				const next: ThreadPost | undefined = depth < 4 ? children[0] : undefined;
-				rows.push({
-					post: node.post,
-					lineAbove: depth > 0,
-					lineBelow: !!next,
-					// Deeper replies are one tap away.
-					more: !next && node.post.replyCount ? node.post.replyCount : undefined
-				});
-				node = next;
-			}
-			return { key: reply.post.uri, rows };
-		});
-	});
+	const CHAIN = 5;
+	/** How far each conversation has been read on, by its first reply. */
+	const lengths = new SvelteMap<string, number>();
+	/** A reply followed by the first answer at each step, as far as it has been read. */
+	function straight(reply: Reply, limit: number): Reply {
+		const next = reply.replies?.[0];
+		if (next && limit > 1) return { ...reply, fork: false, replies: [straight(next, limit - 1)] };
+		// The conversation goes on; the rest is shown in place when asked for.
+		return {
+			...reply,
+			fork: false,
+			replies: next ? undefined : reply.replies,
+			more: next && (reply.post.replyCount || reply.replies!.length)
+		};
+	}
+	let tree = $derived(
+		linear ? nested.map((reply) => straight(reply, lengths.get(reply.uri) ?? CHAIN)) : nested
+	);
+	/** Where a post sits in the conversation below a top-level reply. */
+	function place(uri: string) {
+		for (const top of nested) {
+			let length = 1;
+			for (let node: Reply | undefined = top; node; node = node.replies?.[0], length++)
+				if (node.uri === uri) return { top, node, length };
+		}
+	}
+	type Place = NonNullable<ReturnType<typeof place>>;
+	/** The post whose replies are missing from the next stretch of a conversation, if any. */
+	function missing({ node }: Place): PostView | undefined {
+		let end = node;
+		let left = CHAIN;
+		for (; end.replies?.[0] && left > 0; left--) end = end.replies[0];
+		return left > 0 && !end.replies && end.post.replyCount ? end.post : undefined;
+	}
+	async function more(post: PostView) {
+		const at = linear && place(post.uri);
+		if (!at) return loadReplies(post);
+		// What is already here may stop short of a full stretch; fetch the rest first.
+		const gap = missing(at);
+		if (gap) await loadReplies(gap);
+		lengths.set(at.top.uri, at.length + CHAIN);
+	}
+	function preload(post: PostView) {
+		const at = linear && place(post.uri);
+		const gap = at ? missing(at) : post;
+		if (gap) void preloadReplies(gap);
+	}
 
 	// A thread with hundreds of replies takes long enough to build that opening it would
 	// stall. Show the first few with the post, then add the rest between frames.
@@ -181,7 +238,7 @@
 	let budget = $derived(grown.uri === uri ? grown.count : first);
 	const size = (replies: Reply[]): number =>
 		replies.reduce((sum, reply) => sum + 1 + size(reply.replies ?? []), 0);
-	let total = $derived(size(tree) + branches.reduce((sum, branch) => sum + branch.rows.length, 0));
+	let total = $derived(size(tree));
 	$effect(() => {
 		if (budget >= total) return;
 		const next = { uri, count: budget + STEP };
@@ -210,20 +267,11 @@
 		return shown;
 	}
 	let shownTree = $derived(budget >= total ? tree : take(tree, { count: budget }));
-	let shownBranches = $derived.by(() => {
-		if (budget >= total) return branches;
-		let rows = 0;
-		return branches.filter(
-			(branch) => (rows += branch.rows.length) <= budget || rows === branch.rows.length
-		);
-	});
-
 	let localReplies = $derived(
 		publications.items.filter(
 			(entry) =>
 				entry.did === session.did &&
 				entry.replyTo?.uri === focused?.uri &&
-				!branches.some((branch) => branch.rows.some((row) => row.post.uri === entry.post.uri)) &&
 				!tree.some((reply) => reply.uri === entry.post.uri)
 		)
 	);
@@ -232,7 +280,8 @@
 	let ancestors = $state<HTMLElement>();
 	let positioned = '';
 	let restoring = false;
-	let arrived = false;
+	// A page opened directly is shown once the app is ready, after its navigation has ended.
+	let arrived = navigating.type === null;
 	beforeNavigate(() => {
 		arrived = false;
 	});
@@ -273,15 +322,10 @@
 	});
 
 	const sorts: { value: ThreadSort; label: string }[] = [
-		{ value: 'top', label: 'Top replies' },
-		{ value: 'oldest', label: 'Oldest first' },
-		{ value: 'newest', label: 'Newest first' }
+		{ value: 'top', label: 'Top' },
+		{ value: 'oldest', label: 'Oldest' },
+		{ value: 'newest', label: 'Newest' }
 	];
-
-	const views = [
-		{ value: 'tree', label: 'Threaded' },
-		{ value: 'linear', label: 'Linear' }
-	] as const;
 
 	async function setSort(value: ThreadSort) {
 		if (!session.signedIn) return;
@@ -305,35 +349,41 @@
 </svelte:head>
 
 <PageHeader title="Post">
-	{#if root && tree.length + branches.length > 0}
-		<Menu
-			label="Replies"
-			items={[
-				...views.map((option) => ({
-					label: option.label,
-					checked: option.value === settings.threadView,
-					onselect: () => saveSettings({ threadView: option.value })
-				})),
-				...(session.signedIn
-					? sorts.map((option, index) => ({
-							label: option.label,
-							checked: option.value === sort,
-							separated: index === 0,
-							onselect: () => setSort(option.value)
-						}))
-					: [])
-			]}
+	{#if forked}
+		<IconButton
+			label="Nest replies"
+			aria-pressed={view === 'tree'}
+			class={view === 'tree' ? 'text-accent-700 dark:text-accent-300' : ''}
+			onclick={() => setThreadView(threadKey, view === 'tree' ? 'linear' : 'tree')}
 		>
-			{#snippet trigger({ props })}
-				<Button {...props} variant="ghost" size="sm" class="gap-1 px-2.5 muted">
-					<span class="sr-only">Replies:</span>
-					{session.signedIn
-						? (sorts.find((option) => option.value === sort)?.label ?? 'Top replies')
-						: views.find((option) => option.value === settings.threadView)?.label}
-					<Icon img={ChevronDown} size={15} />
-				</Button>
-			{/snippet}
-		</Menu>
+			<Icon img={ListTree} size={18} />
+		</IconButton>
+	{/if}
+	{#if tree.length}
+		{#if session.signedIn}
+			<Menu
+				label="Sort replies"
+				items={sorts.map((option) => ({
+					label: option.label,
+					checked: option.value === sort,
+					onselect: () => setSort(option.value)
+				}))}
+			>
+				{#snippet trigger({ props })}
+					<Button {...props} variant="ghost" size="sm" class="gap-1 px-2.5 muted">
+						<span class="sr-only">Replies:</span>
+						{sorts.find((option) => option.value === sort)?.label ?? 'Top'}
+						<Icon img={ChevronDown} size={15} />
+					</Button>
+				{/snippet}
+			</Menu>
+		{/if}
+	{/if}
+	<!-- Last, so it stays put in the reader, where it is the only control. -->
+	{#if focused && numbers[focused.uri]}
+		<IconButton label="Read thread" href="{postHref(focused)}/thread">
+			<Icon img={ScrollText} size={18} />
+		</IconButton>
 	{/if}
 </PageHeader>
 
@@ -355,81 +405,55 @@
 				/>
 			{/each}
 		</div>
-		<div bind:this={anchor} data-thread-focus>
-			{#if isDeleted(focused.uri)}
-				<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>
-			{:else}
-				<PostAnchor
-					post={focused}
-					thread={numbers[focused.uri]}
-					lineAbove={parents.posts.length > 0}
+		<!-- Just tall enough for the post to reach the top bar, whatever is above it; a fixed
+		     height also keeps late replies from changing the available scroll range. -->
+		<div class="min-h-[calc(100dvh-3.5rem-env(safe-area-inset-top))]">
+			<div bind:this={anchor} data-thread-focus>
+				{#if isDeleted(focused.uri)}
+					<p class="border-b line px-4 py-10 text-center text-sm muted">This post was deleted.</p>
+				{:else}
+					<PostAnchor
+						post={focused}
+						thread={numbers[focused.uri]}
+						lineAbove={parents.posts.length > 0}
+						onreply={() => thread.reload()}
+					/>
+				{/if}
+			</div>
+
+			{#if session.profile && !focused.viewer?.replyDisabled && !isDeleted(focused.uri)}
+				<button
+					type="button"
+					class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
+					onclick={() => compose({ replyTo: focused, onpost: () => thread.reload() })}
+				>
+					<UserAvatar profile={session.profile} size={32} link={false} />
+					<span class="text-[15px] muted">Write your reply</span>
+				</button>
+			{/if}
+
+			{#each localReplies as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
+			{#if shownTree.length}
+				<ThreadTree
+					replies={shownTree}
+					{numbers}
+					loading={fetching}
+					onmore={more}
+					onpreload={preload}
 					onreply={() => thread.reload()}
+					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
 				/>
 			{/if}
+
+			{#if thread.error}
+				<div class="flex items-center justify-center gap-3 py-6 text-sm muted">
+					<p>{thread.error}</p>
+					<Button variant="secondary" size="sm" onclick={() => thread.reload()}>Try again</Button>
+				</div>
+			{:else if !root}
+				<Spinner />
+			{/if}
 		</div>
-
-		{#if session.profile && !focused.viewer?.replyDisabled && !isDeleted(focused.uri)}
-			<button
-				type="button"
-				class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
-				onclick={() => compose({ replyTo: focused, onpost: () => thread.reload() })}
-			>
-				<UserAvatar profile={session.profile} size={32} link={false} />
-				<span class="text-[15px] muted">Write your reply</span>
-			</button>
-		{/if}
-
-		{#each localReplies as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
-		{#if shownTree.length}
-			<div class="px-4 py-4">
-				<NestedComments
-					comments={shownTree}
-					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
-					postUrl={(reply) => reply.href}
-					profileUrl={(reply) => profileHref(reply.view.author)}
-				>
-					{#snippet content(reply)}<ThreadReply
-							post={reply.view}
-							thread={numbers[reply.uri]}
-						/>{/snippet}
-					{#snippet actions(reply)}<PostActions
-							post={reply.view}
-							onreply={() => thread.reload()}
-						/>{/snippet}
-				</NestedComments>
-			</div>
-		{/if}
-		{#each shownBranches as branch (branch.key)}
-			{#each branch.rows as row (row.post.uri)}
-				<PostItem
-					post={row.post}
-					context="view"
-					thread={numbers[row.post.uri]}
-					lineAbove={row.lineAbove}
-					lineBelow={row.lineBelow}
-					border={!row.more}
-				/>
-				{#if row.more}
-					<a
-						href={postHref(row.post)}
-						class="block border-b line py-2.5 pr-4 pl-[70px] text-sm action hover:underline"
-					>
-						Read {row.more} more {row.more === 1 ? 'reply' : 'replies'}
-					</a>
-				{/if}
-			{/each}
-		{/each}
-
-		{#if thread.error}
-			<div class="flex items-center justify-center gap-3 py-6 text-sm muted">
-				<p>{thread.error}</p>
-				<Button variant="secondary" size="sm" onclick={() => thread.reload()}>Try again</Button>
-			</div>
-		{:else if !root}
-			<Spinner />
-		{/if}
-		<!-- Also present for a seed: late replies must not change the available scroll range. -->
-		<div class="h-[100dvh]"></div>
 	</div>
 {:else if unavailable}
 	<p class="px-6 py-14 text-center text-sm muted">{unavailable}</p>

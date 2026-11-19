@@ -5,7 +5,8 @@
 	import { EventView } from '@atmo-dev/kit/events';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
-	import { EVENTS_HOST, eventAdapter, eventViewer, loadAttendees, loadEvent } from '#lib/events.js';
+	import { EVENTS_HOST } from '#lib/apps/events/api.js';
+	import { eventAdapter, eventViewer, loadAttendees, loadEvent } from '#lib/apps/events/view.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { restoreTheme } from '#lib/state/ui.svelte.js';

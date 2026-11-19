@@ -2,52 +2,49 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Icon, Input, Subheading, Tabs } from '@atmo-dev/kit';
-	import { Search } from '@sketchyicons/svelte';
+	import { Subheading, Tabs } from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
 	import FeedCard from '#lib/components/FeedCard.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import ProfileList from '#lib/components/ProfileList.svelte';
+	import RecentSearches from '#lib/components/RecentSearches.svelte';
+	import SearchBox from '#lib/components/SearchBox.svelte';
 	import SignedOut from '#lib/components/SignedOut.svelte';
 	import ProfileRow from '#lib/components/ProfileRow.svelte';
 	import { exploreQueries } from '#lib/prefetch.js';
+	import { readQuery } from '#lib/search-query.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
+	import { rememberPerson, rememberQuery } from '#lib/state/recent-searches.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { Profile } from '#lib/types.js';
 	import { compact } from '#lib/util/format.js';
 
 	let q = $derived(page.url.searchParams.get('q')?.trim() ?? '');
-	// Follows the query through navigation, and is editable in between.
-	let text = $derived(page.url.searchParams.get('q') ?? '');
 	// Post search needs an account; signed-out visitors start with people.
 	let tab = $state(session.signedIn ? 'top' : 'people');
-
-	function submit(event: SubmitEvent) {
-		event.preventDefault();
-		const value = text.trim();
-		void goto(value ? `/search?q=${encodeURIComponent(value)}` : '/search');
-	}
+	// Filters narrow posts; accounts and feeds are found by the query's words alone.
+	let words = $derived(readQuery(q, session.did ?? undefined).query ?? '');
 
 	let people = $derived(
 		pager(
-			`search-people:${q}`,
+			`search-people:${words}`,
 			() =>
 				new Pager<Profile>(async (cursor) => {
-					const r = await get('app.bsky.actor.searchActors', { q, cursor, limit: 30 });
+					const r = await get('app.bsky.actor.searchActors', { q: words, cursor, limit: 30 });
 					return { items: r.actors, cursor: r.cursor };
 				})
 		)
 	);
 	let feeds = $derived(
 		pager(
-			`search-feeds:${q}`,
+			`search-feeds:${words}`,
 			() =>
 				new Pager<AppBskyFeedDefs.GeneratorView>(async (cursor) => {
 					const r = await get('app.bsky.unspecced.getPopularFeedGenerators', {
-						query: q,
+						query: words,
 						cursor,
 						limit: 30
 					});
@@ -67,21 +64,13 @@
 <svelte:head><title>{q ? `${q} · ` : ''}Search · Atmo Social</title></svelte:head>
 
 <PageHeader root>
-	<form class="relative min-w-0 flex-[100]" role="search" onsubmit={submit}>
-		<Icon
-			img={Search}
-			size={17}
-			class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 muted"
-		/>
-		<Input
-			type="search"
-			bind:value={text}
-			placeholder="Search"
-			aria-label="Search"
-			enterkeyhint="search"
-			class="min-h-10 py-2 pl-9"
-		/>
-	</form>
+	<SearchBox
+		value={q}
+		onsearch={(value) => {
+			rememberQuery(value);
+			void goto(value ? `/search?q=${encodeURIComponent(value)}` : '/search');
+		}}
+	/>
 </PageHeader>
 
 {#if q}
@@ -98,8 +87,12 @@
 	>
 		{#snippet children(value)}
 			{#if value === tab}
-				{#if value === 'people'}
-					<ProfileList pager={people} filter empty="No accounts found" />
+				{#if (value === 'people' || value === 'feeds') && !words}
+					<p class="px-4 py-10 text-center text-sm muted">
+						Filters apply to posts. Add a word to search {value}.
+					</p>
+				{:else if value === 'people'}
+					<ProfileList pager={people} filter empty="No accounts found" onopen={rememberPerson} />
 				{:else if value === 'feeds'}
 					<InfiniteList pager={feeds} key={(feed) => feed.uri} empty="No feeds found">
 						{#snippet item(feed)}<FeedCard {feed} />{/snippet}
@@ -116,6 +109,7 @@
 		{/snippet}
 	</Tabs>
 {:else}
+	<RecentSearches />
 	{#if trends?.data?.trends.length}
 		<section class="border-b line py-4">
 			<Subheading class="px-4">Trending</Subheading>

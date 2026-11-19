@@ -16,8 +16,8 @@
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { parseAtUri } from '#lib/util/uri.js';
 	import * as TID from '@atcute/tid';
-	import { getExternal } from '../types.js';
-	import { getEvent, getViewerRsvp, goingFaces, RSVP, type RsvpStatus } from './api.js';
+	import { getExternal } from '../external.js';
+	import { eventHref, getEvent, getViewerRsvp, goingFaces, RSVP, type RsvpStatus } from './api.js';
 	import type { EventRef } from './index.js';
 
 	let { ref, fallback }: LinkEmbedProps<EventRef> = $props();
@@ -113,7 +113,7 @@
 {#if data}
 	<div data-no-nav class="rounded-ui border line p-3">
 		<a
-			href="/profile/{encodeURIComponent(ref.actor)}/event/{ref.rkey}"
+			href={eventHref(ref.actor, ref.rkey)}
 			data-sveltekit-preload-code="hover"
 			class="group/event grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[6rem_minmax(0,1fr)]"
 		>

@@ -10,8 +10,8 @@ type Options<T> = {
 	/** Keep the first page across reloads under this name. */
 	persist?: string;
 	/**
-	 * When a restored list turns out to be outdated while the reader is scrolled into it,
-	 * hold the new page in `pending` instead of swapping content under them.
+	 * When a restored list turns out to be outdated while it is on screen, hold the new page
+	 * in `pending` instead of swapping content under the reader.
 	 */
 	deferSwap?: boolean;
 };
@@ -25,9 +25,17 @@ export class Pager<T> {
 	error = $state<string | null>(null);
 	/** A newer first page waiting to be shown; see `deferSwap`. */
 	pending = $state.raw<Page<T> | null>(null);
+	/** Set by the view while the list is on screen. */
+	shown = false;
+	/** Views holding on to this list; it stays in the cache meanwhile. */
+	held = 0;
+	/** A restored snapshot that has not been compared with the network yet. */
+	#unchecked = false;
+	/** The cursor came with a restored snapshot and may no longer be accepted. */
+	#restored = false;
 	#cursor: string | undefined;
 	#generation = 0;
-	/** Showing a restored snapshot whose cursor is unknown. */
+	/** Showing a restored snapshot whose cursor is unknown, as older versions saved them. */
 	#stale = false;
 	#fetch: (cursor: string | undefined) => Promise<Page<T>>;
 	#options: Options<T>;
@@ -39,11 +47,18 @@ export class Pager<T> {
 		this.#fetch = fetch;
 		this.#options = typeof options === 'function' ? { key: options } : options;
 		const saved = this.#options.persist && persisted(`pager:${this.#options.persist}`);
-		const items = (saved && (saved.data as { items?: T[] }).items) || undefined;
-		if (items?.length) {
-			this.items = items;
+		const data = saved ? (saved.data as { items?: T[]; cursor?: string | null }) : undefined;
+		if (data?.items?.length) {
+			this.items = data.items;
 			this.loaded = true;
-			this.#stale = true;
+			// With its cursor, the restored list goes on from where it ends.
+			if (data.cursor === undefined) this.#stale = true;
+			else {
+				this.#cursor = data.cursor ?? undefined;
+				this.done = !data.cursor;
+				this.#restored = true;
+			}
+			this.#unchecked = true;
 			queueMicrotask(() => void this.revalidate());
 		}
 	}
@@ -60,7 +75,12 @@ export class Pager<T> {
 		this.loaded = true;
 		this.pending = null;
 		this.#stale = false;
-		if (this.#options.persist) persist(`pager:${this.#options.persist}`, { items: page.items });
+		this.#restored = false;
+		if (this.#options.persist)
+			persist(`pager:${this.#options.persist}`, {
+				items: page.items,
+				cursor: page.cursor ?? null
+			});
 	}
 
 	async more() {
@@ -88,17 +108,21 @@ export class Pager<T> {
 			this.items = [...this.items, ...items];
 			this.#cursor = page.cursor;
 			this.done = !page.cursor;
+			this.#restored = false;
 		} catch (e) {
 			if (generation !== this.#generation) return;
 			this.error = errorMessage(e);
+			// Trying again starts over from a fresh first page.
+			if (this.#restored) this.#stale = true;
 		} finally {
 			if (generation === this.#generation) this.loading = false;
 		}
+		// The view may have asked for the next page before the snapshot could be checked.
+		if (this.#unchecked && !this.loading) void this.revalidate();
 	}
 
 	/** Replace the list with a fresh first page. */
 	async refresh() {
-		if (this.pending) return this.#apply(this.pending);
 		const generation = ++this.#generation;
 		this.loading = true;
 		this.error = null;
@@ -114,6 +138,11 @@ export class Pager<T> {
 		}
 	}
 
+	/** Show the newer first page that was held back. */
+	swap() {
+		if (this.pending) this.#apply(this.pending);
+	}
+
 	/**
 	 * Quietly bring a shown list up to date. Unlike `refresh`, a failure keeps what is on
 	 * screen, and with `deferSwap` a changed page waits for the reader.
@@ -121,6 +150,7 @@ export class Pager<T> {
 	async revalidate(force = false) {
 		if (this.pending) return force ? this.#apply(this.pending) : undefined;
 		if (this.loading) return;
+		this.#unchecked = false;
 		const generation = ++this.#generation;
 		this.loading = true;
 		try {
@@ -131,7 +161,10 @@ export class Pager<T> {
 				!key ||
 				!page.items.length !== !this.items.length ||
 				(page.items.length > 0 && key(page.items[0]) !== key(this.items[0]));
-			if (!force && changed && this.#options.deferSwap && scrollY > 400) this.pending = page;
+			const defer = !force && this.#options.deferSwap;
+			if (defer && changed && this.shown) this.pending = page;
+			// Nothing newer: what has been read on to stays.
+			else if (defer && !changed && this.items.length > page.items.length) this.#stale = false;
 			else this.#apply(page);
 		} catch (e) {
 			if (generation !== this.#generation) return;
@@ -156,7 +189,12 @@ export function pager<T>(key: string, create: () => Pager<T>): Pager<T> {
 	if (hit) cache.delete(key);
 	else hit = create();
 	cache.set(key, hit);
-	if (cache.size > LIMIT) cache.delete(cache.keys().next().value!);
+	if (cache.size > LIMIT)
+		for (const [old, entry] of cache)
+			if (!entry.held) {
+				cache.delete(old);
+				break;
+			}
 	return hit;
 }
 export function dropPagers(prefix = '') {

@@ -1,8 +1,12 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
-import { get } from './api.js';
+import { ApiError, get } from './api.js';
 import { matchesLocalFeed, type FeedRules } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
 import { Pager, pager, type Page } from './state/pager.svelte.js';
+import { readQuery } from './search-query.js';
+import type { Source } from './library/doc.js';
+import { libraryPage } from './state/library.svelte.js';
+import { session } from './state/session.svelte.js';
 
 export type FeedItem = AppBskyFeedDefs.FeedViewPost;
 type PostView = AppBskyFeedDefs.PostView;
@@ -16,6 +20,8 @@ export type FeedSource =
 	| { type: 'search'; q: string; sort: 'top' | 'latest' }
 	| { type: 'quotes'; uri: string }
 	| { type: 'bookmarks' }
+	/** The account's own saved, liked, written or reposted posts, searched on this device. */
+	| { type: 'library'; source: Source; q: string }
 	/** A feed made on this device; `rev` changes when it is edited. */
 	| { type: 'local'; id: string; rev: number };
 
@@ -24,8 +30,34 @@ export const sourceKey = (s: FeedSource) => `feed:${Object.values(s).join('|')}`
 const wrap = (posts: PostView[]): FeedItem[] => posts.map((post) => ({ post }));
 const LIMIT = 30;
 
+// Set once an AppView turns out not to offer the search that takes filters as parameters.
+let legacySearch = false;
+
+/** Search posts; filters written in the query (see search-query.ts) become parameters. */
+async function searchPosts(q: string, sort: 'top' | 'latest', cursor: string | undefined) {
+	const legacy = () => get('app.bsky.feed.searchPosts', { q, sort, limit: 25, cursor });
+	if (legacySearch) return legacy();
+	try {
+		return await get('app.bsky.feed.searchPostsV2', {
+			...readQuery(q, session.did ?? undefined),
+			sort: sort === 'latest' ? 'recent' : 'top',
+			// Without this only recent posts are searched, and older dates find nothing.
+			allTime: true,
+			limit: 25,
+			cursor
+		});
+	} catch (error) {
+		// The two searches' cursors differ, so only a first page can change over.
+		const unsupported =
+			error instanceof ApiError && (error.status === 501 || error.error === 'MethodNotImplemented');
+		if (!unsupported || cursor) throw error;
+		legacySearch = true;
+		return legacy();
+	}
+}
+
 async function fetchPage(
-	source: Exclude<FeedSource, { type: 'local' }>,
+	source: Exclude<FeedSource, { type: 'local' | 'library' }>,
 	cursor: string | undefined
 ): Promise<Page<FeedItem>> {
 	switch (source.type) {
@@ -60,12 +92,7 @@ async function fetchPage(
 			return { items: r.feed, cursor: r.cursor };
 		}
 		case 'search': {
-			const r = await get('app.bsky.feed.searchPosts', {
-				q: source.q,
-				sort: source.sort,
-				limit: 25,
-				cursor
-			});
+			const r = await searchPosts(source.q, source.sort, cursor);
 			return { items: wrap(r.posts), cursor: r.cursor };
 		}
 		case 'quotes': {
@@ -149,6 +176,27 @@ export function feedPager(source: FeedSource): Pager<FeedItem> {
 				(cursor) => (feed ? fetchLocalPage(feed, cursor) : Promise.resolve({ items: [] })),
 				{ key: rowKey, id: rowKey }
 			);
+		});
+	}
+	if (source.type === 'library') {
+		// Shown from this device at once; the posts as they are now replace them as they arrive.
+		return pager(sourceKey(source), () => {
+			const list: Pager<FeedItem> = new Pager(
+				(cursor) =>
+					libraryPage(source.source, source.q, session.did ?? '', cursor, (posts, lost) => {
+						const fresh = new Map<string, PostView>(posts.map((post) => [post.uri, post]));
+						const gone = new Set(lost);
+						list.update((items) =>
+							items.flatMap((item) => {
+								if (gone.has(item.post.uri)) return [];
+								const post = fresh.get(item.post.uri);
+								return [post ? { ...item, post } : item];
+							})
+						);
+					}),
+				{ key: rowKey, id: rowKey }
+			);
+			return list;
 		});
 	}
 	// Timelines the reader returns to start from their last state after a reload.

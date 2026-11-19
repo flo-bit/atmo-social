@@ -1,0 +1,206 @@
+import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
+import { resolveDid } from '#lib/api.js';
+import { Pager, pager } from '#lib/state/pager.svelte.js';
+
+// Events are read from atmo.rsvp's public index, which also aggregates RSVPs.
+export const EVENTS_HOST = 'https://atmo.rsvp';
+/** Sites whose event links (`/p/{actor}/e/{rkey}`) are shown as events. */
+export const EVENT_HOSTS = ['atmo.rsvp'];
+export const EVENT = 'community.lexicon.calendar.event';
+export const RSVP = 'community.lexicon.calendar.rsvp';
+export type RsvpStatus = 'going' | 'interested' | 'notgoing';
+
+type RsvpRecord = { uri: string; did?: string; value?: { status?: string; createdAt?: string } };
+type ProfileRecord = {
+	did: string;
+	handle?: string;
+	value?: { displayName?: string; avatar?: { ref?: { $link?: string } } };
+};
+export type EventResponse = {
+	uri: string;
+	cid: string;
+	did: string;
+	rkey: string;
+	value: Record<string, any>;
+	rsvpsGoingCount?: number;
+	rsvpsInterestedCount?: number;
+	rsvps?: Record<string, RsvpRecord[]>;
+	profiles?: ProfileRecord[];
+};
+
+export async function xrpc<T>(
+	method: string,
+	params: Record<string, string | number | boolean>
+): Promise<T> {
+	const search = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+	const res = await fetch(`${EVENTS_HOST}/xrpc/${method}?${search}`);
+	const body = await res.json().catch(() => ({}));
+	if (!res.ok || body.error) throw new Error(body.message || body.error || 'Event unavailable');
+	return body as T;
+}
+
+export async function getEvent(actor: string, rkey: string): Promise<EventResponse> {
+	const did = await resolveDid(actor);
+	return xrpc('rsvp.atmo.event.getRecord', {
+		uri: `at://${did}/${EVENT}/${rkey}`,
+		hydrateRsvps: 8,
+		profiles: true
+	});
+}
+
+/** The viewer's own answer, if any. */
+export async function getViewerRsvp(
+	viewer: string,
+	eventUri: string
+): Promise<{ uri: string; status: RsvpStatus } | null> {
+	const { records } = await xrpc<{ records: RsvpRecord[] }>('rsvp.atmo.rsvp.listRecords', {
+		actor: viewer,
+		subjectUri: eventUri
+	});
+	const record = records[0];
+	const status = record?.value?.status?.split('#')[1] as RsvpStatus | undefined;
+	return record && status ? { uri: record.uri, status } : null;
+}
+
+/** People going, most recent answer first, for those whose profile came with the event. */
+export function goingFaces(event: EventResponse) {
+	const profiles = new Map((event.profiles ?? []).map((p) => [p.did, p]));
+	const going = event.rsvps?.going ?? event.rsvps?.[`${RSVP}#going`] ?? [];
+	const at = (rsvp: RsvpRecord) => Date.parse(rsvp.value?.createdAt ?? '') || 0;
+	return [...going]
+		.sort((a, b) => at(b) - at(a))
+		.flatMap((rsvp) => {
+			// The author is the repo in the record's address.
+			const profile = profiles.get(rsvp.did ?? rsvp.uri.split('/')[2]);
+			const blob = profile?.value?.avatar?.ref?.$link;
+			return profile
+				? [
+						{
+							did: profile.did,
+							handle: profile.handle ?? profile.did,
+							displayName: profile.value?.displayName,
+							avatar: blob
+								? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${blob}@jpeg`
+								: undefined
+						}
+					]
+				: [];
+		});
+}
+
+type Blob = { ref?: { $link?: string } };
+export type Profile = {
+	did: string;
+	handle?: string;
+	value?: { displayName?: string; avatar?: Blob };
+};
+export type Rsvp = {
+	did: string;
+	rkey?: string;
+	value?: { status?: string; subject?: { uri?: string } };
+};
+export type Indexed = {
+	uri: string;
+	cid?: string;
+	did: string;
+	rkey: string;
+	value?: Record<string, any>;
+	rsvps?: Record<string, Rsvp[]>;
+	rsvpsCount?: number;
+	rsvpsGoingCount?: number;
+	rsvpsInterestedCount?: number;
+	rsvpsNotgoingCount?: number;
+	profiles?: Profile[];
+};
+
+export const avatar = (profile?: Profile) => {
+	const cid = profile?.value?.avatar?.ref?.$link;
+	return cid && profile
+		? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${cid}@jpeg`
+		: undefined;
+};
+
+/** An indexed event in the shape Kit's event components take. */
+export function flatten(record: Indexed): FlatEventRecord | null {
+	if (!record.value?.startsAt) return null;
+	const { uri, cid, did, rkey, rsvps, rsvpsCount } = record;
+	const { rsvpsGoingCount, rsvpsInterestedCount, rsvpsNotgoingCount } = record;
+	return {
+		...record.value,
+		...{ uri, cid: cid ?? null, did, rkey, rsvps, rsvpsCount },
+		...{ rsvpsGoingCount, rsvpsInterestedCount, rsvpsNotgoingCount }
+	} as FlatEventRecord;
+}
+
+/** An event's page in this app. */
+export const eventHref = (actor: string, rkey: string) =>
+	`/profile/${encodeURIComponent(actor)}/event/${encodeURIComponent(rkey)}`;
+
+/** Over: its end has passed, or its start when it names no end. */
+export const eventPast = (event: FlatEventRecord) =>
+	Date.parse(event.endsAt ?? event.startsAt) < Date.now();
+
+export type EventList = 'popular' | 'hosting' | 'going';
+
+/** A list of events: popular upcoming ones, or those an account hosts or answered. */
+export const eventList = (list: EventList, did = '') =>
+	pager(
+		`events:${list}:${did}`,
+		() =>
+			new Pager<FlatEventRecord>(
+				async (cursor) => {
+					type Page<T> = { records: T[]; cursor?: string };
+					if (list === 'going') {
+						// The index orders answers by when they were given, so read them all (within
+						// reason) and order by the events' dates here.
+						const events = new Map<string, FlatEventRecord>();
+						let next: string | undefined;
+						for (let request = 0; request < 10; request++) {
+							const found = await xrpc<Page<Rsvp & { event?: Indexed }>>(
+								'rsvp.atmo.rsvp.listRecords',
+								{ limit: 100, actor: did, hydrateEvent: true, ...(next ? { cursor: next } : {}) }
+							);
+							for (const rsvp of found.records) {
+								const event =
+									rsvp.event && /#(going|interested)$/.test(rsvp.value?.status ?? '')
+										? flatten(rsvp.event)
+										: null;
+								// An account can hold several answers to one event.
+								if (event && !events.has(event.uri)) events.set(event.uri, event);
+							}
+							next = found.cursor;
+							if (!next) break;
+						}
+						const starts = (event: FlatEventRecord) => Date.parse(event.startsAt);
+						const all = [...events.values()];
+						return {
+							items: [
+								// What is coming, soonest first; then what has been, latest first.
+								...all.filter((event) => !eventPast(event)).sort((a, b) => starts(a) - starts(b)),
+								...all.filter(eventPast).sort((a, b) => starts(b) - starts(a))
+							]
+						};
+					}
+					const page = { limit: 30, ...(cursor ? { cursor } : {}) };
+					const found =
+						list === 'hosting'
+							? await xrpc<Page<Indexed>>('rsvp.atmo.event.listRecords', {
+									...page,
+									actor: did,
+									sort: 'startsAt',
+									order: 'desc'
+								})
+							: await xrpc<Page<Indexed>>('rsvp.atmo.event.listDiscoverable', {
+									...page,
+									startsAtMin: new Date().toISOString(),
+									sort: 'rsvpsGoingCount',
+									order: 'desc'
+								});
+					return {
+						items: found.records.flatMap((record) => flatten(record) ?? []),
+						cursor: found.cursor
+					};
+				},
+				(event) => event.uri
+			)
+	);
