@@ -261,9 +261,7 @@
 	let custom = $derived(customPages.find((entry) => path.replace(/\/$/, '') === entry.href));
 	let bare = $derived((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true));
 	let wide = $derived(
-		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) ||
-			/^\/pages\/[^/]+\/?$/.test(path) ||
-			path.startsWith('/lab/')
+		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) || /^\/pages\/[^/]+\/?$/.test(path)
 	);
 	$effect(() => {
 		if (!immersive) return hideChromeOnScroll();

@@ -3,8 +3,7 @@ const DATABASES = [
 	'atmo-social-cache',
 	'atmo-social-drafts',
 	'atmo-social-repo',
-	'atmo-social-library',
-	'atmo-social-embeddings'
+	'atmo-social-library'
 ];
 const connections = new Map<string, Promise<IDBDatabase>>();
 let resetting = false;
