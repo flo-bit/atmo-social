@@ -318,8 +318,9 @@ class Session {
 		const did = this.did;
 		if (!did || this.#busy()) return;
 		// Switching first avoids passing through the signed-out app.
-		if (await this.#fallback(did)) await auth.logout({ did });
-		else await auth.logout();
+		await this.#fallback(did);
+		// By identifier: the account on screen, whatever another tab has selected meanwhile.
+		await auth.logout({ did });
 	}
 }
 
