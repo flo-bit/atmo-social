@@ -4,6 +4,9 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
+  # Pulled in by @huggingface/transformers for Node; the browser build needs neither.
+  onnxruntime-node: false
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@atmo-dev/kit@0.18.0'
   - '@svelte-atproto/oauth@0.5.0'

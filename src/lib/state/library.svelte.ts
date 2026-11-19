@@ -1,7 +1,8 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { get, requestAccount } from '../api.js';
 import { openDeviceDatabase } from '../device.js';
-import { SOURCES, toDoc, type Source } from '../library/doc.js';
+import { SOURCES, toDoc, type Doc, type Source } from '../library/doc.js';
+import { EMBEDDINGS } from '../library/embed/models.js';
 import type { Change, Counts, Ref } from '../library/index.js';
 import {
 	accountRange,
@@ -302,6 +303,25 @@ export async function libraryPage(
 	};
 }
 
+/** Every post kept for an account, the most recently liked, saved or written first. */
+export async function libraryDocs(did: string): Promise<Doc[]> {
+	const db = await openDeviceDatabase(DATABASE, upgrade, VERSION);
+	const tx = db.transaction(['docs', 'refs']);
+	const all = <T>(store: string) =>
+		new Promise<T[]>((resolve, reject) => {
+			const request = tx.objectStore(store).getAll(accountRange(did));
+			request.onsuccess = () => resolve(request.result as T[]);
+			request.onerror = () => reject(request.error);
+		});
+	const [docs, refs] = await Promise.all([all<Doc>('docs'), all<Ref>('refs')]);
+	const latest = new Map<string, number>();
+	for (const ref of refs)
+		if (!ref.off) latest.set(ref.uri, Math.max(latest.get(ref.uri) ?? 0, ref.at));
+	return docs
+		.filter((doc) => latest.has(doc.uri))
+		.sort((a, b) => latest.get(b.uri)! - latest.get(a.uri)!);
+}
+
 /** Removes everything kept for an account, e.g. when it signs out. */
 export async function wipeLibrary(did: string) {
 	if (running?.did === did) stopLibrary();
@@ -309,6 +329,13 @@ export async function wipeLibrary(did: string) {
 		const db = await openDeviceDatabase(DATABASE, upgrade, VERSION);
 		const tx = db.transaction(STORES, 'readwrite');
 		for (const store of STORES) tx.objectStore(store).delete(accountRange(did));
+	} catch {
+		/* nothing stored */
+	}
+	try {
+		// Vectors worked out from its posts, where semantic search was tried.
+		const db = await openDeviceDatabase(EMBEDDINGS, (made) => made.createObjectStore('vectors'));
+		db.transaction('vectors', 'readwrite').objectStore('vectors').delete(accountRange(did));
 	} catch {
 		/* nothing stored */
 	}

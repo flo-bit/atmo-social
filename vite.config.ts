@@ -30,6 +30,20 @@ export default defineConfig({
 		strictPort: true,
 		fs: { allow: [searchForWorkspaceRoot(process.cwd()), kitRoot, oauthRoot] }
 	},
+	// The semantic search trial runs models with onnxruntime, whose 26 MB runtime the bundler
+	// would copy into the build: more than a static host accepts per file (25 MB here), and
+	// unused, since the library fetches the runtime from its CDN and keeps it in the browser.
+	worker: {
+		plugins: () => [
+			{
+				name: 'omit-onnx-runtime',
+				generateBundle(_, bundle) {
+					for (const name of Object.keys(bundle))
+						if (/ort-wasm[^/]*\.wasm$/.test(name)) delete bundle[name];
+				}
+			}
+		]
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({
