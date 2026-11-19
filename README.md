@@ -8,14 +8,22 @@ service directly from the browser; there is no server component.
 
 - Home with pinned feed tabs and Following-feed preferences
 - Posts with images, video, link cards, quotes and record cards; likes, reposts, quotes,
-  replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting
+  replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting; replies
+  written under the post they answer on wide screens; a thread's author can hide a reply for
+  everyone, and an author can take their post out of someone's quote of it
 - Threads with ancestors and replies nested under the post they answer (indented only where a
   post is answered more than once), foldable branches, reply sorting, a linear view that can be
   chosen per thread, further replies loaded in place, and an author's own thread read as one post
 - Composer with threads, mentions, links, tags, up to ten images (gallery beyond four) with
   descriptions, video with captions, GIFs, emoji, link previews, quotes, post languages,
   reply and quote rules with saved defaults, content warnings, drafts, and drag, drop and paste
-- Profiles with tabs, follow/mute/block, list membership, editing and messaging
+- Profiles with tabs, follow/mute/block, list membership, editing and messaging, notifications
+  for a followed account's posts where it allows them, and a preview card when the mouse rests
+  on a name, picture or mention
+- Keyboard shortcuts: J/K between posts, L, R, T, Q and B on the one in focus, N for a new post,
+  / for search, ? for the list
+- Photos and videos lose their embedded location, camera and time before upload
+  (`src/lib/strip-metadata.ts`), without being re-encoded
 - Search (posts, people, feeds) with post filters typed into the query or picked from the list
   under the field (`from:`, `mentions:`, `since:`, `until:`, `lang:`, `domain:`, `has:media`,
   `has:video`, `is:reply`, `#tag`, `-` to exclude), recent searches and accounts opened from search

@@ -34,6 +34,23 @@ export function compose(
 	composer.open = true;
 }
 
+/** The post with a reply being written under it, by the key of the actions row that shows it. */
+export const inlineReply = $state<{ key: string | null }>({ key: null });
+/**
+ * Reply to a post: under the post itself where there is room, in the composer dialog on a
+ * small screen, where the dialog follows the on-screen keyboard.
+ */
+export function startReply(key: string, post: PostView, onpost?: (uri: string) => void) {
+	if (!session.require() || post.viewer?.replyDisabled) return;
+	if (matchMedia('(width < 40rem)').matches) compose({ replyTo: post, onpost });
+	else inlineReply.key = key;
+}
+/** The key a post's main reply field goes by, for controls outside its actions row. */
+export const anchorReplyKey = (uri: string) => `anchor:${uri}`;
+
+/** The list of keyboard shortcuts. */
+export const shortcuts = $state({ open: false });
+
 export const lightbox = $state<{ open: boolean; photos: Photo[]; index: number }>({
 	open: false,
 	photos: [],

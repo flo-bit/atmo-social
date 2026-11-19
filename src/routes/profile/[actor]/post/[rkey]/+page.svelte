@@ -19,13 +19,15 @@
 	import { setPref, type ThreadSort } from '#lib/state/prefs.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { isDeleted } from '#lib/state/shadow.svelte.js';
+	import { isDeleted, isReplyHidden } from '#lib/state/shadow.svelte.js';
 	import { publications } from '#lib/state/publications.svelte.js';
 	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import {
+		anchorReplyKey,
 		chromeNavigated,
-		compose,
+		inlineReply,
+		startReply,
 		setThreadView,
 		settings,
 		threadViews
@@ -97,11 +99,27 @@
 		return out;
 	});
 
+	// Replies the thread's author hid for everyone stay out until asked for.
+	let showHidden = $state(false);
+	const hiddenIn = (replies: unknown[] | undefined): number =>
+		(replies ?? [])
+			.filter(isThread)
+			.reduce(
+				(sum, r) =>
+					sum +
+					(isDeleted(r.post.uri) ? 0 : isReplyHidden(r.post.uri) ? 1 : hiddenIn(repliesOf(r))),
+				0
+			);
+	let hiddenCount = $derived(root ? hiddenIn(root.replies) : 0);
+
 	function ordered(replies: unknown[] | undefined, op: string): ThreadPost[] {
 		const visible = (replies ?? [])
 			.filter(isThread)
 			.filter(
-				(r) => !isDeleted(r.post.uri) && !postUi(r.post, 'view', session.moderation).filters.length
+				(r) =>
+					!isDeleted(r.post.uri) &&
+					(showHidden || !isReplyHidden(r.post.uri)) &&
+					!postUi(r.post, 'view', session.moderation).filters.length
 			);
 		const rank = (r: ThreadPost) =>
 			r.post.author.did === op ? 0 : r.post.author.did === session.did ? 1 : 2;
@@ -421,11 +439,11 @@
 				{/if}
 			</div>
 
-			{#if session.profile && !focused.viewer?.replyDisabled && !isDeleted(focused.uri)}
+			{#if session.profile && !focused.viewer?.replyDisabled && !isDeleted(focused.uri) && inlineReply.key !== anchorReplyKey(focused.uri)}
 				<button
 					type="button"
 					class="flex w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess"
-					onclick={() => compose({ replyTo: focused, onpost: () => thread.reload() })}
+					onclick={() => startReply(anchorReplyKey(focused.uri), focused, () => thread.reload())}
 				>
 					<UserAvatar profile={session.profile} size={32} link={false} />
 					<span class="text-[15px] muted">Write your reply</span>
@@ -443,6 +461,20 @@
 					onreply={() => thread.reload()}
 					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
 				/>
+			{/if}
+
+			{#if hiddenCount}
+				<div class="flex justify-center py-4">
+					<Button
+						variant="ghost"
+						size="sm"
+						class="muted"
+						onclick={() => (showHidden = !showHidden)}
+					>
+						{showHidden ? 'Hide' : 'Show'}
+						{hiddenCount} hidden {hiddenCount === 1 ? 'reply' : 'replies'}
+					</Button>
+				</div>
 			{/if}
 
 			{#if thread.error}

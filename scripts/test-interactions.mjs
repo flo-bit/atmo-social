@@ -1091,3 +1091,386 @@ test('searches and accounts opened from search are kept, offered again and remov
 		await browser.close();
 	}
 });
+
+test('a reply is written under its post on a wide screen, and in the dialog on a small one', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		const row = page.locator('[data-home-view] article', { hasText: 'Post post-2' }).first();
+		await row.getByRole('button', { name: /^Reply/ }).click();
+		const field = row.locator('[data-inline-reply]');
+		await field.getByRole('combobox', { name: 'Post text', exact: true }).fill('Right here');
+		assert.equal(await page.getByRole('dialog').count(), 0);
+		// Writing in the field does not open the post it is under.
+		assert.equal(new URL(page.url()).pathname, '/');
+		await field.getByRole('button', { name: 'Reply', exact: true }).click();
+		await field.waitFor({ state: 'detached' });
+		assert.equal(state.writes.length, 1);
+		assert.equal(state.writes[0].record.text, 'Right here');
+		assert.equal(state.writes[0].record.reply.parent.uri, posts[2].uri);
+		// Another post's field takes the place of one left open.
+		await row.getByRole('button', { name: /^Reply/ }).click();
+		const other = page.locator('[data-home-view] article', { hasText: 'Post post-3' }).first();
+		await other.getByRole('button', { name: /^Reply/ }).click();
+		await other.locator('[data-inline-reply]').waitFor();
+		assert.equal(await page.locator('[data-inline-reply]').count(), 1);
+		await page.screenshot({ path: '/tmp/atmo-interactions-inline-reply.png' });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+	const small = await open({ signedIn: true, mobile: true });
+	try {
+		const row = small.page.locator('[data-home-view] article', { hasText: 'Post post-2' }).first();
+		await row.getByRole('button', { name: /^Reply/ }).click();
+		await small.page.getByRole('dialog', { name: 'Reply', exact: true }).waitFor();
+		assert.equal(await small.page.locator('[data-inline-reply]').count(), 0);
+		assert.deepEqual(small.errors, []);
+	} finally {
+		await small.browser.close();
+	}
+});
+
+test('the keyboard moves between posts and acts on the one in focus', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		const focusedPost = () =>
+			page.evaluate(() => document.activeElement?.getAttribute('data-post-uri'));
+		await page.keyboard.press('j');
+		assert.equal(await focusedPost(), posts[0].uri);
+		await page.keyboard.press('j');
+		await page.keyboard.press('j');
+		await page.keyboard.press('k');
+		assert.equal(await focusedPost(), posts[1].uri);
+		// The post moved to rests under the top bar, not behind it.
+		const top = await page.evaluate(() => document.activeElement.getBoundingClientRect().top);
+		assert.ok(top >= 0 && top < 120, `post at ${top}`);
+		await page.keyboard.press('l');
+		await page.waitForFunction(() => document.activeElement.querySelector('[aria-pressed=true]'));
+		assert.equal(state.writes[0].collection, 'app.bsky.feed.like');
+		assert.equal(state.writes[0].record.subject.uri, posts[1].uri);
+		// R opens the reply field; typing there is typing, not shortcuts.
+		await page.keyboard.press('r');
+		const field = page.locator('[data-inline-reply]');
+		await field.getByRole('combobox', { name: 'Post text', exact: true }).waitFor();
+		await page.keyboard.type('jkl?');
+		assert.equal(state.writes.length, 1);
+		assert.equal(await field.getByRole('combobox').innerText(), 'jkl?');
+		await field.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard', exact: true }).click();
+		await field.waitFor({ state: 'detached' });
+		// The list of shortcuts, and that nothing behind it takes keys meanwhile.
+		await page.locator('[data-home-view] article').nth(1).focus();
+		await page.keyboard.press('?');
+		const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+		await list.waitFor();
+		await page.screenshot({ path: '/tmp/atmo-interactions-shortcuts.png' });
+		await page.keyboard.press('l');
+		assert.equal(state.writes.length, 1);
+		await page.keyboard.press('Escape');
+		await list.waitFor({ state: 'hidden' });
+		await page.locator('[data-home-view] article').nth(1).focus();
+		await page.keyboard.press('/');
+		await page.waitForURL('**/search');
+		await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox');
+		await page.keyboard.type('n/');
+		assert.equal(await page.getByRole('combobox', { name: /Search/ }).inputValue(), 'n/');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('resting on a name shows who it is, and a press puts the card away', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		await page.route(/\/xrpc\/app\.bsky\.actor\.getProfile\b/, (route) =>
+			route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({
+					...author,
+					description: 'Writes test posts. See @me.test',
+					followersCount: 1200,
+					followsCount: 34,
+					viewer: { followedBy: 'at://did:plc:author/app.bsky.graph.follow/1' }
+				})
+			})
+		);
+		const name = page.locator('[data-home-view] article a[href="/profile/author.test"]').nth(1);
+		const card = page.locator('[data-hover-card]');
+		// Passing over a name opens nothing.
+		await name.hover();
+		await page.mouse.move(5, 5);
+		await wait(700);
+		assert.equal(await card.count(), 0);
+		await name.hover();
+		await card.waitFor();
+		assert.match(await card.innerText(), /Author[\s\S]*@author\.test[\s\S]*1\.2K\s+followers/);
+		await card.getByRole('button', { name: 'Follow back', exact: true }).waitFor();
+		const [link, box] = await Promise.all([name.boundingBox(), card.boundingBox()]);
+		assert.ok(box.y >= link.y + link.height && box.x + box.width <= 1200, 'card under the name');
+		await page.screenshot({ path: '/tmp/atmo-interactions-hover-card.png' });
+		// The pointer can move onto the card, whose own links open no second card.
+		await card.getByRole('button', { name: 'Follow back' }).hover();
+		await wait(400);
+		assert.equal(await card.count(), 1);
+		await page.mouse.move(5, 5);
+		await card.waitFor({ state: 'detached' });
+		await name.hover();
+		await card.waitFor();
+		await page.mouse.wheel(0, 200);
+		await card.waitFor({ state: 'detached' });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a thread author hides a reply for everyone and takes their post out of a quote', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		const mine = { ...post('mine', 'My thread'), uri: `at://${me.did}/app.bsky.feed.post/mine` };
+		mine.author = me;
+		const reply = (id, text, extra = {}) => {
+			const view = post(id, text);
+			view.record.reply = { root: { uri: mine.uri, cid: mine.cid }, parent: mine };
+			return { ...view, ...extra };
+		};
+		const quoting = reply('quoting', 'Look at this', {
+			embed: {
+				$type: 'app.bsky.embed.record#view',
+				record: {
+					$type: 'app.bsky.embed.record#viewRecord',
+					uri: mine.uri,
+					cid: mine.cid,
+					author: me,
+					value: mine.record,
+					indexedAt: date
+				}
+			}
+		});
+		const node = (view, replies = []) => ({
+			$type: 'app.bsky.feed.defs#threadViewPost',
+			post: view,
+			replies
+		});
+		// The thread's rules already hide one reply, and limit who may answer.
+		mine.threadgate = {
+			record: {
+				$type: 'app.bsky.feed.threadgate',
+				post: mine.uri,
+				allow: [],
+				hiddenReplies: [`at://${author.did}/app.bsky.feed.post/hidden`],
+				createdAt: date
+			}
+		};
+		const records = {
+			'app.bsky.feed.threadgate': { value: mine.threadgate.record, cid: 'bafygate' }
+		};
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) =>
+			route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({
+					thread: node(mine, [
+						node(reply('rude', 'A rude reply')),
+						node(reply('hidden', 'Hidden earlier')),
+						node(quoting)
+					])
+				})
+			})
+		);
+		await page.route(
+			/\/xrpc\/com\.atproto\.repo\.(getRecord|putRecord|deleteRecord)\b/,
+			(route) => {
+				const url = new URL(route.request().url());
+				const json = (body, status = 200) =>
+					route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+				if (url.pathname.endsWith('getRecord')) {
+					const found = records[url.searchParams.get('collection')];
+					return found
+						? json({ uri: 'at://x', ...found })
+						: json({ error: 'RecordNotFound', message: 'none' }, 400);
+				}
+				const input = route.request().postDataJSON();
+				state.writes.push({ ...input, method: url.pathname.split('.').at(-1) });
+				return json({ uri: 'at://x', cid: 'bafynew' });
+			}
+		);
+		await page
+			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
+			.first()
+			.click();
+		const tree = page.locator('[data-thread-view]');
+		await tree.getByText('A rude reply').waitFor();
+		// A reply hidden before is out of the thread until asked for.
+		assert.equal(await tree.getByText('Hidden earlier').count(), 0);
+		const more = (text) =>
+			tree.locator('article', { hasText: text }).getByRole('button', { name: 'More' });
+		await more('A rude reply').click();
+		await page.getByRole('menuitem', { name: 'Hide reply for everyone' }).click();
+		await tree.getByText('A rude reply').waitFor({ state: 'detached' });
+		const gate = state.writes.at(-1);
+		assert.equal(gate.method, 'putRecord');
+		assert.equal(gate.collection, 'app.bsky.feed.threadgate');
+		assert.equal(gate.rkey, 'mine');
+		assert.equal(gate.swapRecord, 'bafygate');
+		// Who may reply stays as it was; the reply joins the one hidden before.
+		assert.deepEqual(gate.record.allow, []);
+		assert.deepEqual(gate.record.hiddenReplies, [
+			`at://${author.did}/app.bsky.feed.post/hidden`,
+			`at://${author.did}/app.bsky.feed.post/rude`
+		]);
+		await page.getByRole('button', { name: 'Show 2 hidden replies' }).click();
+		await tree.getByText('Hidden earlier').waitFor();
+		assert.equal(await tree.getByText("Hidden by the thread's author").count(), 2);
+		await page.screenshot({ path: '/tmp/atmo-interactions-hidden-replies.png' });
+
+		// A post of mine, quoted: taken out, with a gate made for it, then put back.
+		await more('Look at this').click();
+		await page.getByRole('menuitem', { name: 'Remove my post from this quote' }).click();
+		await tree
+			.locator('article', { hasText: 'Look at this' })
+			.getByText('Removed by author')
+			.waitFor();
+		const postgate = state.writes.at(-1);
+		assert.equal(postgate.collection, 'app.bsky.feed.postgate');
+		assert.equal(postgate.rkey, 'mine');
+		assert.equal(postgate.record.post, mine.uri);
+		assert.deepEqual(postgate.record.detachedEmbeddingUris, [quoting.uri]);
+		records['app.bsky.feed.postgate'] = { value: postgate.record, cid: 'bafypostgate' };
+		await more('Look at this').click();
+		await page.getByRole('menuitem', { name: 'Put my post back in this quote' }).click();
+		await tree.locator('article', { hasText: 'Look at this' }).getByText('My thread').waitFor();
+		// With nothing left to say, the gate is deleted, not left empty.
+		assert.equal(state.writes.at(-1).method, 'deleteRecord');
+		assert.equal(state.writes.at(-1).swapRecord, 'bafypostgate');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a followed account offers notifications for its posts', async () => {
+	const following = { following: 'at://did:plc:me/app.bsky.graph.follow/1' };
+	// Each case in a session of its own: a profile just read is not asked for again.
+	async function visit(viewer, allowSubscriptions, check) {
+		const { browser, page, errors } = await open({ signedIn: true });
+		try {
+			const sent = [];
+			await page.route(/\/xrpc\/app\.bsky\.actor\.getProfile\b/, (route) =>
+				route.fulfill({
+					contentType: 'application/json',
+					body: JSON.stringify({
+						...author,
+						followersCount: 3,
+						followsCount: 2,
+						postsCount: 1,
+						associated: { activitySubscription: { allowSubscriptions } },
+						viewer
+					})
+				})
+			);
+			await page.route(/\/xrpc\/app\.bsky\.notification\.putActivitySubscription\b/, (route) => {
+				sent.push(route.request().postDataJSON());
+				return route.fulfill({ contentType: 'application/json', body: JSON.stringify(sent[0]) });
+			});
+			await page.locator('[data-home-view] article a[href="/profile/author.test"]').nth(1).click();
+			const header = page.getByRole('region', { name: 'Profile' });
+			await header.getByText('3 followers').waitFor();
+			await check(page, header.getByRole('button', { name: /^Post notifications/ }), sent);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+	// Not for someone you do not follow, nor where they allow only those they follow back.
+	await visit({}, 'followers', async (page, bell) => assert.equal(await bell.count(), 0));
+	await visit(following, 'mutuals', async (page, bell) => assert.equal(await bell.count(), 0));
+	await visit(following, 'followers', async (page, bell, sent) => {
+		await bell.click();
+		await page.getByRole('menuitem', { name: 'Posts and replies' }).click();
+		await page.getByRole('button', { name: 'Post notifications on' }).waitFor();
+		assert.deepEqual(sent, [
+			{ subject: author.did, activitySubscription: { post: true, reply: true } }
+		]);
+		await page.screenshot({ path: '/tmp/atmo-interactions-bell.png' });
+	});
+});
+
+test('a photo is uploaded without its location, camera and time', async () => {
+	const { default: sharp } = await import('sharp');
+	const photo = (orientation) =>
+		sharp({ create: { width: 40, height: 20, channels: 3, background: '#39c' } })
+			.jpeg()
+			.withMetadata({ orientation })
+			.withExif({ IFD0: { Copyright: 'SECRET-OWNER', Make: 'SECRET-CAMERA' } })
+			.toBuffer();
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		const uploads = [];
+		await page.route(/\/xrpc\/com\.atproto\.repo\.uploadBlob\b/, (route) => {
+			uploads.push(route.request().postDataBuffer());
+			return route.fulfill({
+				contentType: 'application/json',
+				body: JSON.stringify({
+					blob: {
+						$type: 'blob',
+						ref: { $link: 'bafkreiblob' },
+						mimeType: 'image/jpeg',
+						size: uploads.at(-1).length
+					}
+				})
+			});
+		});
+		const upright = await photo(1);
+		const sideways = await photo(6);
+		assert.ok(upright.includes('SECRET-OWNER') && sideways.includes('SECRET-CAMERA'));
+		await page.getByRole('button', { name: 'New post', exact: true }).first().click();
+		const dialog = page.getByRole('dialog', { name: 'New post', exact: true });
+		await dialog.locator('input[type=file][accept="image/*"]').setInputFiles([
+			{ name: 'upright.jpg', mimeType: 'image/jpeg', buffer: upright },
+			{ name: 'sideways.jpg', mimeType: 'image/jpeg', buffer: sideways }
+		]);
+		await dialog.getByRole('button', { name: 'Post', exact: true }).click();
+		await dialog.waitFor({ state: 'hidden' });
+		assert.equal(uploads.length, 2);
+		for (const upload of uploads) assert.equal(upload.includes('SECRET'), false);
+		// The upright one is the same picture, only its notes cut out.
+		const [first, second] = await Promise.all(uploads.map((upload) => sharp(upload).metadata()));
+		assert.ok(uploads[0].length < upright.length);
+		assert.deepEqual([first.width, first.height, first.orientation], [40, 20, undefined]);
+		// The other was shown turned by its notes, so it is redrawn that way.
+		assert.deepEqual([second.width, second.height, second.orientation], [20, 40, undefined]);
+		const [first$, second$] = state.writes[0].record.embed.images;
+		assert.deepEqual(first$.aspectRatio, { width: 40, height: 20 });
+		assert.deepEqual(second$.aspectRatio, { width: 20, height: 40 });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a small picture fills the window when opened', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="teal"/></svg>')}`;
+		await page.evaluate(async (src) => {
+			const module = performance
+				.getEntriesByType('resource')
+				.map((entry) => entry.name)
+				.find((url) => new URL(url).pathname === '/src/lib/state/ui.svelte.ts');
+			(await import(module)).showPhotos([{ src, width: 120, height: 80 }]);
+		}, src);
+		const image = page.locator('[data-lightbox-slide] img');
+		await image.waitFor();
+		const drawn = await image.evaluate((img) => {
+			const box = img.getBoundingClientRect();
+			const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+			return [Math.round(img.naturalWidth * scale), Math.round(img.naturalHeight * scale)];
+		});
+		// 3:2 in a 1200×900 window: as wide as the window, its shape kept.
+		assert.deepEqual(drawn, [1200, 800]);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

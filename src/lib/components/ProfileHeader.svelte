@@ -12,6 +12,8 @@
 	import {
 		ArrowLeft,
 		Ban,
+		Bell,
+		BellRing,
 		Ellipsis,
 		Flag,
 		Link,
@@ -21,7 +23,7 @@
 		Share,
 		VolumeX
 	} from '@sketchyicons/svelte';
-	import { copy, share, toggleBlock, toggleMute } from '#lib/actions.js';
+	import { copy, setActivitySubscription, share, toggleBlock, toggleMute } from '#lib/actions.js';
 	import { errorMessage, get } from '#lib/api.js';
 	import { causeLabel, profileUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -58,6 +60,21 @@
 			(profile.associated?.chat?.allowIncoming === 'all' ||
 				(profile.associated?.chat?.allowIncoming !== 'none' && !!shadow.followedBy))
 	);
+	// Being told of someone's posts is theirs to allow: to followers unless they chose mutuals
+	// or nobody. Someone already subscribed can always stop.
+	let notified = $derived(shadow.activity.post || shadow.activity.reply);
+	let canNotify = $derived.by(() => {
+		if (!session.signedIn || mine || shadow.blocking || shadow.blockedBy) return false;
+		if (notified) return true;
+		const allowed = profile.associated?.activitySubscription?.allowSubscriptions ?? 'followers';
+		if (!shadow.following) return false;
+		return allowed === 'followers' || (allowed === 'mutuals' && !!shadow.followedBy);
+	});
+	const notifyChoices = [
+		{ label: 'Posts', post: true, reply: false },
+		{ label: 'Posts and replies', post: true, reply: true },
+		{ label: 'Off', post: false, reply: false }
+	];
 	let editing = $state(false);
 	let listing = $state(false);
 
@@ -115,6 +132,28 @@
 						<IconButton label="Message" size="sm" variant="secondary" onclick={message}>
 							<Icon img={MessageCircle} size={17} />
 						</IconButton>
+					{/if}
+					{#if canNotify}
+						<Menu
+							label="Notify me of"
+							items={notifyChoices.map(({ label, post, reply }) => ({
+								label,
+								checked: shadow.activity.post === post && shadow.activity.reply === reply,
+								onselect: () => setActivitySubscription(profile, { post, reply })
+							}))}
+						>
+							{#snippet trigger({ props })}
+								<IconButton
+									{...props}
+									label={notified ? 'Post notifications on' : 'Post notifications'}
+									size="sm"
+									variant="secondary"
+									class={notified ? 'action' : ''}
+								>
+									<Icon img={notified ? BellRing : Bell} size={17} />
+								</IconButton>
+							{/snippet}
+						</Menu>
 					{/if}
 					<FollowButton {profile} />
 				{/if}

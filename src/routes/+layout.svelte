@@ -37,10 +37,13 @@
 	import { warmComposer } from '#lib/components/composer/load.js';
 	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
 	import { navigated } from '#lib/components/PageHeader.svelte';
+	import ProfileHoverCard from '#lib/components/ProfileHoverCard.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
+	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
+	import { keyboardShortcuts } from '#lib/shortcuts.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import {
 		chrome,
@@ -66,7 +69,12 @@
 
 	onMount(() => {
 		session.start();
-		return navigateOnIntent(document.body);
+		const stopIntent = navigateOnIntent(document.body);
+		const stopKeys = keyboardShortcuts();
+		return () => {
+			stopIntent();
+			stopKeys();
+		};
 	});
 	// The main tabs keep their place: returning through the navigation resumes where you
 	// left off, and choosing the tab you are already on goes to the top.
@@ -117,6 +125,8 @@
 		if (session.ready) return warmUp();
 	});
 
+	// The lightbox shows a photo as large as the window allows, enlarging small ones (see its
+	// class below).
 	// A click on the photo itself closes the lightbox too, not only one beside it. Swipes
 	// and drags end in a click as well; those are told apart by how far the pointer moved.
 	$effect(() => {
@@ -425,10 +435,12 @@
 	photos={lightbox.photos}
 	bind:open={lightbox.open}
 	bind:index={lightbox.index}
-	class="[&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
+	class="[&_[data-lightbox-slide]>img]:size-full [&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
 />
 {#if session.signedIn}
 	{#if Composer}<Composer />{/if}
 	<Reporter />
 {/if}
+<ProfileHoverCard />
+<Shortcuts />
 <Toaster />

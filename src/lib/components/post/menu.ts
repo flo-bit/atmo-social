@@ -3,11 +3,13 @@ import {
 	BellOff,
 	Ban,
 	Copy,
+	Eye,
 	EyeOff,
 	Flag,
 	Heart,
 	Languages,
 	Link,
+	Link2Off,
 	Pin,
 	Quote,
 	Repeat2,
@@ -20,16 +22,19 @@ import {
 	copy,
 	deletePost,
 	hidePost,
+	ownThreadOf,
 	putRecord,
 	toggleBlock,
 	toggleMute,
+	toggleQuoteDetached,
+	toggleReplyHidden,
 	toggleThreadMute
 } from '#lib/actions.js';
 import { errorMessage, get } from '#lib/api.js';
 import { report, type Feedback } from '#lib/feed-feedback.js';
 import { DISCOVER } from '#lib/state/prefs.js';
 import { session } from '#lib/state/session.svelte.js';
-import { patchPost, profileState, type postState } from '#lib/state/shadow.svelte.js';
+import { patchPost, profileState, quoteOf, type postState } from '#lib/state/shadow.svelte.js';
 import { toast } from '#lib/state/toast.svelte.js';
 import { openReport } from '#lib/state/ui.svelte.js';
 import { compact, plural } from '#lib/util/format.js';
@@ -65,6 +70,7 @@ export function postMenu(
 	const mine = post.author.did === session.did;
 	const author = profileState(post.author);
 	const href = postHref(post);
+	const quote = mine ? undefined : quoteOf(post, session.did);
 	return [
 		!!text && { label: 'Copy post text', icon: Copy, onselect: () => copy(text) },
 		{
@@ -126,6 +132,18 @@ export function postMenu(
 		},
 		session.signedIn &&
 			!mine && { label: 'Hide post for me', icon: EyeOff, onselect: () => hidePost(post) },
+		// What the author of a thread, or of a quoted post, can do about someone else's post.
+		!mine &&
+			!!ownThreadOf(post) && {
+				label: state.replyHidden ? 'Show reply for everyone' : 'Hide reply for everyone',
+				icon: state.replyHidden ? Eye : EyeOff,
+				onselect: () => toggleReplyHidden(post)
+			},
+		!!quote && {
+			label: quote.detached ? 'Put my post back in this quote' : 'Remove my post from this quote',
+			icon: quote.detached ? Link : Link2Off,
+			onselect: () => toggleQuoteDetached(post)
+		},
 		mine && {
 			label: state.pinned ? 'Unpin from profile' : 'Pin to profile',
 			icon: Pin,

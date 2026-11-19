@@ -17,6 +17,7 @@
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { whenVisible, type ThreadNumber } from '#lib/prefetch.js';
+	import { isReplyHidden } from '#lib/state/shadow.svelte.js';
 	import { settings } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate, plural } from '#lib/util/format.js';
 	import { postHref, profileHref } from '#lib/util/uri.js';
@@ -122,7 +123,12 @@
 			{#each chain as reply, step (reply.uri)}
 				{@const { post } = reply}
 				{@const created = (post.record as { createdAt?: string }).createdAt ?? post.indexedAt}
-				<article class="relative min-w-0 {step ? 'pt-3' : ''}" data-post-uri={post.uri}>
+				<article
+					class="relative min-w-0 rounded-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300 {step
+						? 'pt-3'
+						: ''}"
+					data-post-uri={post.uri}
+				>
 					{#if step}<span
 							data-thread-line
 							aria-hidden="true"
@@ -151,6 +157,9 @@
 						</span>
 					</div>
 					<div class="min-w-0 pt-0.5 pl-[38px]">
+						{#if isReplyHidden(post.uri)}
+							<p class="text-xs muted">Hidden by the thread's author</p>
+						{/if}
 						<ThreadReply {post} thread={numbers[post.uri]} />
 						<PostActions {post} {onreply} />
 					</div>

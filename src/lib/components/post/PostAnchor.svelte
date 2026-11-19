@@ -3,7 +3,8 @@
 	import { causeLabel, postUi } from '#lib/moderation.js';
 	import { withoutEmbedLink } from '#lib/post-text.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { settings } from '#lib/state/ui.svelte.js';
+	import { shownEmbed } from '#lib/state/shadow.svelte.js';
+	import { anchorReplyKey, settings } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import type { ThreadNumber } from '#lib/prefetch.js';
 	import { profileHref } from '#lib/util/uri.js';
@@ -48,7 +49,12 @@
 	{/if}
 {/snippet}
 
-<article class="line px-4 {settings.hidePostLines ? '' : 'border-b'}">
+<article
+	class="line px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300 {settings.hidePostLines
+		? ''
+		: 'border-b'}"
+	data-post-uri={post.uri}
+>
 	<div class="flex items-center gap-3">
 		<div class="flex flex-col items-center self-stretch">
 			<!-- In line with the narrower avatars of the posts above. -->
@@ -104,7 +110,7 @@
 		{#if post.embed}
 			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">
 				<Embed
-					embed={post.embed}
+					embed={shownEmbed(post)}
 					blurMedia={media.blurs.length > 0}
 					blurLabel={causeLabel(media.blurs[0])}
 					noOverride={media.noOverride}
@@ -114,6 +120,6 @@
 	{/if}
 
 	<div class="mt-3 border-t line py-1">
-		<PostActions {post} large {onreply} />
+		<PostActions {post} large {onreply} replyKey={anchorReplyKey(post.uri)} />
 	</div>
 </article>

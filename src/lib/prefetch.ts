@@ -6,6 +6,7 @@ import { feedPager } from './feeds.js';
 import { notificationPager } from './notifications.js';
 import { prefetch, seed } from './state/query.svelte.js';
 import { session } from './state/session.svelte.js';
+import { noteHiddenReplies } from './state/shadow.svelte.js';
 import type { PostView, Profile } from './types.js';
 import { actorId, atUri, parseAtUri } from './util/uri.js';
 
@@ -191,6 +192,7 @@ function seedThread(node: unknown, depth = 0) {
 	const thread = node as { $type?: string; post?: PostView; parent?: unknown; replies?: unknown[] };
 	if (thread?.$type !== 'app.bsky.feed.defs#threadViewPost' || !thread.post || depth > 8) return;
 	seedPost(thread.post);
+	noteHiddenReplies(thread.post);
 	if (depth === 0) seedThread(thread.parent, 1);
 	for (const reply of thread.replies ?? []) seedThread(reply, depth + 1);
 }

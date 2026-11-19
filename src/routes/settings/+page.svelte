@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { Button } from '@atmo-dev/kit';
+	import { Button, Icon } from '@atmo-dev/kit';
 	import {
 		Image,
+		Keyboard,
 		Languages,
 		LayoutGrid,
 		ListFilter,
@@ -13,7 +14,7 @@
 	import ResetSettings from '#lib/components/ResetSettings.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { session } from '#lib/state/session.svelte.js';
-	import { theme } from '#lib/state/ui.svelte.js';
+	import { shortcuts, theme } from '#lib/state/ui.svelte.js';
 	import { displayName } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 </script>
@@ -57,5 +58,14 @@
 	<SettingLink href="/settings/language" label="Languages" icon={Languages} />
 	<SettingLink href="/moderation" label="Moderation" icon={ShieldCheck} />
 {/if}
+
+<button
+	type="button"
+	class="flex min-h-13 w-full cursor-pointer items-center gap-3 border-b line px-4 py-3 text-left hover:recess pointer-coarse:hidden"
+	onclick={() => (shortcuts.open = true)}
+>
+	<Icon img={Keyboard} size={20} class="shrink-0 muted" />
+	<span class="min-w-0 flex-1 text-[15px]">Keyboard shortcuts</span>
+</button>
 
 <ResetSettings />
