@@ -5,5 +5,5 @@ allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.18.0'
+  - '@atmo-dev/kit@0.18.1'
   - '@svelte-atproto/oauth@0.5.0'
