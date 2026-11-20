@@ -33,8 +33,9 @@
 	});
 </script>
 
-<div data-inline-reply class="mt-2 cursor-auto overflow-hidden rounded-ui border line page">
+<div data-inline-reply class="mt-2 cursor-auto">
 	<PostComposer
+		layout="inline"
 		autofocus
 		bind:languages
 		bind:allowQuotes
