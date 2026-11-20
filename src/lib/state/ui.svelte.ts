@@ -250,7 +250,7 @@ const settingDefaults: LocalSettings = {
 	requireAlt: false,
 	languages: [],
 	hideSidebar: false,
-	hidePostLines: true,
+	hidePostLines: false,
 	showLabels: false,
 	threadView: 'tree',
 	apps: []
