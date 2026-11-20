@@ -56,14 +56,12 @@
 			aria-hidden="true"
 			class="{line} bottom-0 {spaced ? 'top-11' : 'top-8'}"
 		></span>{/if}
-	<!-- The strip under the avatar folds the post; without a line there, one shows on hover. -->
+	<!-- The strip under the avatar folds the post. -->
 	{#if onfold && !folded}<button
 			type="button"
 			class="absolute bottom-0 left-1 z-1 w-5 cursor-pointer rounded-ui {focus} {spaced
 				? 'top-11'
-				: 'top-8'} {lineBelow
-				? ''
-				: 'after:absolute after:inset-y-0 after:left-[9px] after:border-l-2 after:border-transparent hover:after:border-(--thread-hover)'}"
+				: 'top-8'}"
 			aria-expanded="true"
 			aria-label="Hide {displayName(post.author)}'s reply{replies && ` and ${replies}`}"
 			data-thread-toggle={post.uri}
