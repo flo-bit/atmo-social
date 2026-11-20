@@ -213,7 +213,9 @@ async function mediaEmbed(
 		try {
 			const res = await fetch(card.image);
 			if (res.ok) {
-				const file = new File([await res.blob()], 'thumb');
+				// The type has to come along: the server refuses an upload without one.
+				const blob = await res.blob();
+				const file = new File([blob], 'thumb', { type: blob.type });
 				thumb = await uploadBlob((await prepareImage(file)).blob);
 			}
 		} catch {

@@ -53,6 +53,7 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 		feedRequests: 0,
 		searches: [],
 		writes: [],
+		uploads: [],
 		messages: []
 	};
 	const json = (route, body, status = 200) =>
@@ -139,7 +140,12 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 			state.messages.push(message);
 			return json(route, message);
 		}
-		if (nsid === 'com.atproto.repo.uploadBlob')
+		if (nsid === 'com.atproto.repo.uploadBlob') {
+			const type = route.request().headers()['content-type'];
+			state.uploads.push(type);
+			// As a server does: an upload has to say what it is.
+			if (!type)
+				return json(route, { error: 'InvalidRequest', message: 'Content-Type required' }, 400);
 			return json(route, {
 				blob: {
 					$type: 'blob',
@@ -148,6 +154,7 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 					size: route.request().postDataBuffer()?.length ?? 0
 				}
 			});
+		}
 		if (nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
 			state.writes.push(input);
@@ -464,6 +471,50 @@ test('a thread with a described image and reply rules is written in order', asyn
 		assert.deepEqual(gate.record.allow, []);
 		assert.equal(second.record.text, 'Second of two');
 		assert.equal(second.record.reply.parent.uri, `at://${me.did}/app.bsky.feed.post/${first.rkey}`);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a link card is posted on its own, with its picture, once its URL is deleted', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		const image = 'https://cardyb.bsky.app/v1/image?url=dot';
+		await page.route(/cardyb\.bsky\.app\/v1\/extract/, (route) =>
+			route.fulfill({
+				contentType: 'application/json',
+				headers: { 'access-control-allow-origin': '*' },
+				body: JSON.stringify({ error: '', title: 'Example', description: 'A page', image })
+			})
+		);
+		await page.route(/cardyb\.bsky\.app\/v1\/image/, (route) =>
+			route.fulfill({
+				contentType: 'image/png',
+				headers: { 'access-control-allow-origin': '*' },
+				body: Buffer.from(
+					'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+					'base64'
+				)
+			})
+		);
+		await page.getByRole('button', { name: 'New post', exact: true }).first().click();
+		const dialog = page.getByRole('dialog', { name: 'New post', exact: true });
+		const editor = dialog.getByRole('combobox', { name: 'Post text', exact: true });
+		await editor.fill('https://example.com');
+		await dialog.getByRole('button', { name: 'Remove link preview' }).waitFor();
+		await editor.fill('');
+		// Longer than the wait before a link is looked up.
+		await page.waitForTimeout(700);
+		await dialog.getByRole('button', { name: 'Post', exact: true }).click();
+		await page.getByText('Posted', { exact: true }).waitFor();
+		assert.deepEqual(state.uploads, ['image/png']);
+		assert.equal(state.writes.length, 1);
+		assert.equal(state.writes[0].record.text, '');
+		const { embed } = state.writes[0].record;
+		assert.equal(embed.$type, 'app.bsky.embed.external');
+		assert.equal(embed.external.uri, 'https://example.com');
+		assert.equal(embed.external.thumb.ref.$link, 'bafkreiblob');
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
