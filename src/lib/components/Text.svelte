@@ -75,9 +75,11 @@
 	const link = 'action hover:underline';
 
 	function plain(node: RichTextInline): string {
-		if (node.type === 'text' || node.type === 'code') return node.value;
+		if (node.type === 'text' || node.type === 'code' || node.type === 'math') return node.value;
 		if (node.type === 'break') return '\n';
 		if (node.type === 'mention' || node.type === 'tag') return node.text;
+		// Article Markdown only; post text never has one.
+		if (node.type === 'footnoteReference') return '';
 		return node.children.map(plain).join('');
 	}
 </script>
