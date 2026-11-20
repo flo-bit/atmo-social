@@ -18,7 +18,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { whenVisible, type ThreadNumber } from '#lib/prefetch.js';
 	import { settings } from '#lib/state/ui.svelte.js';
-	import { displayName, plural } from '#lib/util/format.js';
+	import { plural } from '#lib/util/format.js';
 	import { postHref } from '#lib/util/uri.js';
 	import ThreadPost from './ThreadPost.svelte';
 	import ThreadTree from './ThreadTree.svelte';
@@ -61,7 +61,7 @@
 		})
 	);
 
-	/** Posts whose replies the viewer has folded away. */
+	/** Posts the viewer has folded away, with everything below them. */
 	const folded = new SvelteSet<string>();
 	/** Folding swaps one control for another; focus follows to the one that takes its place. */
 	async function toggle(event: MouseEvent, uri: string) {
@@ -69,17 +69,16 @@
 		if (folded.has(uri)) folded.delete(uri);
 		else folded.add(uri);
 		await tick();
-		item?.querySelector<HTMLElement>(':scope > div > [data-thread-toggle]')?.focus({
-			preventScroll: true
-		});
+		item
+			?.querySelector<HTMLElement>(`[data-thread-toggle="${CSS.escape(uri)}"]`)
+			?.focus({ preventScroll: true });
 	}
 	const total = (list: Reply[]): number =>
 		list.reduce((sum, reply) => sum + 1 + total(reply.replies ?? []), 0);
-	const count = (n: number) => `${n} ${plural(n, 'reply', 'replies')}`;
 
+	const line = 'border-base-300 dark:border-base-700';
 	// The hover shade is set here so it follows the theme's dark variant.
-	const line =
-		'border-base-300 dark:border-base-700 [--thread-hover:var(--base-400)] dark:[--thread-hover:var(--base-500)]';
+	const hover = '[--thread-hover:var(--base-400)] dark:[--thread-hover:var(--base-500)]';
 	const quiet =
 		'cursor-pointer rounded-ui text-xs font-medium action hover:underline focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
@@ -102,13 +101,15 @@
 	role="list"
 	class={depth
 		? 'ml-[13px] pl-(--thread-indent)'
-		: '[--thread-indent:18px] sm:[--thread-indent:26px]'}
+		: `[--thread-indent:18px] sm:[--thread-indent:26px] ${hover}`}
 >
 	{#each chains as chain, index (chain[0].uri)}
 		{@const tail = chain[chain.length - 1]}
 		{@const below = tail.replies ?? []}
+		<!-- A folded post ends the chain: it stays as its author line, the rest goes. -->
+		{@const cut = chain.findIndex((reply) => folded.has(reply.uri))}
+		{@const shown = cut < 0 ? chain : chain.slice(0, cut + 1)}
 		{@const nested = below.length > 0 && depth + 1 < maxDepth}
-		{@const open = nested && !folded.has(tail.uri)}
 		<!-- Replies that were never loaded, as opposed to ones too far in to show here. -->
 		{@const unloaded = tail.replies ? 0 : (tail.more ?? tail.post.replyCount ?? 0)}
 		<li
@@ -117,23 +118,28 @@
 				: `line px-4 pb-1.5 ${settings.hidePostLines ? '' : 'border-b'}`}"
 		>
 			{#if depth}{@render branch(index === replies.length - 1, 'h-[27px]')}{/if}
-			{#each chain as reply, step (reply.uri)}
+			{#each shown as reply, step (reply.uri)}
 				<ThreadPost
 					post={reply.post}
 					thread={numbers[reply.uri]}
 					lineAbove={step > 0}
-					lineBelow={reply !== tail || below.length > 0 || unloaded > 0}
+					lineBelow={step !== cut && (reply !== tail || below.length > 0 || unloaded > 0)}
+					folded={step === cut}
+					hidden={chain.length - 1 - step + (total(below) || unloaded)}
+					onfold={(event) => toggle(event, reply.uri)}
 					{onreply}
 				/>
 			{/each}
-			{#if open}
+			{#if cut >= 0}
+				<!-- Everything below went with the folded post. -->
+			{:else if nested}
 				<div class="thread-children relative">
+					<!-- The line goes on beside the replies, and so does the way to fold. -->
 					<button
 						type="button"
-						class="thread-fold absolute inset-y-0 left-1 z-1 w-5 cursor-pointer rounded-ui focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300"
-						aria-expanded="true"
-						aria-label="Hide {count(total(below))} to {displayName(tail.post.author)}"
-						data-thread-toggle
+						class="thread-fold absolute inset-y-0 left-1 z-1 w-5 cursor-pointer"
+						tabindex="-1"
+						aria-hidden="true"
 						onclick={(event) => toggle(event, tail.uri)}
 					></button>
 					<ThreadTree
@@ -150,15 +156,7 @@
 			{:else if below.length || unloaded}
 				<div class="relative ml-[calc(13px+var(--thread-indent))] flex h-9 items-center">
 					{@render branch(true, 'h-[19px]')}
-					{#if nested}
-						<button
-							type="button"
-							class={quiet}
-							aria-expanded="false"
-							data-thread-toggle
-							onclick={(event) => toggle(event, tail.uri)}>Show {count(total(below))}</button
-						>
-					{:else if unloaded && (unloaded === 1 || depth + 1 < maxDepth)}
+					{#if unloaded && (unloaded === 1 || depth + 1 < maxDepth)}
 						<!-- A single answer continues straight down, so it needs no room. -->
 						<button
 							type="button"
@@ -184,7 +182,15 @@
 </ul>
 
 <style>
-	/* Pointing at a branch's line marks the replies it would hide. */
+	/* Pointing at a post's line marks it and the replies it would hide, all the way down. */
+	li > :global(article:has(> [data-thread-toggle]:hover) > [data-thread-line='below']),
+	li > :global(article:has(> [data-thread-toggle]:hover) ~ article > [data-thread-line]),
+	li > :global(article:has(> [data-thread-toggle]:hover) ~ div > [data-thread-line]),
+	li
+		> :global(
+			article:has(> [data-thread-toggle]:hover) ~ .thread-children > ul > li > [data-thread-line]
+		),
+	li > :global(article:has(+ .thread-children > .thread-fold:hover) > [data-thread-line='below']),
 	.thread-children:has(> .thread-fold:hover) > :global(ul > li > [data-thread-line]) {
 		border-color: var(--thread-hover);
 	}
