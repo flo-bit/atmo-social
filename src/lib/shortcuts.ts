@@ -2,6 +2,7 @@ import { tick } from 'svelte';
 import { goto } from '$app/navigation';
 import { session } from './state/session.svelte.js';
 import { compose, shortcuts } from './state/ui.svelte.js';
+import { pastedHref } from './util/uri.js';
 
 /** The shortcuts worth listing, in groups: anywhere, on the post in focus, on a video. */
 export const SHORTCUTS: { keys: string[]; label: string }[][] = [
@@ -36,6 +37,23 @@ const ACTIONS: Record<string, string> = {
 };
 const POST = 'article[data-post-uri]';
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
+
+/**
+ * Pasting a DID, an `at://` URI or a link to another client outside a text field opens it here.
+ */
+export function pasteToOpen() {
+	const paste = (event: ClipboardEvent) => {
+		if (event.defaultPrevented) return;
+		const target = event.target as HTMLElement | null;
+		if (target?.closest(TYPING) || document.activeElement?.closest(TYPING)) return;
+		const href = pastedHref(event.clipboardData?.getData('text/plain') ?? '', location.origin);
+		if (!href) return;
+		event.preventDefault();
+		void goto(href);
+	};
+	document.addEventListener('paste', paste);
+	return () => document.removeEventListener('paste', paste);
+}
 
 /** Posts on the screen in front; a kept Home under another page is hidden and has no box. */
 const postsShown = () =>

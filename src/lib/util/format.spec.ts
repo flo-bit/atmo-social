@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ago, compact } from './format.js';
-import { localHref, parseAtUri, postHref, recordHref } from './uri.js';
+import { localHref, parseAtUri, pastedHref, postHref, recordHref } from './uri.js';
 
 describe('format', () => {
 	it('formats relative time', () => {
@@ -49,5 +49,26 @@ describe('uri', () => {
 				'/profile/did:plc:a/post/3k'
 			);
 		expect(localHref('https://example.com/profile/a')).toBeUndefined();
+	});
+	it('opens pasted DIDs, at:// URIs and links', () => {
+		const did = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
+		const enc = encodeURIComponent(did);
+		expect(pastedHref(` ${did}\n`)).toBe(`/profile/${enc}`);
+		expect(pastedHref('did:web:example.com')).toBe('/profile/did%3Aweb%3Aexample.com');
+		expect(pastedHref(`at://${did}`)).toBe(`/profile/${enc}`);
+		expect(pastedHref('at://alice.test/app.bsky.feed.post/3k')).toBe('/profile/alice.test/post/3k');
+		expect(pastedHref(`at://${did}/app.bsky.graph.follow/3k`)).toBe(`/profile/${enc}`);
+		expect(pastedHref(`at://${did}/community.lexicon.calendar.event/3k`)).toBe(
+			`/profile/${enc}/event/3k`
+		);
+		expect(pastedHref('https://bsky.app/profile/a.test/post/3k')).toBe('/profile/a.test/post/3k');
+		expect(pastedHref('https://deer.social/profile/a.test')).toBe('/profile/a.test');
+		expect(pastedHref(`https://pdsls.dev/at://${did}/app.bsky.feed.post/3k`)).toBe(
+			`/profile/${enc}/post/3k`
+		);
+		expect(pastedHref('https://atmo.social/search?q=a', 'https://atmo.social')).toBe('/search?q=a');
+		expect(pastedHref('hello world')).toBeUndefined();
+		expect(pastedHref('did:plc:short')).toBeUndefined();
+		expect(pastedHref('https://example.com/a')).toBeUndefined();
 	});
 });

@@ -44,7 +44,7 @@
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
-	import { keyboardShortcuts } from '#lib/shortcuts.js';
+	import { keyboardShortcuts, pasteToOpen } from '#lib/shortcuts.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import {
 		backs,
@@ -77,9 +77,11 @@
 		session.start();
 		const stopIntent = navigateOnIntent(document.body);
 		const stopKeys = keyboardShortcuts();
+		const stopPaste = pasteToOpen();
 		return () => {
 			stopIntent();
 			stopKeys();
+			stopPaste();
 		};
 	});
 	// The main tabs keep their place: returning through the navigation resumes where you

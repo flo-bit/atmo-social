@@ -41,7 +41,13 @@ export function recordHref(uri: string, creator?: Actor): string | undefined {
 }
 
 /** Apps that show the same posts and profiles under the same paths as this one. */
-const APPS = new Set(['bsky.app', 'blacksky.community', 'witchsky.app', 'mu.social']);
+const APPS = new Set([
+	'bsky.app',
+	'blacksky.community',
+	'witchsky.app',
+	'mu.social',
+	'deer.social'
+]);
 
 /** Map links to those apps to in-app routes so shared links stay inside the client. */
 export function localHref(url: string): string | undefined {
@@ -50,6 +56,45 @@ export function localHref(url: string): string | undefined {
 		if (!APPS.has(u.hostname.replace(/^www\./, ''))) return;
 		if (/^\/(profile|hashtag|starter-pack|search)(\/|$)/.test(u.pathname))
 			return u.pathname + u.search;
+	} catch {
+		/* not a URL */
+	}
+}
+
+const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.%:-]+)$/;
+
+/** In-app route for an `at://` URI: a record the app shows, or else its account. */
+function atHref(uri: string): string | undefined {
+	const m = /^at:\/\/([^/?#]+)(?:\/([^/?#]+)(?:\/([^/?#]+))?)?\/?$/.exec(uri);
+	if (!m) return;
+	const [, repo, collection, rkey] = m;
+	const actor = encodeURIComponent(decodeURIComponent(repo));
+	if (collection && rkey) {
+		if (collection === 'community.lexicon.calendar.event')
+			return `/profile/${actor}/event/${encodeURIComponent(rkey)}`;
+		const href = recordHref(`at://${decodeURIComponent(repo)}/${collection}/${rkey}`);
+		if (href) return href;
+	}
+	return `/profile/${actor}`;
+}
+
+/**
+ * In-app route for pasted text that is a DID, an `at://` URI, a link to a client with the
+ * same paths, a link to this app, or a link that carries an `at://` URI (pdsls and the like).
+ */
+export function pastedHref(text: string, origin?: string): string | undefined {
+	const value = text.trim();
+	if (!value || /\s/.test(value)) return;
+	if (DID.test(value)) return `/profile/${encodeURIComponent(value)}`;
+	if (value.startsWith('at://')) return atHref(value);
+	if (!/^https?:\/\//.test(value)) return;
+	const local = localHref(value);
+	if (local) return local;
+	try {
+		const u = new URL(value);
+		if (origin && u.origin === origin) return u.pathname + u.search + u.hash;
+		const inner = /at:\/\/?([^?#&]+)/.exec(decodeURIComponent(u.pathname + u.search));
+		if (inner) return atHref(`at://${inner[1]}`);
 	} catch {
 		/* not a URL */
 	}

@@ -26,6 +26,8 @@ service directly from the browser; there is no server component.
   down from its top to refresh the lists and thread on it, and pull a photo down to close it
 - Keyboard shortcuts: J/K between posts, L, R, T, Q and B on the one in focus, N for a new post,
   / for search, ? for the list
+- Pasting a DID, an `at://` URI or a link to Bluesky (or another client with the same paths) anywhere
+  outside a text field opens it here
 - Photos and videos lose their embedded location, camera and time before upload
   (`src/lib/strip-metadata.ts`), without being re-encoded
 - Search (posts, people, feeds) with post filters typed into the query or picked from the list
