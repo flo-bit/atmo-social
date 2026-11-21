@@ -8,7 +8,7 @@
 >
 	{#each toasts as t (t.id)}
 		<div
-			class="rounded-ui bg-base-950 px-4 py-2.5 text-sm text-base-50 dark:bg-base-50 dark:text-base-950"
+			class="rounded-ui bg-base-950 px-4 py-2.5 text-sm text-base-50 transition duration-150 motion-reduce:transition-none dark:bg-base-50 dark:text-base-950 starting:translate-y-2 starting:opacity-0"
 		>
 			{t.text}
 		</div>

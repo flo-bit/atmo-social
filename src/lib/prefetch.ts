@@ -1,5 +1,5 @@
 import type { AppBskyActorDefs, AppBskyFeedDefs } from '@atcute/bluesky';
-import { goto } from '$app/navigation';
+import { goto, preloadCode } from '$app/navigation';
 import { get, resolveDid } from './api.js';
 import { convoPager, prefetchThread as prefetchConvo } from './chat.js';
 import { feedPager } from './feeds.js';
@@ -434,8 +434,53 @@ export function whenVisible(load: () => void) {
 
 // ── Warm-up ──────────────────────────────────────────────────────────────────
 
+/**
+ * The screens reached from a feed, in the order they are likely to be wanted. Their code is
+ * loaded once after start, so that a navigation never waits for a download. The router's own
+ * eager preloading is not used for this: it goes through every link in the document after
+ * each navigation, which with a long feed kept under the page takes hundreds of milliseconds.
+ */
+const ROUTES: Parameters<typeof preloadCode>[0][] = [
+	'/profile/[actor]/post/[rkey]',
+	'/profile/[actor]',
+	'/notifications',
+	'/search',
+	'/messages',
+	'/messages/[convo]',
+	'/saved',
+	'/profile/[actor]/feed/[rkey]',
+	'/hashtag/[tag]',
+	'/profile/[actor]/post/[rkey]/thread',
+	'/profile/[actor]/post/[rkey]/[interaction=interaction]',
+	'/profile/[actor]/[relation=relation]',
+	'/profile/[actor]/lists/[rkey]',
+	'/feeds',
+	'/lists',
+	'/settings'
+];
+let codeWarmed = false;
+function warmCode() {
+	if (codeWarmed) return;
+	codeWarmed = true;
+	const idle = (run: () => void) =>
+		'requestIdleCallback' in window ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run);
+	let index = 0;
+	const next = () => {
+		const id = ROUTES[index++];
+		if (!id) return;
+		// One at a time, between frames: parsing a screen's code must not cost a scroll frame.
+		void preloadCode(id).then(
+			() => idle(next),
+			() => idle(next)
+		);
+	};
+	idle(next);
+}
+
 /** Load the main tabs in the background once the first screen is up. */
 export function warmUp() {
+	// The thread and profile screens are needed by the first click, on any connection.
+	warmCode();
 	if (saveData()) return () => {};
 	const steps = [
 		() => prefetchHref('/search'),

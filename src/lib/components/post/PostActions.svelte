@@ -55,9 +55,13 @@
 		},
 		like() {
 			if (!shadow.like) report(feedback, post.uri, 'interactionLike');
+			popped = shadow.like ? null : 'like';
 			void toggleLike(post);
 		},
-		save: () => void toggleBookmark(post)
+		save() {
+			popped = shadow.bookmarked ? null : 'save';
+			void toggleBookmark(post);
+		}
 	};
 	// Keyboard shortcuts act on the post in focus through its own actions (see shortcuts.ts).
 	function shortcut(node: HTMLElement) {
@@ -70,10 +74,12 @@
 	});
 
 	let shadow = $derived(postState(post));
+	// The icon the reader just switched on answers with a small bounce.
+	let popped = $state<'like' | 'save' | null>(null);
 	let size = $derived(large ? 20 : 17);
 	let text = $derived(large ? 'text-[15px]' : 'text-[13px]');
 	const button =
-		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 hover:text-base-950 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
+		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 transition-transform duration-75 active:scale-90 motion-reduce:transition-none hover:text-base-950 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
 
 <div
@@ -134,7 +140,7 @@
 	<div class="flex flex-1">
 		<button
 			type="button"
-			class="{button} {shadow.like ? 'action' : 'muted'}"
+			class="{button} {shadow.like ? 'action' : 'muted'} {popped === 'like' ? 'pop' : ''}"
 			aria-label="Like ({shadow.likeCount})"
 			aria-pressed={!!shadow.like}
 			onclick={actions.like}
@@ -147,7 +153,7 @@
 	<div class="flex items-center gap-5">
 		<button
 			type="button"
-			class="{button} {shadow.bookmarked ? 'action' : 'muted'}"
+			class="{button} {shadow.bookmarked ? 'action' : 'muted'} {popped === 'save' ? 'pop' : ''}"
 			aria-label={shadow.bookmarked ? 'Remove from saved' : 'Save'}
 			aria-pressed={shadow.bookmarked}
 			onclick={actions.save}
@@ -181,3 +187,16 @@
 		{/await}
 	</div>
 {/if}
+
+<style>
+	@media (prefers-reduced-motion: no-preference) {
+		.pop :global(svg) {
+			animation: pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
+		}
+	}
+	@keyframes pop {
+		from {
+			transform: scale(0.6);
+		}
+	}
+</style>

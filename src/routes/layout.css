@@ -80,3 +80,11 @@ body {
 	border-top: 1px solid
 		light-dark(var(--base-300), color-mix(in srgb, var(--base-800) 80%, var(--base-950)));
 }
+
+/* Menus come out of the control that opened them. */
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+}

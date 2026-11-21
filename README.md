@@ -198,6 +198,11 @@ Screens render from cache first and refresh in the background.
   mouse press, loads the threads of posts being read, and warms the main tabs after start.
   It backs off when the browser asks to save data.
 
+- Screen code is loaded once, in idle time after start (`warmCode` in `src/lib/prefetch.ts`),
+  not by the router's eager preloading, which walks every link in the document after each
+  navigation and takes hundreds of milliseconds with a long feed kept under the page.
+- Post lists build the rows that fit the screen first and the rest a frame later.
+
 ### Interaction behavior
 
 - Home stays mounted while opening other screens. The last three visited pinned feeds keep

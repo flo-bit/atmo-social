@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
+	import { navigating } from '$app/state';
+	import { resume } from '#lib/state/ui.svelte.js';
 	import { Button } from '@atmo-dev/kit';
 	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
@@ -115,6 +118,23 @@
 		return out;
 	});
 
+	// Building thirty rows at once takes longer than a frame or two. The rows that fit the
+	// screen are shown first and the rest follow in the next frame; later pages come in a few
+	// rows per frame, so reading on is not held up either. A screen that opens where it was
+	// left needs the whole list at once to land on its place.
+	const FIRST = 8;
+	const STEP = 12;
+	let budget = $state(
+		untrack(() => (navigating.type === 'popstate' || resume.pending ? Infinity : FIRST))
+	);
+	let shown = $derived(budget >= rows.length ? rows : rows.slice(0, budget));
+	$effect(() => {
+		const count = rows.length;
+		if (budget >= count) return;
+		const frame = requestAnimationFrame(() => (budget = budget > FIRST ? budget + STEP : count));
+		return () => cancelAnimationFrame(frame);
+	});
+
 	// A newer first page that arrives while a restored list is on screen waits to be asked for.
 	$effect(() => {
 		if (!active) return;
@@ -151,7 +171,7 @@
 {/if}
 {#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
 <!-- Rows are derived from the pager; the list only drives pagination. -->
-{#each rows as row (row.key)}
+{#each shown as row (row.key)}
 	{#if row.parent}
 		<PostItem
 			post={row.parent}
@@ -170,4 +190,5 @@
 		/>
 	{/if}
 {/each}
-<InfiniteList {pager} empty={ownPosts.length ? '' : empty} {active} />
+<!-- The end of the list is not near until all of it is there. -->
+<InfiniteList {pager} empty={ownPosts.length ? '' : empty} active={active && shown === rows} />

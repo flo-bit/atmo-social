@@ -62,6 +62,9 @@ export function showPhotos(photos: Photo[], index = 0) {
 	lightbox.open = true;
 }
 
+/** Set while a screen opens at a position it was left at, which needs all of its list at once. */
+export const resume = { pending: false };
+
 /** Mobile navigation drawer. */
 export const drawer = $state({ open: false });
 

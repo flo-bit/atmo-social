@@ -48,7 +48,7 @@
 			collisionPadding={12}
 			loop
 			aria-label={label}
-			class="z-60 max-h-[min(28rem,calc(100dvh-2rem))] w-60 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-panel border line page p-1.5 font-sans text-base-950 outline-none dark:text-base-50"
+			class="z-60 max-h-[min(28rem,calc(100dvh-2rem))] w-60 max-w-[calc(100vw-1.5rem)] origin-(--bits-dropdown-menu-content-transform-origin) overflow-y-auto rounded-panel border line page p-1.5 font-sans text-base-950 outline-none motion-safe:animate-[menu-in_90ms_ease-out] dark:text-base-50"
 		>
 			{#each visible as item (item.label)}
 				{#if item.separated}<DropdownMenu.Separator class="mx-2 my-1.5 border-t line" />{/if}

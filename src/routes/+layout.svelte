@@ -52,6 +52,7 @@
 		composer,
 		drawer,
 		hideChromeOnScroll,
+		resume,
 		lightbox,
 		settings,
 		showChromeAtTop
@@ -101,6 +102,8 @@
 		// Every screen opens with its top bar, without bringing back the bottom controls. Only
 		// the feed resumes as it was left.
 		else chrome.topHidden = navigation.to?.url.pathname === '/' ? chrome.hidden : false;
+		resume.pending =
+			navigation.type === 'popstate' || !!positions.get(navigation.to?.url.pathname ?? '');
 		const from = navigation.from?.url.pathname;
 		if (!from || !TABS.includes(from)) return;
 		if (navigation.to?.url.pathname === from) positions.delete(from);
