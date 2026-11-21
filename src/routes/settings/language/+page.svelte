@@ -14,8 +14,6 @@
 	}
 </script>
 
-<svelte:head><title>Languages · Atmo Social</title></svelte:head>
-
 <PageHeader title="Languages" />
 
 <div class="px-4 py-5">

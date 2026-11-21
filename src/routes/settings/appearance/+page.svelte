@@ -15,8 +15,6 @@
 	const sidebar = new MediaQuery('(width >= 40rem) and (hover: hover) and (pointer: fine)', false);
 </script>
 
-<svelte:head><title>Appearance · Atmo Social</title></svelte:head>
-
 <PageHeader title="Appearance" />
 
 <div class="grid gap-7 px-4 py-5">

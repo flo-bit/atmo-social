@@ -21,8 +21,6 @@
 	let tab = $state('muted');
 </script>
 
-<svelte:head><title>Moderation lists · Atmo Social</title></svelte:head>
-
 <PageHeader title="Moderation lists" />
 {#if session.signedIn}
 	<Tabs

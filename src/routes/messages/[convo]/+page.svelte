@@ -231,8 +231,6 @@
 	}
 </script>
 
-<svelte:head><title>{convo ? convoName(convo) : 'Messages'} · Atmo Social</title></svelte:head>
-
 <PageHeader
 	title={convo ? convoName(convo) : 'Messages'}
 	subtitle={convo && others(convo).length === 1 ? `@${others(convo)[0].handle}` : undefined}

@@ -61,8 +61,6 @@
 	let popular = $derived(q ? undefined : query(...exploreQueries.feeds));
 </script>
 
-<svelte:head><title>{q ? `${q} · ` : ''}Search · Atmo Social</title></svelte:head>
-
 <PageHeader root>
 	<SearchBox
 		value={q}

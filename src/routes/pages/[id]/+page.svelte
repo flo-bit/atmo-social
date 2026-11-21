@@ -6,8 +6,6 @@
 	let site = $derived(localSites.items.find((entry) => entry.id === page.params.id));
 </script>
 
-<svelte:head><title>{site?.name ?? 'Page'} · Atmo Social</title></svelte:head>
-
 {#if site}
 	<!-- An edited page is drawn afresh, so its sections load what they now declare. -->
 	<!-- On its own, the page starts below the way back. -->

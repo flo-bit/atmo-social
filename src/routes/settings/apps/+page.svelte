@@ -5,8 +5,6 @@
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
 </script>
 
-<svelte:head><title>Apps · Atmo Social</title></svelte:head>
-
 <PageHeader title="Apps" />
 
 {#each optionalApps as app (app.id)}

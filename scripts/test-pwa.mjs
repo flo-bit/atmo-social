@@ -47,7 +47,7 @@ test('production PWA installs its shell, reopens visited screens offline, and ke
 			return (await fetch(href)).json();
 		});
 		assert.equal(manifest.display, 'standalone');
-		assert.equal(manifest.name, 'Atmo Social');
+		assert.equal(manifest.name, 'atmo.social');
 
 		// Navigation query strings must never be persisted (OAuth returns can contain secrets).
 		await page.goto(`${base}/settings?pwa-cache-test=private-value`);

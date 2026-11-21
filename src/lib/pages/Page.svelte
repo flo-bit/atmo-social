@@ -18,8 +18,6 @@
 	} = $props();
 </script>
 
-<svelte:head><title>{title} · Atmo Social</title></svelte:head>
-
 <div class="{accent} {base} px-4 pt-8 pb-20 max-sm:pt-14">
 	<header class="pb-8 sm:pb-10">
 		<h1 class="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl">

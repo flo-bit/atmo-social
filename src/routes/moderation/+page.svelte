@@ -67,8 +67,6 @@
 		);
 </script>
 
-<svelte:head><title>Moderation · Atmo Social</title></svelte:head>
-
 <PageHeader title="Moderation" />
 
 {#if session.signedIn}

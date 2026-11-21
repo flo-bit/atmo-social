@@ -14,8 +14,6 @@
 	});
 </script>
 
-<svelte:head><title>Muted accounts · Atmo Social</title></svelte:head>
-
 <PageHeader title="Muted accounts" />
 {#if session.signedIn}
 	<ProfileList pager={accounts} empty="You have not muted anyone" />

@@ -11,8 +11,6 @@
 	let tab = $state('popular');
 </script>
 
-<svelte:head><title>Events · Atmo Social</title></svelte:head>
-
 <PageHeader title="Events" root />
 
 {#if session.did}

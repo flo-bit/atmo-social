@@ -45,8 +45,6 @@
 	});
 </script>
 
-<svelte:head><title>Saved · Atmo Social</title></svelte:head>
-
 {#if session.signedIn}
 	<PageHeader root>
 		<SearchBox

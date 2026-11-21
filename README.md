@@ -1,4 +1,4 @@
-# Atmo Social
+# atmo.social
 
 A social client for the Atmosphere, written in Svelte 5 with
 [Atmo Kit](https://github.com/flo-bit/atmo-kit). It talks to the Bluesky AppView and chat

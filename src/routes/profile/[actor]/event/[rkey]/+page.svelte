@@ -34,8 +34,6 @@
 	$effect(() => () => queueMicrotask(restoreTheme));
 </script>
 
-<svelte:head><title>{data?.eventData.name ?? 'Event'} · Atmo Social</title></svelte:head>
-
 <PageHeader title="Event" />
 
 {#if data}

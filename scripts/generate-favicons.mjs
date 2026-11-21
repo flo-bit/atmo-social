@@ -59,8 +59,8 @@ export async function generateFavicons(output = defaultOutput) {
 	);
 	const manifest = {
 		id: '/',
-		name: 'Atmo Social',
-		short_name: 'Social',
+		name: 'atmo.social',
+		short_name: 'atmo.social',
 		description: 'A social client for the Atmosphere.',
 		lang: 'en',
 		scope: '/',

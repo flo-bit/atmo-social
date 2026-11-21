@@ -59,10 +59,6 @@
 	}
 </script>
 
-<svelte:head
-	>{#if view}<title>{view.displayName} · Atmo Social</title>{/if}</svelte:head
->
-
 <PageHeader
 	title={view?.displayName ?? 'Feed'}
 	subtitle={view ? `by @${view.creator.handle}` : undefined}

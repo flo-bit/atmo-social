@@ -8,5 +8,5 @@ export function GET() {
 		console.warn(
 			'\nVITE_ORIGIN is not set: this build cannot sign in when deployed. See README.md.\n'
 		);
-	return json({ ...auth.metadata, client_name: 'Atmo Social' });
+	return json({ ...auth.metadata, client_name: 'atmo.social' });
 }

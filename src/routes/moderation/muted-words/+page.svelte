@@ -46,8 +46,6 @@
 		change((list) => list.filter((w) => (word.id ? w.id !== word.id : w.value !== word.value)));
 </script>
 
-<svelte:head><title>Muted words · Atmo Social</title></svelte:head>
-
 <PageHeader title="Muted words and tags" />
 
 {#if session.signedIn}

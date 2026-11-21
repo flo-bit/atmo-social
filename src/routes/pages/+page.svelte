@@ -7,8 +7,6 @@
 	import { localSites, removeLocalSite, siteHref } from '#lib/state/local-sites.svelte.js';
 </script>
 
-<svelte:head><title>Pages · Atmo Social</title></svelte:head>
-
 <PageHeader title="Pages" />
 {#if localSites.items.length || customPages.length}
 	<ul>

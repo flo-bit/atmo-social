@@ -23,10 +23,6 @@
 		postState(parts![index]).replyCount - (index < parts!.length - 1 ? 1 : 0);
 </script>
 
-<svelte:head>
-	{#if author}<title>Thread by {displayName(author)} · Atmo Social</title>{/if}
-</svelte:head>
-
 <PageHeader title="Thread">
 	<!-- Where the post has it, to leave the same way as entering. -->
 	<IconButton

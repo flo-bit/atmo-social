@@ -125,10 +125,6 @@
 	}
 </script>
 
-<svelte:head
-	>{#if list}<title>{list.name} · Atmo Social</title>{/if}</svelte:head
->
-
 <PageHeader title={list?.name ?? 'List'} subtitle={list ? `by @${list.creator.handle}` : undefined}>
 	{#if list}
 		<Menu

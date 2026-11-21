@@ -34,7 +34,7 @@ try {
 	await page.setContent(`<!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
-<title>Atmo Social</title>
+<title>atmo.social</title>
 <style>
 	@font-face {
 		font-family: Figtree;

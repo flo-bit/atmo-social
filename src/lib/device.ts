@@ -52,7 +52,7 @@ function deleteDatabase(name: string): Promise<void> {
 		const request = indexedDB.deleteDatabase(name);
 		// Old tabs may have connections from before reset support was added.
 		const timer = setTimeout(
-			() => reject(new Error('Close other Atmo Social tabs, then try resetting again.')),
+			() => reject(new Error('Close other atmo.social tabs, then try resetting again.')),
 			5000
 		);
 		request.onsuccess = () => (clearTimeout(timer), resolve());

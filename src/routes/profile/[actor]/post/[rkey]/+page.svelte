@@ -363,14 +363,6 @@
 	}
 </script>
 
-<svelte:head>
-	{#if focused}<title
-			>{focused.author.displayName || focused.author.handle}: “{(
-				(focused.record as { text?: string }).text ?? ''
-			).slice(0, 80)}” · Atmo Social</title
-		>{/if}
-</svelte:head>
-
 <PageHeader title="Post">
 	{#if forked}
 		<IconButton

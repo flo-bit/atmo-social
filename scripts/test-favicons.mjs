@@ -75,7 +75,7 @@ test('ICO directory points to valid 16, 32 and 48 pixel PNG frames', async () =>
 
 test('manifest references generated icons with matching dimensions', async () => {
 	const manifest = JSON.parse(await read('site.webmanifest'));
-	assert.equal(manifest.name, 'Atmo Social');
+	assert.equal(manifest.name, 'atmo.social');
 	assert.equal(manifest.id, '/');
 	assert.equal(manifest.scope, '/');
 	assert.equal(manifest.display, 'standalone');

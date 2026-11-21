@@ -138,10 +138,6 @@
 	});
 </script>
 
-<svelte:head>
-	{#if data}<title>{data.displayName || data.handle} (@{data.handle}) · Atmo Social</title>{/if}
-</svelte:head>
-
 {#if data && shadow}
 	<ProfileHeader profile={data} onchanged={() => profile.reload()} />
 	{#if shadow.blocking || shadow.blockedBy}

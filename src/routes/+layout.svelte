@@ -341,7 +341,7 @@
 </script>
 
 <svelte:head>
-	<title>Atmo Social</title>
+	<title>atmo.social</title>
 </svelte:head>
 
 {#snippet account({ expanded, close }: { expanded: boolean; close: () => void })}
@@ -380,7 +380,7 @@
 
 {#if bare}
 	<IconButton
-		label="Back to Atmo Social"
+		label="Back to atmo.social"
 		href="/pages"
 		class="fixed top-[calc(0.75rem+env(safe-area-inset-top))] left-3 z-30 page shadow-sm"
 		><Icon img={ArrowLeft} size={18} /></IconButton

@@ -41,10 +41,6 @@
 	);
 </script>
 
-<svelte:head
-	>{#if record?.name}<title>{record.name} · Atmo Social</title>{/if}</svelte:head
->
-
 <PageHeader
 	title={record?.name ?? 'Starter pack'}
 	subtitle={view ? `by @${view.creator.handle}` : undefined}

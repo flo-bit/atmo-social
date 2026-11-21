@@ -4,8 +4,6 @@
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
 </script>
 
-<svelte:head><title>Content and media · Atmo Social</title></svelte:head>
-
 <PageHeader title="Content and media" />
 
 <SettingToggle

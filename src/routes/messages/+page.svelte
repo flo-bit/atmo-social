@@ -65,8 +65,6 @@
 	}
 </script>
 
-<svelte:head><title>Messages · Atmo Social</title></svelte:head>
-
 <PageHeader title="Messages" root>
 	{#if session.signedIn}
 		<Button size="sm" onclick={() => (starting = true)}

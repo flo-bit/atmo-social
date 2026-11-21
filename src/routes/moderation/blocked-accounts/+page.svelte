@@ -14,8 +14,6 @@
 	});
 </script>
 
-<svelte:head><title>Blocked accounts · Atmo Social</title></svelte:head>
-
 <PageHeader title="Blocked accounts" />
 {#if session.signedIn}
 	<ProfileList pager={accounts} empty="You have not blocked anyone" />

@@ -8,8 +8,6 @@
 	let tab = $state('top');
 </script>
 
-<svelte:head><title>#{tag} · Atmo Social</title></svelte:head>
-
 <PageHeader title="#{tag}" />
 <Tabs
 	items={[

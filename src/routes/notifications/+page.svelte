@@ -49,8 +49,6 @@
 	});
 </script>
 
-<svelte:head><title>Notifications · Atmo Social</title></svelte:head>
-
 <PageHeader title="Notifications" root>
 	{#if session.signedIn}
 		<IconButton

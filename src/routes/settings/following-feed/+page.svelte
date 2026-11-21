@@ -22,8 +22,6 @@
 	}
 </script>
 
-<svelte:head><title>Following feed · Atmo Social</title></svelte:head>
-
 <PageHeader title="Following feed" />
 
 {#if session.signedIn}

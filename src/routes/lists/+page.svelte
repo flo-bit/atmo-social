@@ -24,8 +24,6 @@
 	);
 </script>
 
-<svelte:head><title>Lists · Atmo Social</title></svelte:head>
-
 <PageHeader title="Lists">
 	{#if session.signedIn}
 		<Button size="sm" onclick={() => (creating = true)}

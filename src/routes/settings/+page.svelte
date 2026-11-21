@@ -19,8 +19,6 @@
 	import { profileHref } from '#lib/util/uri.js';
 </script>
 
-<svelte:head><title>Settings · Atmo Social</title></svelte:head>
-
 <PageHeader title="Settings" root />
 
 {#if session.profile}
