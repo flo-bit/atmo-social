@@ -32,10 +32,11 @@ const deferred = () => {
 };
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function open({ path = '/', signedIn = false, mobile = false } = {}) {
+async function open({ path = '/', signedIn = false, mobile = false, touch = false } = {}) {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({
 		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+		hasTouch: touch,
 		colorScheme: 'dark',
 		serviceWorkers: 'block'
 	});
@@ -51,6 +52,7 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 		failMessage: false,
 		messageGate: null,
 		feedRequests: 0,
+		firstPages: 0,
 		searches: [],
 		writes: [],
 		uploads: [],
@@ -69,6 +71,7 @@ async function open({ path = '/', signedIn = false, mobile = false } = {}) {
 			].includes(nsid)
 		) {
 			state.feedRequests++;
+			if (!url.searchParams.has('cursor')) state.firstPages++;
 			const offset = Number(url.searchParams.get('cursor') ?? 0);
 			return json(route, {
 				feed: posts.slice(offset, offset + 30).map((post) => ({ post })),
@@ -959,7 +962,7 @@ test("an author's thread reads as one post, with replies linked per part", async
 	}
 });
 
-test('a restored feed keeps its posts until newer ones are asked for', async () => {
+test('a restored feed keeps its posts until it is refreshed, and offers nothing meanwhile', async () => {
 	const { browser, page, errors } = await open();
 	try {
 		const first = page.locator('[data-home-view] article').first();
@@ -973,20 +976,23 @@ test('a restored feed keeps its posts until newer ones are asked for', async () 
 				cursor: '29'
 			});
 		});
+		const fresh = page.waitForResponse(
+			(response) =>
+				/app\.bsky\.feed\.getFeed\b/.test(response.url()) && !/cursor=/.test(response.url())
+		);
 		await page.reload();
-		const button = page.getByRole('button', { name: 'New posts' });
-		await button.waitFor();
+		await fresh;
 		await wait(600);
 		assert.equal(await page.getByText('A newer post').count(), 0);
+		assert.equal(await page.getByRole('button', { name: 'New posts' }).count(), 0);
 		await first.getByText('Post post-0').waitFor();
 		// The restored list goes on from where it ended.
 		await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
 		await page.locator('[data-home-view] article[data-post-uri$="/post-45"]').waitFor();
 		assert.equal(await page.getByText('A newer post').count(), 0);
-		await page.screenshot({ path: '/tmp/atmo-interactions-new-posts.png' });
-		await button.click();
+		// Choosing Home again refreshes the feed, as pulling it down does on a phone.
+		await page.getByRole('link', { name: 'Home', exact: true }).click();
 		await first.getByText('A newer post').waitFor();
-		assert.equal(await button.count(), 0);
 		assert.equal(await page.evaluate(() => scrollY), 0);
 		assert.deepEqual(errors, []);
 	} finally {
@@ -1647,6 +1653,136 @@ test('the top bar is back whenever Home is at its top, and Profile is marked on 
 			.click();
 		await page.waitForURL('**/post/post-0');
 		assert.equal(await marked(), null);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('on a phone the menu opens from the top bar or a swipe, a pull refreshes, and a photo is pulled away', async () => {
+	const { browser, page, state, errors } = await open({
+		signedIn: true,
+		mobile: true,
+		touch: true
+	});
+	try {
+		const cdp = await page.context().newCDPSession(page);
+		const send = (type, points) =>
+			cdp.send('Input.dispatchTouchEvent', {
+				type,
+				touchPoints: points.map(([x, y]) => ({ x, y }))
+			});
+		const swipe = async (from, to) => {
+			await send('touchStart', [from]);
+			for (let step = 1; step <= 24; step++)
+				await send('touchMove', [
+					[from[0] + ((to[0] - from[0]) * step) / 24, from[1] + ((to[1] - from[1]) * step) / 24]
+				]);
+			await send('touchEnd', []);
+		};
+		// The bottom bar holds destinations only.
+		const bar = page.getByRole('navigation', { name: 'Navigation' });
+		assert.deepEqual(
+			await bar.getByRole('link').evaluateAll((links) => links.map((link) => link.ariaLabel)),
+			['Home', 'Notifications', 'Messages', 'Profile']
+		);
+		assert.equal(await bar.getByRole('button').count(), 0);
+
+		const menu = page.getByRole('dialog', { name: 'Menu' });
+		await page.locator('[data-top-bar]').getByRole('button', { name: 'Menu' }).tap();
+		await menu.getByRole('link', { name: 'Settings' }).waitFor();
+		await page.keyboard.press('Escape');
+		await menu.waitFor({ state: 'detached' });
+
+		// Up and down scrolls the feed and opens nothing.
+		await swipe([200, 600], [205, 300]);
+		assert.ok((await page.evaluate(() => scrollY)) > 100);
+		assert.equal(await menu.count(), 0);
+		// The feed coasts on for a moment after the finger lifts.
+		await wait(1200);
+		await page.evaluate(() => scrollTo(0, 0));
+
+		await swipe([120, 500], [340, 508]);
+		await menu.getByRole('link', { name: 'Saved' }).waitFor();
+		await swipe([370, 500], [140, 506]);
+		await menu.waitFor({ state: 'detached' });
+		// Top-level pages have the button too.
+		await swipe([120, 500], [340, 508]);
+		await menu.getByRole('link', { name: 'Search' }).tap();
+		await page.locator('[data-page-header]').getByRole('button', { name: 'Menu' }).waitFor();
+		await page.goBack();
+		await page.locator('[data-home-view] article').first().waitFor();
+
+		// In a post the swipe goes back, to Home as it was left, and opens no menu.
+		const bars = async () => [
+			await page.locator('[data-top-bar]').evaluate((node) => node.offsetHeight),
+			0
+		];
+		const heights = await bars();
+		await page.evaluate(() => scrollTo(0, 300));
+		await wait(200);
+		const left = await page.evaluate(() => scrollY);
+		await page.locator('[data-home-view] article[data-post-uri$="/post-3"]').tap();
+		await page.waitForURL('**/post/post-3');
+		const header = page.locator('[data-page-header]');
+		await header.getByRole('button', { name: 'Back' }).waitFor();
+		heights[1] = await header.evaluate((node) => node.offsetHeight);
+		// Both top bars are the same height.
+		assert.equal(heights[0], heights[1]);
+		await wait(400);
+		await swipe([120, 500], [190, 504]);
+		await wait(400);
+		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-3');
+		assert.equal(await menu.count(), 0);
+		await swipe([120, 500], [340, 508]);
+		await page.waitForURL((url) => url.pathname === '/');
+		await wait(600);
+		assert.equal(await menu.count(), 0);
+		assert.equal(await page.evaluate(() => scrollY), left);
+		assert.equal(
+			await page.locator('main').evaluate((node) => node.getBoundingClientRect().left),
+			0
+		);
+		// Back on Home it opens the menu again.
+		await swipe([120, 500], [340, 508]);
+		await menu.getByRole('link', { name: 'Saved' }).waitFor();
+		await page.keyboard.press('Escape');
+		await menu.waitFor({ state: 'detached' });
+
+		// Scrolled, a pull down is only scrolling; at the top it asks for the feed again.
+		await page.evaluate(() => scrollTo(0, 400));
+		const scrolled = state.firstPages;
+		await swipe([200, 250], [206, 520]);
+		await wait(1200);
+		assert.equal(state.firstPages, scrolled);
+		await page.evaluate(() => scrollTo(0, 0));
+		const indicator = page.locator('[data-slot="pull-to-refresh"]');
+		const before = state.firstPages;
+		await swipe([200, 250], [204, 330]);
+		await wait(300);
+		assert.equal(state.firstPages, before);
+		await swipe([200, 250], [206, 520]);
+		await page.waitForFunction(
+			() => document.querySelector('[data-slot="pull-to-refresh"]')?.dataset.state === 'idle'
+		);
+		assert.equal(state.firstPages, before + 1);
+		assert.equal(await indicator.count(), 1);
+		assert.equal((await page.locator('[data-home-view] article').count()) > 0, true);
+
+		// A photo pulled down goes away.
+		const src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="teal"/></svg>')}`;
+		await page.evaluate(async (src) => {
+			const module = performance
+				.getEntriesByType('resource')
+				.map((entry) => entry.name)
+				.find((url) => new URL(url).pathname === '/src/lib/state/ui.svelte.ts');
+			(await import(module)).showPhotos([{ src, width: 120, height: 80 }]);
+		}, src);
+		const image = page.locator('[data-lightbox-slide] img');
+		await image.waitFor();
+		await swipe([195, 380], [205, 620]);
+		await image.waitFor({ state: 'detached' });
+		assert.equal(await menu.count(), 0);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

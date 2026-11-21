@@ -191,8 +191,8 @@ importers:
         specifier: ^1.1.4
         version: 1.1.4
       '@atmo-dev/kit':
-        specifier: ^0.19.2
-        version: 0.19.2(@sveltejs/kit@3.2.0(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3(@typescript-eslint/types@8.72.2))(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(@tiptap/extensions@3.33.1(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))(@tiptap/pm@3.34.0))(maplibre-gl@6.18.0)(svelte-maplibre-gl@2.2.1(maplibre-gl@6.18.0)(svelte@5.57.3(@typescript-eslint/types@8.72.2)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(tailwindcss@4.3.5)(typescript@6.0.3)
+        specifier: ^0.20.0
+        version: 0.20.0(@sveltejs/kit@3.2.0(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3(@typescript-eslint/types@8.72.2))(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(@tiptap/extensions@3.33.1(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))(@tiptap/pm@3.34.0))(maplibre-gl@6.18.0)(svelte-maplibre-gl@2.2.1(maplibre-gl@6.18.0)(svelte@5.57.3(@typescript-eslint/types@8.72.2)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(tailwindcss@4.3.5)(typescript@6.0.3)
       '@sketchyicons/svelte':
         specifier: ^0.5.0
         version: 0.5.0(svelte@5.57.3(@typescript-eslint/types@8.72.2))
@@ -376,8 +376,8 @@ packages:
   '@atcute/util-text@1.3.4':
     resolution: {integrity: sha512-u2UAM7iSM09sQaSG9jtxWFSPgB8boVj50/BoyMvYnhVgGBu+nXIuAcdDUQCsZA44YZgTPPhN/b86JX+jH7SPzQ==}
 
-  '@atmo-dev/kit@0.19.2':
-    resolution: {integrity: sha512-JqcTdCRMhBmaQIX9huiJXP6vUdpjHiyWYZ0DkgL5ryPtDQ5MlTBmP9ak8j4Y1NL6kxaQPOhVAinFqGAqAsR9MA==}
+  '@atmo-dev/kit@0.20.0':
+    resolution: {integrity: sha512-ZHdHX25aMorAZwkAb7W/dIRcBU0fD7AUzadzqQO2ouWtDzDvhdgkNfV4dCdXdF8pNSR/LT/lpO1S9Ibh4rMXYA==}
     peerDependencies:
       maplibre-gl: ^6.16.0
       svelte: '>=5.48.0 <6'
@@ -2671,7 +2671,7 @@ snapshots:
     dependencies:
       unicode-segmenter: 0.17.3
 
-  '@atmo-dev/kit@0.19.2(@sveltejs/kit@3.2.0(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3(@typescript-eslint/types@8.72.2))(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(@tiptap/extensions@3.33.1(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))(@tiptap/pm@3.34.0))(maplibre-gl@6.18.0)(svelte-maplibre-gl@2.2.1(maplibre-gl@6.18.0)(svelte@5.57.3(@typescript-eslint/types@8.72.2)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(tailwindcss@4.3.5)(typescript@6.0.3)':
+  '@atmo-dev/kit@0.20.0(@sveltejs/kit@3.2.0(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3(@typescript-eslint/types@8.72.2))(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)))(@tiptap/extensions@3.33.1(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))(@tiptap/pm@3.34.0))(maplibre-gl@6.18.0)(svelte-maplibre-gl@2.2.1(maplibre-gl@6.18.0)(svelte@5.57.3(@typescript-eslint/types@8.72.2)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(tailwindcss@4.3.5)(typescript@6.0.3)':
     dependencies:
       '@atcute/bluesky-richtext-parser': 2.1.2
       '@atcute/lexicons': 2.1.1

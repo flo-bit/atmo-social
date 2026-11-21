@@ -56,6 +56,10 @@ body {
 	color: light-dark(var(--base-950), var(--base-50));
 	overflow-y: scroll;
 }
+/* Pulling down refreshes the page here; the browser's own pull to refresh would reload it. */
+html {
+	overscroll-behavior-y: contain;
+}
 
 /* Kit tabs as a page-level bar: one scrollable row above full-width content. */
 .tabs-bar > [role='tablist'] {

@@ -19,7 +19,8 @@
 	import type { Snippet } from 'svelte';
 	import { IconButton, Icon } from '@atmo-dev/kit';
 	import { ArrowLeft } from '@sketchyicons/svelte';
-	import { chrome } from '#lib/state/ui.svelte.js';
+	import { chrome, offerBack } from '#lib/state/ui.svelte.js';
+	import MenuButton from './MenuButton.svelte';
 
 	let {
 		title,
@@ -30,12 +31,15 @@
 	}: {
 		title?: string;
 		subtitle?: string;
-		/** Top-level pages have no back button. */
+		/** Top-level pages have no back button; on small screens they open the menu instead. */
 		root?: boolean;
 		children?: Snippet;
 		/** Extra sticky row, e.g. tabs. */
 		below?: Snippet;
 	} = $props();
+	$effect(() => {
+		if (!root) return offerBack();
+	});
 </script>
 
 <header
@@ -46,7 +50,9 @@
 		: ''}"
 >
 	<div class="flex h-14 items-center gap-2 px-3">
-		{#if !root}
+		{#if root}
+			<MenuButton />
+		{:else}
 			<IconButton label="Back" onclick={goBack}><Icon img={ArrowLeft} /></IconButton>
 		{/if}
 		{#if title || subtitle}

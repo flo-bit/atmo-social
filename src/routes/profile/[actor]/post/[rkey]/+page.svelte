@@ -30,7 +30,8 @@
 		startReply,
 		setThreadView,
 		settings,
-		threadViews
+		threadViews,
+		onPullRefresh
 	} from '#lib/state/ui.svelte.js';
 	import { atUri, postHref } from '#lib/util/uri.js';
 
@@ -41,6 +42,10 @@
 	let rkey = $derived(page.params.rkey!);
 	let uri = $derived(atUri(actor, 'app.bsky.feed.post', rkey));
 	let thread = $derived(query(...threadQuery(actor, rkey)));
+	$effect(() => {
+		const current = thread;
+		return onPullRefresh(() => current.reload());
+	});
 	// The post as last seen in a list, shown until the thread arrives.
 	let seed = $derived(seededPost(actor, rkey));
 

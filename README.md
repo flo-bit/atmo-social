@@ -20,6 +20,10 @@ service directly from the browser; there is no server component.
 - Profiles with tabs, follow/mute/block, list membership, editing and messaging, notifications
   for a followed account's posts where it allows them, and a preview card when the mouse rests
   on a name, picture or mention
+- Touch gestures on small screens: swipe right anywhere on the page to open the menu and left
+  to close it (it is also behind the menu button in the top bar of top-level pages); on a page
+  with a back button the same swipe goes back instead; pull a page
+  down from its top to refresh the lists and thread on it, and pull a photo down to close it
 - Keyboard shortcuts: J/K between posts, L, R, T, Q and B on the one in focus, N for a new post,
   / for search, ? for the list
 - Photos and videos lose their embedded location, camera and time before upload

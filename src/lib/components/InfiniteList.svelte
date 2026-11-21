@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { Button } from '@atmo-dev/kit';
 	import type { Pager } from '#lib/state/pager.svelte.js';
+	import { onPullRefresh } from '#lib/state/ui.svelte.js';
 	import Spinner from './Spinner.svelte';
 
 	let {
@@ -29,6 +30,11 @@
 
 	$effect(() => {
 		if (active && !pager.loaded && !pager.loading && !pager.error) void pager.more();
+	});
+	// A list on screen is refreshed by pulling the page down.
+	$effect(() => {
+		const current = pager;
+		if (active) return onPullRefresh(() => current.refresh());
 	});
 	$effect(() => {
 		const node = sentinel;
