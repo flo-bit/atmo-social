@@ -113,14 +113,11 @@
 		if (navigation.to?.url.pathname === from) positions.delete(from);
 		else positions.set(from, scrollY);
 	});
-	// Called once the page a swipe went back to is shown.
-	let arrived: (() => void) | undefined;
 	// While swiping back, iOS shows its picture of the previous screen only if the browser
 	// restores scroll itself. In the router's manual mode it shows an empty page whenever the
 	// two screens are scrolled differently. New history entries inherit the current mode.
 	const ios = CSS.supports('-webkit-touch-callout', 'none');
 	afterNavigate((navigation) => {
-		arrived?.();
 		if (ios) history.scrollRestoration = 'auto';
 		here = entry();
 		if (navigation.from && navigation.type !== 'popstate') navigated();
@@ -279,25 +276,9 @@
 			: [...items, { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }]
 	);
 	// On a page with a back button, a swipe to the right goes back; elsewhere it opens the menu.
-	let main = $state<HTMLElement>();
 	let swipesBack = $derived(small.current && backs.count > 0);
 	$effect(() => {
-		if (!swipesBack) return;
-		return swipeBack(
-			() => main,
-			() =>
-				// The page stays out of sight until the one before it is in its place.
-				new Promise<void>((resolve) => {
-					const timer = setTimeout(resolve, 1500);
-					arrived = () => {
-						clearTimeout(timer);
-						arrived = undefined;
-						// Its scroll position is put back a frame after it is shown.
-						requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-					};
-					goBack();
-				})
-		);
+		if (swipesBack) return swipeBack(() => document.body, goBack, { follow: false });
 	});
 	// The pull to refresh indicator comes out from under the bar at the top of the page.
 	onMount(() => {
@@ -437,7 +418,6 @@
 
 <div class={bare ? '' : 'sm:pl-18'}>
 	<main
-		bind:this={main}
 		class="mx-auto min-h-dvh w-full {wide ? 'max-w-4xl' : 'max-w-[600px]'} {settings.hidePostLines
 			? ''
 			: 'border-x line max-sm:border-x-0'} {immersive || bare
