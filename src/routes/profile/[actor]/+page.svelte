@@ -18,11 +18,16 @@
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { onPullRefresh } from '#lib/state/ui.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { profileTabs, rememberProfileTab } from '#lib/state/view-tabs.svelte.js';
 
 	let actor = $derived(page.params.actor!);
 	let profile = $derived(query(...profileQuery(actor)));
+	$effect(() => {
+		const current = profile;
+		return onPullRefresh(() => current.reload());
+	});
 	let data = $derived(profile.data);
 	let shadow = $derived(data && profileState(data));
 	let mine = $derived(!!data && data.did === session.did);

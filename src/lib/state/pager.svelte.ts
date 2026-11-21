@@ -11,7 +11,8 @@ type Options<T> = {
 	persist?: string;
 	/**
 	 * When a restored list turns out to be outdated while it is on screen, hold the new page
-	 * in `pending` instead of swapping content under the reader.
+	 * in `pending` instead of swapping content under the reader. It is not offered: the
+	 * reader gets newer items by refreshing the list.
 	 */
 	deferSwap?: boolean;
 };
@@ -23,7 +24,7 @@ export class Pager<T> {
 	loaded = $state(false);
 	done = $state(false);
 	error = $state<string | null>(null);
-	/** A newer first page waiting to be shown; see `deferSwap`. */
+	/** A newer first page held back; see `deferSwap`. */
 	pending = $state.raw<Page<T> | null>(null);
 	/** Set by the view while the list is on screen. */
 	shown = false;
@@ -136,11 +137,6 @@ export class Pager<T> {
 		} finally {
 			if (generation === this.#generation) this.loading = false;
 		}
-	}
-
-	/** Show the newer first page that was held back. */
-	swap() {
-		if (this.pending) this.#apply(this.pending);
 	}
 
 	/**

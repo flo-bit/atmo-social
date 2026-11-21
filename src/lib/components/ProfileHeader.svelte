@@ -29,7 +29,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { openReport, settings, showPhotos } from '#lib/state/ui.svelte.js';
+	import { offerBack, openReport, settings, showPhotos } from '#lib/state/ui.svelte.js';
 	import { compact } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import EditProfile from './EditProfile.svelte';
@@ -46,6 +46,9 @@
 
 	let shadow = $derived(profileState(profile));
 	let mine = $derived(profile.did === session.did);
+	$effect(() => {
+		if (!mine) return offerBack();
+	});
 	let href = $derived(profileHref(profile));
 	let name = $derived(profile.displayName?.trim() || profile.handle);
 	let media = $derived(profileUi(profile, 'media', session.moderation));

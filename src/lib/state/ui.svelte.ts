@@ -1,6 +1,7 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { accentColors, baseColors, type Photo } from '@atmo-dev/kit';
-import { SvelteMap } from 'svelte/reactivity';
+import { untrack } from 'svelte';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { session } from './session.svelte.js';
 
 type PostView = AppBskyFeedDefs.PostView;
@@ -64,6 +65,24 @@ export function showPhotos(photos: Photo[], index = 0) {
 
 /** Mobile navigation drawer. */
 export const drawer = $state({ open: false });
+
+/** Back buttons on screen. A page that has one goes back on a swipe; the others open the menu. */
+export const backs = $state({ count: 0 });
+/** Say that this page has a way back, until the returned function is called. */
+export function offerBack() {
+	// Called from effects, which must not come to depend on the count they change.
+	untrack(() => backs.count++);
+	return () => void untrack(() => backs.count--);
+}
+
+/** What pulling the page down refreshes: whatever on screen has said it can be. */
+export const refreshers = new SvelteSet<() => unknown>();
+/** Take part in pull to refresh until the returned function is called. */
+export function onPullRefresh(refresh: () => unknown) {
+	refreshers.add(refresh);
+	return () => void refreshers.delete(refresh);
+}
+export const pullRefresh = () => Promise.allSettled([...refreshers].map((refresh) => refresh()));
 
 const HOME_TAB = 'atmo-social:home-tab';
 /** The feed shown on the home screen; kept here so other screens can choose it. */

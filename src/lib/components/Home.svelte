@@ -4,6 +4,7 @@
 	import { Button, Icon } from '@atmo-dev/kit';
 	import { ChevronDown, List, ListFilter, Rss, Settings2, Users } from '@sketchyicons/svelte';
 	import Menu from '#lib/components/Menu.svelte';
+	import MenuButton from '#lib/components/MenuButton.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
 	import { feedPager, type FeedSource } from '#lib/feeds.js';
 	import Spinner from '#lib/components/Spinner.svelte';
@@ -113,20 +114,26 @@
 
 <h1 class="sr-only">Home</h1>
 <!-- Without the feed bar, nothing else keeps the first rows clear of the status bar. -->
-{#if !session.prefsReady || tabs.length < 2}<div class="h-[env(safe-area-inset-top)]"></div>{/if}
+{#if !session.prefsReady || tabs.length < 2}<div
+		class="h-[env(safe-area-inset-top)] {session.prefsReady && session.signedIn
+			? 'max-sm:hidden'
+			: ''}"
+	></div>{/if}
 
 {#if !session.prefsReady}
 	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->
 	<Spinner />
 {:else if current}
-	{#if tabs.length > 1}
+	<!-- On small screens the bar also holds the way into the menu. -->
+	{#if tabs.length > 1 || session.signedIn}
 		<div
 			data-top-bar
 			inert={chrome.topHidden}
-			class="sticky top-0 z-30 flex h-[calc(3rem+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
+			class="sticky top-0 z-30 flex h-[calc(3.5rem+1px+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
 				? '-translate-y-full'
-				: ''}"
+				: ''} {tabs.length > 1 ? '' : 'sm:hidden'}"
 		>
+			<MenuButton />
 			<Menu
 				label="Feeds"
 				align="start"

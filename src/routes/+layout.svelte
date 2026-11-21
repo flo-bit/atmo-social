@@ -11,6 +11,8 @@
 		IconRail,
 		LoginDialog,
 		PhotoLightbox,
+		PullToRefresh,
+		swipeBack,
 		createActorSearch,
 		type IconRailItem
 	} from '@atmo-dev/kit';
@@ -21,7 +23,6 @@
 		LayoutTemplate,
 		House,
 		LogIn,
-		Menu,
 		MessageCircle,
 		Search,
 		Settings,
@@ -36,7 +37,7 @@
 	import Home from '#lib/components/Home.svelte';
 	import { warmComposer } from '#lib/components/composer/load.js';
 	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
-	import { navigated } from '#lib/components/PageHeader.svelte';
+	import { goBack, navigated } from '#lib/components/PageHeader.svelte';
 	import ProfileHoverCard from '#lib/components/ProfileHoverCard.svelte';
 	import Reporter from '#lib/components/Reporter.svelte';
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
@@ -46,6 +47,7 @@
 	import { keyboardShortcuts } from '#lib/shortcuts.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import {
+		backs,
 		chrome,
 		chromeNavigated,
 		compose,
@@ -53,6 +55,8 @@
 		drawer,
 		hideChromeOnScroll,
 		lightbox,
+		pullRefresh,
+		refreshers,
 		settings,
 		showChromeAtTop
 	} from '#lib/state/ui.svelte.js';
@@ -106,11 +110,14 @@
 		if (navigation.to?.url.pathname === from) positions.delete(from);
 		else positions.set(from, scrollY);
 	});
+	// Called once the page a swipe went back to is shown.
+	let arrived: (() => void) | undefined;
 	// While swiping back, iOS shows its picture of the previous screen only if the browser
 	// restores scroll itself. In the router's manual mode it shows an empty page whenever the
 	// two screens are scrolled differently. New history entries inherit the current mode.
 	const ios = CSS.supports('-webkit-touch-callout', 'none');
 	afterNavigate((navigation) => {
+		arrived?.();
 		if (ios) history.scrollRestoration = 'auto';
 		here = entry();
 		if (navigation.from && navigation.type !== 'popstate') navigated();
@@ -261,15 +268,47 @@
 			}
 		];
 	});
-	// The bottom bar holds the main destinations; the rest live in the drawer behind Menu.
+	// The bottom bar holds the main destinations; the rest live in the drawer, opened with a
+	// swipe to the right or from the top bar.
 	let bar = $derived.by((): IconRailItem[] =>
 		session.signedIn
-			? [
-					{ label: 'Menu', icon: Menu, onclick: () => (drawer.open = true) },
-					...items.filter((i) => ['Home', 'Messages', 'Notifications', 'Profile'].includes(i.label))
-				]
+			? items.filter((i) => ['Home', 'Messages', 'Notifications', 'Profile'].includes(i.label))
 			: [...items, { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }]
 	);
+	// On a page with a back button, a swipe to the right goes back; elsewhere it opens the menu.
+	let main = $state<HTMLElement>();
+	let swipesBack = $derived(small.current && backs.count > 0);
+	$effect(() => {
+		if (!swipesBack) return;
+		return swipeBack(
+			() => main,
+			() =>
+				// The page stays out of sight until the one before it is in its place.
+				new Promise<void>((resolve) => {
+					const timer = setTimeout(resolve, 1500);
+					arrived = () => {
+						clearTimeout(timer);
+						arrived = undefined;
+						// Its scroll position is put back a frame after it is shown.
+						requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+					};
+					goBack();
+				})
+		);
+	});
+	// The pull to refresh indicator comes out from under the bar at the top of the page.
+	onMount(() => {
+		const measure = () => {
+			const bars = document.querySelectorAll<HTMLElement>('[data-page-header], [data-top-bar]');
+			const shown = [...bars].find((node) => node.getClientRects().length > 0);
+			document.documentElement.style.setProperty(
+				'--pull-top',
+				`${Math.max(0, shown?.getBoundingClientRect().bottom ?? 0)}px`
+			);
+		};
+		addEventListener('touchstart', measure, { passive: true, capture: true });
+		return () => removeEventListener('touchstart', measure, { capture: true });
+	});
 	// Conversations use the full height, so the bar would cover the message field.
 	let immersive = $derived(/^\/messages\/.+/.test(path));
 	// Event pages lay out in two columns and need more room than a feed.
@@ -373,7 +412,15 @@
 				: ''}"
 		/>
 	{/if}
-	<IconRail label="Menu" mobile="drawer" bind:open={drawer.open} {items} footer={account} />
+	<!-- Signed out, everything is in the bar already. -->
+	<IconRail
+		label="Menu"
+		mobile="drawer"
+		swipe={session.signedIn && !swipesBack}
+		bind:open={drawer.open}
+		{items}
+		footer={account}
+	/>
 {:else}
 	<IconRail
 		label="Navigation"
@@ -387,6 +434,7 @@
 
 <div class={bare ? '' : 'sm:pl-18'}>
 	<main
+		bind:this={main}
 		class="mx-auto min-h-dvh w-full {wide ? 'max-w-4xl' : 'max-w-[600px]'} {settings.hidePostLines
 			? ''
 			: 'border-x line max-sm:border-x-0'} {immersive || bare
@@ -422,6 +470,13 @@
 	>
 {/if}
 
+{#if !immersive && !bare}
+	<PullToRefresh
+		disabled={!refreshers.size}
+		onrefresh={pullRefresh}
+		class="top-[max(var(--pull-top,0px),env(safe-area-inset-top))] sm:left-18"
+	/>
+{/if}
 <LoginDialog
 	bind:open={session.loginOpen}
 	{searchActors}

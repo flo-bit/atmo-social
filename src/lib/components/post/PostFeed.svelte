@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
-	import { Button } from '@atmo-dev/kit';
 	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { postUi } from '#lib/moderation.js';
@@ -115,7 +114,7 @@
 		return out;
 	});
 
-	// A newer first page that arrives while a restored list is on screen waits to be asked for.
+	// A newer first page that arrives while a restored list is on screen waits for a refresh.
 	$effect(() => {
 		if (!active) return;
 		const list = pager;
@@ -135,20 +134,6 @@
 			: undefined;
 </script>
 
-{#if active && pager.pending}
-	<div
-		class="pointer-events-none sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 flex h-0 justify-center"
-	>
-		<Button
-			size="sm"
-			class="pointer-events-auto rounded-full shadow-sm"
-			onclick={() => {
-				pager.swap();
-				scrollTo({ top: 0 });
-			}}>New posts</Button
-		>
-	</div>
-{/if}
 {#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each rows as row (row.key)}
