@@ -95,6 +95,7 @@
 {:else if type === 'app.bsky.embed.recordWithMedia#view'}
 	<div class="grid gap-2">
 		<Embed embed={embed.media} {blurMedia} {blurLabel} {noOverride} {nested} />
-		<Embed embed={embed.record} {nested} />
+		<!-- `record` is a plain ref in the lexicon, so it arrives without a $type. -->
+		<Embed embed={{ ...embed.record, $type: 'app.bsky.embed.record#view' }} {nested} />
 	</div>
 {/if}
