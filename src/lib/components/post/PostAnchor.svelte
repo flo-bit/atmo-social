@@ -64,7 +64,7 @@
 			<UserAvatar profile={post.author} size={48} />
 		</div>
 		<a href={profileHref(post.author)} class="min-w-0 flex-1 pt-3">
-			<span class="block truncate leading-snug font-semibold hover:underline"
+			<span class="block truncate leading-snug font-semibold hover-action"
 				>{displayName(post.author)}</span
 			>
 			<span class="flex min-w-0 gap-1.5 text-sm muted">
@@ -89,7 +89,7 @@
 			{#if !ui.noOverride}
 				<button
 					type="button"
-					class="cursor-pointer text-sm font-medium action hover:underline"
+					class="cursor-pointer text-sm font-medium action"
 					onclick={() => (revealed = !revealed)}>{revealed ? 'Hide' : 'Show'}</button
 				>
 			{/if}

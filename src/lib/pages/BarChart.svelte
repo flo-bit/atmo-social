@@ -22,7 +22,7 @@
 				<svelte:element
 					this={entry.href ? 'a' : 'span'}
 					href={entry.href}
-					class="truncate {entry.href ? 'hover:underline' : ''}"
+					class="truncate {entry.href ? 'hover-action' : ''}"
 				>
 					{entry.label}
 				</svelte:element>

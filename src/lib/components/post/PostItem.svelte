@@ -117,7 +117,7 @@
 		{#if reason?.$type === 'app.bsky.feed.defs#reasonRepost'}
 			<a
 				href={profileHref(reason.by)}
-				class="flex items-center gap-1.5 pt-2.5 text-[13px] font-medium muted hover:underline"
+				class="flex items-center gap-1.5 pt-2.5 text-[13px] font-medium hover-action muted"
 			>
 				<Icon img={Repeat2} size={14} />
 				<span class="truncate">Reposted by {displayName(reason.by)}</span>
@@ -139,14 +139,14 @@
 
 			<div class="min-w-0 flex-1 {noted ? 'pt-1.5' : 'pt-3'} pb-2.5">
 				<div class="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-snug">
-					<a href={profileHref(post.author)} class="min-w-0 truncate hover:underline">
+					<a href={profileHref(post.author)} class="min-w-0 truncate hover-action">
 						<span class="font-semibold">{displayName(post.author)}</span>
 						<span class="muted">@{post.author.handle}</span>
 					</a>
 					<span class="muted" aria-hidden="true">·</span>
 					<a
 						{href}
-						class="shrink-0 muted hover:underline"
+						class="shrink-0 hover-action muted"
 						title={fullDate(record.createdAt ?? post.indexedAt)}
 						>{ago(record.createdAt ?? post.indexedAt)}</a
 					>
@@ -159,13 +159,13 @@
 						<Icon img={Reply} size={13} />
 						<span class="min-w-0 truncate">
 							Replying to
-							<a href={profileHref(repliedTo)} class="hover:underline">{displayName(repliedTo)}</a>
+							<a href={profileHref(repliedTo)} class="hover-action">{displayName(repliedTo)}</a>
 						</span>
 					</p>
 				{:else if parentUri}
 					<p class="flex items-center gap-1 text-[13px] muted">
 						<Icon img={Reply} size={13} />
-						<a href={postHref({ uri: parentUri })} class="hover:underline">Replying to a post</a>
+						<a href={postHref({ uri: parentUri })} class="hover-action">Replying to a post</a>
 					</p>
 				{/if}
 

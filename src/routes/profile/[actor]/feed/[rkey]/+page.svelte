@@ -83,8 +83,7 @@
 			<div class="min-w-0 flex-1">
 				<h2 class="truncate text-lg leading-tight font-semibold">{view.displayName}</h2>
 				<p class="truncate text-sm muted">
-					Feed by <a href={profileHref(view.creator)} class="hover:underline"
-						>@{view.creator.handle}</a
+					Feed by <a href={profileHref(view.creator)} class="hover-action">@{view.creator.handle}</a
 					>
 				</p>
 			</div>

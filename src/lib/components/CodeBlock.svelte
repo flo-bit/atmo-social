@@ -73,7 +73,7 @@
 	{#if long}
 		<button
 			type="button"
-			class="block w-full cursor-pointer border-t line px-3 py-1.5 text-left text-xs action hover:underline"
+			class="block w-full cursor-pointer border-t line px-3 py-1.5 text-left text-xs action"
 			aria-expanded={expanded}
 			onclick={() => (expanded = !expanded)}
 		>

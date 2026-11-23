@@ -320,12 +320,12 @@
 									<span title={message.error}>Delivery unconfirmed</span>
 									<button
 										type="button"
-										class="cursor-pointer action hover:underline"
+										class="cursor-pointer action"
 										onclick={() => outbox.retry(message.id)}>Retry</button
 									>
 									<button
 										type="button"
-										class="cursor-pointer hover:underline"
+										class="cursor-pointer hover-action"
 										onclick={() => outbox.discard(message.id)}>Discard</button
 									>
 								</div>

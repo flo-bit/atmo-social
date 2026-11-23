@@ -80,7 +80,7 @@
 	// The hover shade is set here so it follows the theme's dark variant.
 	const hover = '[--thread-hover:var(--base-400)] dark:[--thread-hover:var(--base-500)]';
 	const quiet =
-		'cursor-pointer rounded-ui text-xs font-medium action hover:underline focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
+		'cursor-pointer rounded-ui text-xs font-medium action focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 </script>
 
 <!-- The curve from a parent's line into a reply, and the line on to the next reply. -->

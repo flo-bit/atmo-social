@@ -59,7 +59,7 @@
 		{#if !ui.noOverride}
 			<button
 				type="button"
-				class="cursor-pointer text-sm font-medium action hover:underline"
+				class="cursor-pointer text-sm font-medium action"
 				onclick={() => (revealed = !revealed)}>{revealed ? 'Hide' : 'Show'}</button
 			>
 		{/if}

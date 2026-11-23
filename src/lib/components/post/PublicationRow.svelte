@@ -15,12 +15,12 @@
 			<span title={entry.error}>Post unconfirmed</span>
 			<button
 				type="button"
-				class="cursor-pointer action hover:underline"
+				class="cursor-pointer action"
 				onclick={() => retryPublication(entry.post.uri)}>Retry</button
 			>
 			<button
 				type="button"
-				class="cursor-pointer hover:underline"
+				class="cursor-pointer hover-action"
 				onclick={() => discardPublication(entry.post.uri)}>Discard</button
 			>
 		</div>

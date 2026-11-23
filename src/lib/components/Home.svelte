@@ -175,6 +175,6 @@
 	{/each}
 {:else}
 	<p class="px-6 py-14 text-center text-sm muted">
-		No pinned feeds. <a href="/feeds" class="action hover:underline">Choose feeds</a>
+		No pinned feeds. <a href="/feeds" class="action">Choose feeds</a>
 	</p>
 {/if}

@@ -14,6 +14,6 @@
 	</div>
 {:else}
 	<p class="px-6 py-14 text-center text-sm muted">
-		This page is not on this device. <a href="/pages" class="action hover:underline">All pages</a>
+		This page is not on this device. <a href="/pages" class="action">All pages</a>
 	</p>
 {/if}

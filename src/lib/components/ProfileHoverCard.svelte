@@ -126,7 +126,7 @@
 			<FollowButton {profile} />
 		</div>
 		<a href={profileHref(profile)} class="mt-2 block">
-			<span class="block truncate font-semibold hover:underline">{displayName(profile)}</span>
+			<span class="block truncate font-semibold hover-action">{displayName(profile)}</span>
 			<span class="flex items-center gap-2 text-sm muted">
 				<span class="truncate">@{profile.handle}</span>
 				{#if state.followedBy}<Badge class="shrink-0">Follows you</Badge>{/if}
@@ -135,11 +135,11 @@
 		{#if !state.blocking && !state.blockedBy}
 			{#if profile.followsCount !== undefined}
 				<p class="mt-2 flex gap-4 text-sm">
-					<a href="{profileHref(profile)}/followers" class="hover:underline">
+					<a href="{profileHref(profile)}/followers" class="hover-action">
 						<span class="font-semibold">{compact(state.followersCount)}</span>
 						<span class="muted">followers</span>
 					</a>
-					<a href="{profileHref(profile)}/follows" class="hover:underline">
+					<a href="{profileHref(profile)}/follows" class="hover-action">
 						<span class="font-semibold">{compact(profile.followsCount)}</span>
 						<span class="muted">following</span>
 					</a>

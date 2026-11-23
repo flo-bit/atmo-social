@@ -35,7 +35,7 @@
 			href={url}
 			target="_blank"
 			rel="noopener noreferrer"
-			class="flex items-center gap-1 text-xs muted hover:underline"
+			class="flex items-center gap-1 text-xs hover-action muted"
 		>
 			<span class="min-w-0 truncate">{value.description || 'View on Tangled'}</span>
 			<Icon img={ArrowUpRight} size={13} class="shrink-0" />

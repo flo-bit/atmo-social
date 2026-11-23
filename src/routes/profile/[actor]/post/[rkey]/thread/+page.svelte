@@ -40,7 +40,7 @@
 		<div class="flex items-center gap-3 py-3">
 			<UserAvatar profile={author} size={48} />
 			<a href={profileHref(author)} class="min-w-0 flex-1">
-				<span class="block truncate leading-snug font-semibold hover:underline"
+				<span class="block truncate leading-snug font-semibold hover-action"
 					>{displayName(author)}</span
 				>
 				<span class="block truncate text-sm muted">

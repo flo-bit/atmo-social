@@ -72,7 +72,7 @@
 		return out;
 	});
 	const inlineCode = 'rounded bg-base-200 px-1 py-0.5 font-mono text-[0.9em] dark:bg-base-800';
-	const link = 'action hover:underline';
+	const link = 'action';
 
 	function plain(node: RichTextInline): string {
 		if (node.type === 'text' || node.type === 'code' || node.type === 'math') return node.value;

@@ -131,7 +131,7 @@
 					{#if live}<Badge class="shrink-0 px-1.5 py-0 text-[10px]">Live</Badge>{/if}
 				</span>
 				<span
-					class="mt-0.5 line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/event:underline"
+					class="mt-0.5 line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/event:action"
 					>{value.name || external?.().title || 'Event'}</span
 				>
 				{#if where}

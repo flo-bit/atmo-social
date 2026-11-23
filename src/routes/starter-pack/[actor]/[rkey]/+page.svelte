@@ -51,7 +51,7 @@
 		<h2 class="text-lg leading-tight font-semibold">{record?.name}</h2>
 		<p class="text-sm muted">
 			Starter pack by
-			<a href={profileHref(view.creator)} class="hover:underline">@{view.creator.handle}</a>
+			<a href={profileHref(view.creator)} class="hover-action">@{view.creator.handle}</a>
 		</p>
 		{#if record?.description}
 			<Text text={record.description} detect class="mt-3 text-[15px] leading-snug" />

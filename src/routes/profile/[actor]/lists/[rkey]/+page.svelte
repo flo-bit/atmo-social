@@ -166,7 +166,7 @@
 				<h2 class="truncate text-lg leading-tight font-semibold">{list.name}</h2>
 				<p class="truncate text-sm muted">
 					{curated ? 'List' : 'Moderation list'} by
-					<a href={profileHref(list.creator)} class="hover:underline">@{list.creator.handle}</a>
+					<a href={profileHref(list.creator)} class="hover-action">@{list.creator.handle}</a>
 				</p>
 			</div>
 		</div>

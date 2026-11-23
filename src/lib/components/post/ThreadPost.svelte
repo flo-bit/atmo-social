@@ -72,18 +72,17 @@
 		<span class="flex min-w-0 items-baseline gap-x-1.5">
 			<a
 				href={profileHref(post.author)}
-				class="max-w-[65%] shrink-0 truncate font-medium hover:underline"
-				>{displayName(post.author)}</a
+				class="max-w-[65%] shrink-0 truncate font-medium hover-action">{displayName(post.author)}</a
 			><span class="min-w-0 truncate muted">@{post.author.handle}</span><span
 				class="muted"
 				aria-hidden="true">·</span
-			><a href={postHref(post)} class="shrink-0 muted hover:underline"
+			><a href={postHref(post)} class="shrink-0 hover-action muted"
 				><time datetime={created} title={fullDate(created)}>{ago(created)}</time></a
 			>
 		</span>
 		{#if folded}<button
 				type="button"
-				class="shrink-0 cursor-pointer rounded-ui text-xs font-medium action hover:underline {focus}"
+				class="shrink-0 cursor-pointer rounded-ui text-xs font-medium action {focus}"
 				aria-expanded="false"
 				data-thread-toggle={post.uri}
 				onclick={onfold}>Show{replies && ` +${replies}`}</button

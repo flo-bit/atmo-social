@@ -115,7 +115,7 @@
 										{/if}
 									</span>
 									<span class="mt-1.5 block text-[15px] leading-snug">
-										<a href={profileHref(first)} class="relative font-semibold hover:underline"
+										<a href={profileHref(first)} class="relative font-semibold hover-action"
 											>{displayName(first)}</a
 										>
 										{#if entry.authors.length > 1}

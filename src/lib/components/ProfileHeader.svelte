@@ -228,11 +228,11 @@
 				? 'invisible'
 				: ''}"
 		>
-			<a href="{href}/followers" class="hover:underline">
+			<a href="{href}/followers" class="hover-action">
 				<span class="font-semibold">{compact(shadow.followersCount)}</span>
 				<span class="muted">followers</span>
 			</a>
-			<a href="{href}/follows" class="hover:underline">
+			<a href="{href}/follows" class="hover-action">
 				<span class="font-semibold">{compact(profile.followsCount)}</span>
 				<span class="muted">following</span>
 			</a>
@@ -274,7 +274,7 @@
 		{/if}
 
 		{#if !mine && profile.viewer?.knownFollowers?.count}
-			<a href="{href}/known-followers" class="mt-2.5 block text-sm muted hover:underline">
+			<a href="{href}/known-followers" class="mt-2.5 block text-sm hover-action muted">
 				Followed by
 				{profile.viewer.knownFollowers.followers
 					.slice(0, 2)

@@ -50,6 +50,15 @@ html.dark-black.dark {
 @utility action {
 	color: light-dark(var(--accent-700), var(--accent-300));
 }
+/* A name, handle or date that leads somewhere takes the accent under the pointer, muted parts included. */
+@utility hover-action {
+	@media (hover: hover) {
+		&:hover,
+		&:hover * {
+			color: light-dark(var(--accent-700), var(--accent-300));
+		}
+	}
+}
 
 body {
 	background-color: light-dark(var(--base-50), var(--base-925));

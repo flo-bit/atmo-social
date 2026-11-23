@@ -18,7 +18,7 @@
 		{@const date = field(record, fields.date)}
 		<li class="rounded-ui border line px-4 py-3">
 			<svelte:element this={url ? 'a' : 'div'} href={url || undefined} class="block">
-				<span class="block font-medium {url ? 'hover:underline' : ''}">
+				<span class="block font-medium {url ? 'hover-action' : ''}">
 					{field(record, fields.title) ?? 'Untitled'}
 				</span>
 				{#if field(record, fields.text)}
