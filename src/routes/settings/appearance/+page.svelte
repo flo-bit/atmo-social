@@ -11,7 +11,7 @@
 	import SettingToggle from '#lib/components/SettingToggle.svelte';
 	import { saveSettings, setTheme, settings, theme, type Theme } from '#lib/state/ui.svelte.js';
 
-	// The sidebar only exists on wide screens, and hiding it needs a pointer to bring it back.
+	// Minimal UI hides things until the pointer is near them, so it needs a wide screen and a mouse.
 	const sidebar = new MediaQuery('(width >= 40rem) and (hover: hover) and (pointer: fine)', false);
 </script>
 
@@ -87,10 +87,10 @@
 	/>
 	{#if sidebar.current}
 		<SettingToggle
-			label="Hide sidebar"
-			description="Show it only while the pointer is near the left edge."
-			checked={settings.hideSidebar}
-			onchange={(hideSidebar) => saveSettings({ hideSidebar })}
+			label="Minimal UI"
+			description="Show the sidebar near the left edge and post actions on hover."
+			checked={settings.minimalUi}
+			onchange={(minimalUi) => saveSettings({ minimalUi })}
 		/>
 	{/if}
 </div>

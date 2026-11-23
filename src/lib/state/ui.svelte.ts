@@ -255,8 +255,8 @@ export type LocalSettings = {
 	autoplay: boolean;
 	requireAlt: boolean;
 	languages: string[];
-	/** Show the desktop sidebar only while the pointer is near it. */
-	hideSidebar: boolean;
+	/** With a mouse: the sidebar shows only near the left edge, post actions only on the post under the pointer. */
+	minimalUi: boolean;
 	/** No lines between posts or along the sides of the column. */
 	hidePostLines: boolean;
 	/** Show informational moderation labels on posts. */
@@ -271,7 +271,7 @@ const settingDefaults: LocalSettings = {
 	autoplay: true,
 	requireAlt: false,
 	languages: [],
-	hideSidebar: false,
+	minimalUi: false,
 	hidePostLines: false,
 	showLabels: false,
 	threadView: 'tree',
@@ -279,7 +279,9 @@ const settingDefaults: LocalSettings = {
 };
 function readSettings(): LocalSettings {
 	try {
-		return { ...settingDefaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+		const { hideSidebar, ...stored } = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+		// Minimal UI used to be the narrower "Hide sidebar".
+		return { ...settingDefaults, ...(hideSidebar ? { minimalUi: true } : {}), ...stored };
 	} catch {
 		return settingDefaults;
 	}

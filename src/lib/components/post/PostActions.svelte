@@ -13,7 +13,7 @@
 	import { report, type Feedback } from '#lib/feed-feedback.js';
 	import { share, toggleBookmark, toggleLike, toggleRepost } from '#lib/actions.js';
 	import { postState } from '#lib/state/shadow.svelte.js';
-	import { compose, inlineReply, startReply } from '#lib/state/ui.svelte.js';
+	import { compose, inlineReply, settings, startReply } from '#lib/state/ui.svelte.js';
 	import { loadInlineReply } from '../composer/load.js';
 	import { compact } from '#lib/util/format.js';
 	import { filled } from '#lib/util/icons.js';
@@ -85,7 +85,11 @@
 <div
 	data-no-nav
 	data-post-actions
-	class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'}"
+	class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'} {settings.minimalUi &&
+	!large &&
+	!replying
+		? 'quiet'
+		: ''}"
 	{@attach shortcut}
 >
 	<div class="flex flex-1">
@@ -189,6 +193,25 @@
 {/if}
 
 <style>
+	/* Minimal UI: with a mouse, a post's actions wait for the pointer or the keyboard. They keep
+	   their place, so nothing moves. Focus left by a click does not count, or a post would keep
+	   them after a like. Same condition as the setting itself (see appearance). */
+	@media (width >= 40rem) and (hover: hover) and (pointer: fine) {
+		.quiet {
+			opacity: 0;
+		}
+		:global(article:hover) .quiet,
+		:global(article:focus-visible) .quiet,
+		:global(article:has(:focus-visible)) .quiet,
+		.quiet:has(:global([aria-expanded='true'])) {
+			opacity: 1;
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			.quiet {
+				transition: opacity 0.15s;
+			}
+		}
+	}
 	@media (prefers-reduced-motion: no-preference) {
 		.pop :global(svg) {
 			animation: pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
