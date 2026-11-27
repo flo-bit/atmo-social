@@ -12,6 +12,12 @@ const CODE = /```([^\n`]*)\n([\s\S]*?)\n?```|```([^\n`]+?)```|`([^`\n]+?)`/g;
 
 export const hasCode = (text: string) => text.includes('`') && new RegExp(CODE.source).test(text);
 
+/** Where the code is, as string indexes: `[start, end]` of each span or block. */
+export const codeRanges = (text: string): [number, number][] =>
+	text.includes('`')
+		? [...text.matchAll(CODE)].map((match) => [match.index, match.index + match[0].length])
+		: [];
+
 /** Split text into prose and code. `start`/`end` are string indexes into the original. */
 export function splitCode(text: string): CodePart[] {
 	const parts: CodePart[] = [];

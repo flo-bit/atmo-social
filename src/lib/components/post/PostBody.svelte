@@ -71,6 +71,7 @@
 		<Text
 			text={record.text}
 			facets={record.facets}
+			markdown
 			note={(thread || note) && remarks}
 			class={text}
 		/>

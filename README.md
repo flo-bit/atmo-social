@@ -11,6 +11,10 @@ service directly from the browser; there is no server component.
   replies, saves, sharing, thread muting, hiding, pinning, deleting and reporting; replies
   written under the post they answer on wide screens; a thread's author can hide a reply for
   everyone, and an author can take their post out of someone's quote of it
+- Markdown in post text (bold, italic, strikethrough, links, lists, quotes, code), and spoilers
+  written `||like this||`, shown covered until clicked. A spoiler is saved in ROT18 (ROT13 for
+  letters, ROT5 for digits) under parfait's `social.parfait.richtext.facet#spoiler` facet, so
+  other apps show scrambled text and parfait shows it as a spoiler (`src/lib/spoiler.ts`)
 - Threads with ancestors and replies nested under the post they answer (indented only where a
   post is answered more than once), foldable branches, reply sorting, a linear view that can be
   chosen per thread, further replies loaded in place, and an author's own thread read as one post

@@ -101,6 +101,7 @@
 			<Text
 				text={body.text}
 				facets={body.facets}
+				markdown
 				note={thread && number}
 				class="mt-3 text-lg leading-snug"
 			/>

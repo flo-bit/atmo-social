@@ -58,7 +58,7 @@
 			<span class="shrink-0 muted">· {ago(value.createdAt ?? record.indexedAt)}</span>
 		</div>
 		{#if body.text}
-			<Text text={body.text} facets={body.facets} class="mt-1 text-sm leading-snug" />
+			<Text text={body.text} facets={body.facets} markdown class="mt-1 text-sm leading-snug" />
 		{/if}
 		{#if record.embeds?.[0]}
 			<div class="mt-2">

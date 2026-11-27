@@ -1,6 +1,7 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import type { ComposerContent } from '@atmo-dev/kit';
 import { publishThread, type ReplyRule } from './compose.js';
+import { hideSpoilers } from './spoiler.js';
 import { dropPagers } from './state/pager.svelte.js';
 import { publishText } from './state/publications.svelte.js';
 import { session } from './state/session.svelte.js';
@@ -29,6 +30,11 @@ export async function publish(
 	status: (text: string) => void
 ) {
 	const { replyTo, quote, onpost } = options;
+	// Spoilers are saved scrambled, so apps that do not know them give nothing away.
+	content = {
+		...content,
+		posts: content.posts.map((post) => ({ ...post, ...hideSpoilers(post.text, post.facets) }))
+	};
 	// A plain single post needs no upload or post-publication permission writes, so it is
 	// sent in the background. Media, threads, quotes and restricted posts show progress.
 	const [single] = content.posts;
