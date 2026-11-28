@@ -24,7 +24,7 @@
 
 {#if record.data}
 	{@const value = record.data}
-	<div data-no-nav class="grid gap-1.5">
+	<div data-no-nav class="grid grid-cols-1 gap-1.5">
 		<CodeBlock
 			code={value.contents ?? ''}
 			language={languageFromFilename(value.filename)}

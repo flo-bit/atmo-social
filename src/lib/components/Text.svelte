@@ -164,17 +164,17 @@
 			{#if node.type === 'codeBlock'}
 				<CodeBlock code={node.value} language={node.lang} />
 			{:else if node.type === 'blockquote'}
-				<blockquote class="grid gap-2 border-l-2 line pl-3 muted">
+				<blockquote class="grid grid-cols-1 gap-2 border-l-2 line pl-3 muted">
 					{@render block(node.children, false)}
 				</blockquote>
 			{:else if node.type === 'list'}
 				<svelte:element
 					this={node.ordered ? 'ol' : 'ul'}
 					start={node.ordered ? node.start : undefined}
-					class={['grid gap-1 pl-6', node.ordered ? 'list-decimal' : 'list-disc']}
+					class={['grid grid-cols-1 gap-1 pl-6', node.ordered ? 'list-decimal' : 'list-disc']}
 				>
 					{#each node.items as item, at (at)}
-						<li><div class="grid gap-2">{@render block(item, false)}</div></li>
+						<li><div class="grid grid-cols-1 gap-2">{@render block(item, false)}</div></li>
 					{/each}
 				</svelte:element>
 			{:else if node.type === 'thematicBreak'}
@@ -191,10 +191,10 @@
 			{@render prose(document[0].children)}{@render note?.()}
 		</p>
 	{:else}
-		<div class="grid gap-2 {className}">{@render block(document, true)}</div>
+		<div class="grid grid-cols-1 gap-2 {className}">{@render block(document, true)}</div>
 	{/if}
 {:else if groups}
-	<div class="grid gap-2 {className}">
+	<div class="grid grid-cols-1 gap-2 {className}">
 		{#each groups as group, index (index)}
 			{#if group.type === 'fence'}
 				<CodeBlock code={group.value} language={group.lang} />
