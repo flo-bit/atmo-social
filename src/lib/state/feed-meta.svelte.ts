@@ -1,5 +1,6 @@
 import { get } from '../api.js';
 import { recordHref } from '../util/uri.js';
+import type { LocalFeedSource } from '../local-feeds.js';
 import type { SavedFeed } from './prefs.js';
 
 /**
@@ -31,7 +32,7 @@ function learn(uri: string, meta: FeedMeta) {
 }
 
 /** Fetch details for saved feeds that are not known yet, and refresh known ones once. */
-export function loadFeedMeta(saved: SavedFeed[]) {
+export function loadFeedMeta(saved: Pick<SavedFeed, 'type' | 'value'>[]) {
 	const wanted = saved.filter((f) => f.type !== 'timeline' && !requested.has(f.value));
 	for (const f of wanted) requested.add(f.value);
 	const feeds = wanted.filter((f) => f.type === 'feed').map((f) => f.value);
@@ -59,3 +60,17 @@ export function loadFeedMeta(saved: SavedFeed[]) {
 			)
 			.catch(() => requested.delete(uri));
 }
+
+/** The same for the feeds and lists a device feed takes its posts from. */
+export const loadSourceMeta = (sources: LocalFeedSource[]) =>
+	loadFeedMeta(
+		sources.flatMap((source) =>
+			source.type === 'feed' || source.type === 'list'
+				? [{ type: source.type, value: source.uri }]
+				: []
+		)
+	);
+
+/** Known names by address, for naming sources. */
+export const feedNames = (): Record<string, string> =>
+	Object.fromEntries(Object.entries(feedMeta).map(([uri, meta]) => [uri, meta.name]));

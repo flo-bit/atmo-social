@@ -22,6 +22,7 @@
 		reason,
 		replyTo,
 		thread,
+		via,
 		lineAbove = false,
 		lineBelow = false,
 		border = true,
@@ -37,6 +38,8 @@
 		replyTo?: { did: string; handle: string; displayName?: string };
 		/** Position in the author's own thread. */
 		thread?: ThreadNumber;
+		/** Where a mixed feed took this post from. */
+		via?: { label: string; href?: string };
 		lineAbove?: boolean;
 		lineBelow?: boolean;
 		border?: boolean;
@@ -150,6 +153,16 @@
 						title={fullDate(record.createdAt ?? post.indexedAt)}
 						>{ago(record.createdAt ?? post.indexedAt)}</a
 					>
+					{#if via}
+						<svelte:element
+							this={via.href ? 'a' : 'span'}
+							href={via.href}
+							data-via
+							class="ml-auto max-w-28 shrink-0 truncate pl-2 text-xs muted {via.href
+								? 'hover-action'
+								: ''}">{via.label}</svelte:element
+						>
+					{/if}
 				</div>
 
 				<Labels {ui} class="mb-1.5" />

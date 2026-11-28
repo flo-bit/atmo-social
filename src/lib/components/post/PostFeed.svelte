@@ -5,7 +5,10 @@
 	import { resume } from '#lib/state/ui.svelte.js';
 	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
+	import { sourceLabel, type LocalFeedSource } from '#lib/local-feeds.js';
 	import { postUi } from '#lib/moderation.js';
+	import { feedMeta, feedNames } from '#lib/state/feed-meta.svelte.js';
+	import { profileHref, recordHref } from '#lib/util/uri.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { publications } from '#lib/state/publications.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
@@ -74,7 +77,7 @@
 			const author = profileState(post.author);
 			if (source.type !== 'author' && (author.muted || author.blocking)) continue;
 			if (postUi(post, 'list', session.moderation).filters.length) continue;
-			if (following) {
+			if (following || item.via?.type === 'following') {
 				if (repost && prefs.hideReposts) continue;
 				if (isReply && !repost) {
 					if (prefs.hideReplies) continue;
@@ -148,10 +151,31 @@
 		return () => void list.held--;
 	});
 
-	const feedbackFor = (item: FeedItem): Feedback | undefined =>
-		source.type === 'feed'
-			? { feed: source.uri, feedContext: item.feedContext, reqId: item.reqId }
+	// In a mix, reports go to the feed the post was taken from.
+	const feedbackFor = (item: FeedItem): Feedback | undefined => {
+		const from = item.via ?? source;
+		return from.type === 'feed'
+			? { feed: from.uri, feedContext: item.feedContext, reqId: item.reqId }
 			: undefined;
+	};
+
+	let names = $derived(feedNames());
+	function sourceHref(from: LocalFeedSource): string | undefined {
+		switch (from.type) {
+			case 'feed':
+			case 'list':
+				return feedMeta[from.uri]?.href ?? recordHref(from.uri);
+			case 'author':
+				return profileHref(from.actor);
+			case 'search':
+				return `/search?q=${encodeURIComponent(from.q)}`;
+		}
+	}
+	const viaOf = ({ via }: FeedItem) =>
+		via && {
+			label: sourceLabel(via, names).replace(/^a (feed|list)$/, '…'),
+			href: sourceHref(via)
+		};
 </script>
 
 {#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
@@ -163,6 +187,7 @@
 			lineBelow
 			replyTo={row.item.reply?.grandparentAuthor}
 			thread={row.parentThread}
+			via={viaOf(row.item)}
 		/>
 		<PostItem post={row.item.post} lineAbove thread={row.thread} feedback={feedbackFor(row.item)} />
 	{:else}
@@ -171,6 +196,7 @@
 			reason={row.item.reason}
 			replyTo={row.replyTo}
 			thread={row.thread}
+			via={viaOf(row.item)}
 			feedback={feedbackFor(row.item)}
 		/>
 	{/if}

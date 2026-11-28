@@ -1,6 +1,7 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { ApiError, get } from './api.js';
-import { matchesLocalFeed, type FeedRules } from './local-feeds.js';
+import { Blender } from './blend.js';
+import { matchesLocalFeed, type FeedRules, type LocalFeedSource } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
 import { Pager, pager, type Page } from './state/pager.svelte.js';
 import { readQuery } from './search-query.js';
@@ -8,7 +9,8 @@ import type { Source } from './library/doc.js';
 import { libraryPage } from './state/library.svelte.js';
 import { session } from './state/session.svelte.js';
 
-export type FeedItem = AppBskyFeedDefs.FeedViewPost;
+/** A post in a feed; `via` is the source it came from when the feed mixes several. */
+export type FeedItem = AppBskyFeedDefs.FeedViewPost & { via?: LocalFeedSource };
 type PostView = AppBskyFeedDefs.PostView;
 
 export type FeedSource =
@@ -116,52 +118,65 @@ async function fetchPage(
 const createdAt = (item: FeedItem) =>
 	(item.post.record as { createdAt?: string }).createdAt ?? item.post.indexedAt;
 
+/** The sources of a device feed, each narrowed by the feed's rules, ready to take turns. */
+function blender(feed: FeedRules) {
+	const mixed = feed.sources.length > 1;
+	return new Blender<FeedItem>(
+		feed.sources.map((source) => ({
+			weight: source.weight ?? 1,
+			fetch: async (cursor) => {
+				const page = await fetchPage(
+					source.type === 'author' ? { ...source, filter: 'posts_no_replies' } : source,
+					cursor
+				);
+				const items = page.items.filter((item) => matchesLocalFeed(feed, item));
+				return {
+					// In a mix every post remembers where it came from.
+					items: mixed ? items.map((item) => ({ ...item, via: source })) : items,
+					cursor: page.cursor
+				};
+			}
+		})),
+		(item) => item.post.uri
+	);
+}
+
 /**
- * A page of a device feed: the next page of every source, narrowed by the feed's rules.
- * The cursor holds each source's own cursor; null marks a source that has run out.
+ * Pages of a device feed. What each source has given and not yet shown is kept between
+ * pages, so the cursor only says that there is more; a first page starts over.
  */
-async function fetchLocalPage(
-	feed: FeedRules,
-	cursor: string | undefined
-): Promise<Page<FeedItem>> {
-	const cursors: (string | null)[] = cursor ? JSON.parse(cursor) : feed.sources.map(() => '');
-	const items: FeedItem[] = [];
-	let reached = false;
-	// Strict rules can empty a whole page; look a little further before showing nothing.
-	for (let round = 0; round < 4 && items.length < 8 && cursors.some((c) => c !== null); round++) {
-		const pages = await Promise.all(
-			feed.sources.map((source, index) =>
-				cursors[index] === null
-					? null
-					: fetchPage(
-							source.type === 'author' ? { ...source, filter: 'posts_no_replies' } : source,
-							cursors[index] || undefined
-						).catch(() => null)
-			)
-		);
-		pages.forEach((page, index) => {
-			if (!page) return void (cursors[index] = null);
-			reached = true;
-			cursors[index] = page.cursor ?? null;
-			items.push(...page.items.filter((item) => matchesLocalFeed(feed, item)));
-		});
-	}
-	if (!reached && !cursor) throw new Error('This feed could not be loaded.');
-	if (feed.order === 'top') items.sort((a, b) => (b.post.likeCount ?? 0) - (a.post.likeCount ?? 0));
-	else if (feed.sources.length > 1 || feed.order === 'latest')
-		items.sort((a, b) => createdAt(b).localeCompare(createdAt(a)));
-	return {
-		items,
-		cursor: cursors.some((c) => c !== null) ? JSON.stringify(cursors) : undefined
+function localPages(rules: () => FeedRules | undefined) {
+	let mix: Blender<FeedItem> | undefined;
+	let turn = 0;
+	return async (cursor: string | undefined): Promise<Page<FeedItem>> => {
+		const feed = rules();
+		if (!feed) return { items: [] };
+		const current = !cursor || !mix ? (mix = blender(feed)) : mix;
+		const items: FeedItem[] = [];
+		let done = false;
+		// Strict rules can empty a whole page; look a little further before showing nothing.
+		for (let round = 0; round < 3 && !items.length && !done; round++) {
+			const page = await current.page();
+			items.push(...page.items.map((entry) => entry.item));
+			done = page.done;
+		}
+		if (feed.sources.length === 1) {
+			if (feed.order === 'top')
+				items.sort((a, b) => (b.post.likeCount ?? 0) - (a.post.likeCount ?? 0));
+			else if (feed.order === 'latest')
+				items.sort((a, b) => createdAt(b).localeCompare(createdAt(a)));
+		}
+		return { items, cursor: done || !items.length ? undefined : String(++turn) };
 	};
 }
 
 /** The first posts of a recipe, for showing a fixed number of them somewhere. */
 export async function loadFeedItems(feed: FeedRules, limit: number): Promise<FeedItem[]> {
 	const items = new Map<string, FeedItem>();
+	const fetch = localPages(() => feed);
 	let cursor: string | undefined;
 	for (let page = 0; page < 3 && items.size < limit; page++) {
-		const next = await fetchLocalPage(feed, cursor);
+		const next = await fetch(cursor);
 		for (const item of next.items) if (!items.has(rowKey(item))) items.set(rowKey(item), item);
 		if (!(cursor = next.cursor)) break;
 	}
@@ -173,7 +188,7 @@ export function feedPager(source: FeedSource): Pager<FeedItem> {
 		return pager(sourceKey(source), () => {
 			const feed = localFeeds.items.find((entry) => entry.id === source.id);
 			return new Pager(
-				(cursor) => (feed ? fetchLocalPage(feed, cursor) : Promise.resolve({ items: [] })),
+				localPages(() => feed),
 				{ key: rowKey, id: rowKey }
 			);
 		});

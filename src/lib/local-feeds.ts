@@ -3,16 +3,23 @@ import type { AppBskyFeedDefs } from '@atcute/bluesky';
 type FeedItem = AppBskyFeedDefs.FeedViewPost;
 
 /** Where a device feed takes its posts from. */
-export type LocalFeedSource =
+export type LocalFeedSource = (
 	| { type: 'following' }
 	| { type: 'feed'; uri: string }
 	| { type: 'list'; uri: string }
 	/** Posts by one account, without its replies. */
 	| { type: 'author'; actor: string }
-	| { type: 'search'; q: string; sort: 'top' | 'latest' };
+	| { type: 'search'; q: string; sort: 'top' | 'latest' }
+) & {
+	/** How much of a mix comes from here: this number over the sum of all sources'. 1 when left out. */
+	weight?: number;
+};
+
+export const MAX_SOURCES = 10;
 
 /**
  * A feed made on this device: posts from one or more sources, narrowed by a few rules.
+ * Several sources are mixed, each keeping its own order and taking turns by weight.
  * It is worked out in the browser when opened and is not visible to other apps.
  */
 export type LocalFeed = {
@@ -31,7 +38,10 @@ export type LocalFeed = {
 	replies?: boolean;
 	/** False leaves reposts out. */
 	reposts?: boolean;
+	/** Sorts what a single source gives; a mix keeps each source's own order. */
 	order?: 'latest' | 'top';
+	/** Comes before the account's pinned feeds on the home screen. */
+	first?: boolean;
 	/** Changes with every edit, so lists built from an older version are not reused. */
 	rev: number;
 };
@@ -53,6 +63,12 @@ function words(value: unknown, name: string): string[] | undefined {
 
 function source(value: unknown): LocalFeedSource {
 	const input = (value ?? {}) as Record<string, unknown>;
+	const weight = Number(input.weight);
+	const place = sourcePlace(input);
+	return weight > 0 && Number.isFinite(weight) ? { ...place, weight } : place;
+}
+
+function sourcePlace(input: Record<string, unknown>): LocalFeedSource {
 	switch (input.type) {
 		case 'following':
 			return { type: 'following' };
@@ -81,8 +97,8 @@ function source(value: unknown): LocalFeedSource {
 export function normaliseLocalFeed(value: unknown): Omit<LocalFeed, 'id' | 'rev'> {
 	const input = (value ?? {}) as Record<string, unknown>;
 	if (typeof input.name !== 'string' || !input.name.trim()) fail('The feed needs a name.');
-	if (!Array.isArray(input.sources) || !input.sources.length || input.sources.length > 5)
-		fail('The feed needs one to five sources.');
+	if (!Array.isArray(input.sources) || !input.sources.length || input.sources.length > MAX_SOURCES)
+		fail('The feed needs one to ten sources.');
 	if (input.media !== undefined && !['images', 'video', 'any'].includes(input.media as string))
 		fail('media is images, video or any.');
 	if (input.minLikes !== undefined && !(Number(input.minLikes) >= 0)) fail('minLikes is a number.');
@@ -96,7 +112,8 @@ export function normaliseLocalFeed(value: unknown): Omit<LocalFeed, 'id' | 'rev'
 		minLikes: input.minLikes === undefined ? undefined : Number(input.minLikes),
 		replies: input.replies === false ? false : undefined,
 		reposts: input.reposts === false ? false : undefined,
-		order: input.order === 'top' ? 'top' : input.order === 'latest' ? 'latest' : undefined
+		order: input.order === 'top' ? 'top' : input.order === 'latest' ? 'latest' : undefined,
+		first: input.first === true ? true : undefined
 	};
 }
 
@@ -136,7 +153,7 @@ function mediaOf(item: FeedItem): 'images' | 'video' | undefined {
 }
 
 /** What a feed keeps, without its name and identity. */
-export type FeedRules = Omit<LocalFeed, 'id' | 'rev' | 'name'>;
+export type FeedRules = Omit<LocalFeed, 'id' | 'rev' | 'name' | 'first'>;
 
 /** Whether a post belongs in the feed. */
 export function matchesLocalFeed(feed: FeedRules, item: FeedItem): boolean {
@@ -161,21 +178,34 @@ export function matchesLocalFeed(feed: FeedRules, item: FeedItem): boolean {
 	return true;
 }
 
+/** Whether two sources take their posts from the same place. */
+export const sameSource = (a: LocalFeedSource, b: LocalFeedSource) => sourceId(a) === sourceId(b);
+const sourceId = (source: LocalFeedSource) =>
+	Object.entries(source)
+		.filter(([name]) => name !== 'weight')
+		.map(([, value]) => value)
+		.join('|');
+
+/** What a source is called, given the names of feeds and lists that are known. */
+export function sourceLabel(entry: LocalFeedSource, names: Record<string, string> = {}): string {
+	switch (entry.type) {
+		case 'following':
+			return 'Following';
+		case 'search':
+			return `“${entry.q}”`;
+		case 'author':
+			return `@${entry.actor}`;
+		default:
+			return names[entry.uri] ?? `a ${entry.type}`;
+	}
+}
+
 /** One line saying what the feed shows, for lists of feeds. */
-export function describeLocalFeed(feed: Omit<LocalFeed, 'id' | 'rev'>): string {
-	const parts = [
-		feed.sources
-			.map((entry) =>
-				entry.type === 'search'
-					? `“${entry.q}”`
-					: entry.type === 'following'
-						? 'Following'
-						: entry.type === 'author'
-							? `@${entry.actor}`
-							: `a ${entry.type}`
-			)
-			.join(' + ')
-	];
+export function describeLocalFeed(
+	feed: Omit<LocalFeed, 'id' | 'rev'>,
+	names: Record<string, string> = {}
+): string {
+	const parts = [feed.sources.map((entry) => sourceLabel(entry, names)).join(' + ')];
 	if (feed.include) parts.push(`with ${feed.include.join(', ')}`);
 	if (feed.exclude) parts.push(`without ${feed.exclude.join(', ')}`);
 	if (feed.media) parts.push(feed.media === 'any' ? 'media only' : `${feed.media} only`);
@@ -183,6 +213,6 @@ export function describeLocalFeed(feed: Omit<LocalFeed, 'id' | 'rev'>): string {
 	if (feed.minLikes) parts.push(`${feed.minLikes}+ likes`);
 	if (feed.replies === false) parts.push('no replies');
 	if (feed.reposts === false) parts.push('no reposts');
-	if (feed.order === 'top') parts.push('most liked first');
+	if (feed.order === 'top' && feed.sources.length === 1) parts.push('most liked first');
 	return parts.join(' · ');
 }

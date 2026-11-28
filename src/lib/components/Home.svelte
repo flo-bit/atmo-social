@@ -2,7 +2,15 @@
 	import { tick, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { Button, Icon } from '@atmo-dev/kit';
-	import { ChevronDown, List, ListFilter, Rss, Settings2, Users } from '@sketchyicons/svelte';
+	import {
+		Blend,
+		ChevronDown,
+		List,
+		ListFilter,
+		Rss,
+		Settings2,
+		Users
+	} from '@sketchyicons/svelte';
 	import Menu from '#lib/components/Menu.svelte';
 	import MenuButton from '#lib/components/MenuButton.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
@@ -15,26 +23,32 @@
 	import { chrome, chromeNavigated, home, showHomeTab } from '#lib/state/ui.svelte.js';
 
 	let { active }: { active: boolean } = $props();
-	type Tab = { value: string; label: string; source: FeedSource };
+	type Tab = { value: string; label: string; source: FeedSource; mixed?: boolean };
 
 	let pinned = $derived(session.prefs.savedFeeds.filter((f) => f.pinned));
 	$effect(() => loadFeedMeta(pinned));
 
-	// Feeds made on this device come after the account's own.
-	let local = $derived(
-		localFeeds.items.map((feed): Tab => ({
-			value: localFeedTab(feed.id),
-			label: feed.name,
-			source: { type: 'local', id: feed.id, rev: feed.rev }
-		}))
-	);
+	// Feeds made on this device come after the account's own, unless they are set to come first.
+	const localTabs = (first: boolean) =>
+		localFeeds.items
+			.filter((feed) => !!feed.first === first)
+			.map((feed): Tab => ({
+				value: localFeedTab(feed.id),
+				label: feed.name,
+				mixed: feed.sources.length > 1,
+				source: { type: 'local', id: feed.id, rev: feed.rev }
+			}));
+	let leading = $derived(localTabs(true));
+	let local = $derived(localTabs(false));
 	let tabs = $derived.by((): Tab[] => {
 		if (!session.signedIn)
 			return [
+				...leading,
 				{ value: DISCOVER, label: 'Discover', source: { type: 'feed', uri: DISCOVER } },
 				...local
 			];
 		return [
+			...leading,
 			...pinned.map((f): Tab =>
 				f.type === 'timeline'
 					? { value: 'following', label: 'Following', source: { type: 'following' } }
@@ -145,9 +159,11 @@
 								? Users
 								: t.source.type === 'list'
 									? List
-									: t.source.type === 'local'
-										? ListFilter
-										: Rss,
+									: t.mixed
+										? Blend
+										: t.source.type === 'local'
+											? ListFilter
+											: Rss,
 						image: feedMeta[t.value]?.avatar,
 						checked: t.value === current.value,
 						onselect: () => showHomeTab(t.value)

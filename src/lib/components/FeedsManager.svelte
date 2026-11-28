@@ -2,23 +2,38 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { Button, Icon, IconButton, Input, Subheading } from '@atmo-dev/kit';
 	import {
+		Blend,
 		ChevronDown,
 		ChevronUp,
 		List,
 		ListFilter,
 		Pin,
 		PinOff,
+		Plus,
 		Rss,
+		Settings2,
 		Trash2,
 		Users
 	} from '@sketchyicons/svelte';
+	import { goto } from '$app/navigation';
 	import { get } from '#lib/api.js';
 	import FeedCard from './FeedCard.svelte';
 	import InfiniteList from './InfiniteList.svelte';
-	import { feedMeta, loadFeedMeta } from '#lib/state/feed-meta.svelte.js';
-	import { describeLocalFeed } from '#lib/local-feeds.js';
+	import {
+		feedMeta,
+		feedNames,
+		loadFeedMeta,
+		loadSourceMeta
+	} from '#lib/state/feed-meta.svelte.js';
+	import { describeLocalFeed, MAX_SOURCES, type LocalFeedSource } from '#lib/local-feeds.js';
+	import { DISCOVER } from '#lib/state/prefs.js';
 	import { movePinned, removeFeed, setPinned } from '#lib/saved-feeds.js';
-	import { localFeeds, localFeedTab, removeLocalFeed } from '#lib/state/local-feeds.svelte.js';
+	import {
+		localFeeds,
+		localFeedTab,
+		removeLocalFeed,
+		saveLocalFeed
+	} from '#lib/state/local-feeds.svelte.js';
 	import { showHomeTab } from '#lib/state/ui.svelte.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -28,6 +43,20 @@
 	let ordered = $derived([...pinned, ...saved.filter((f) => !f.pinned)]);
 
 	$effect(() => loadFeedMeta(saved));
+	$effect(() => loadSourceMeta(localFeeds.items.flatMap((feed) => feed.sources)));
+	let names = $derived(feedNames());
+
+	/** A mix starts as the feeds pinned to home, in equal parts. */
+	function newMix() {
+		const sources = (session.signedIn ? pinned : [])
+			.map((feed): LocalFeedSource =>
+				feed.type === 'timeline' ? { type: 'following' } : { type: feed.type, uri: feed.value }
+			)
+			.slice(0, MAX_SOURCES);
+		if (!sources.length) sources.push({ type: 'feed', uri: DISCOVER });
+		const feed = saveLocalFeed({ name: 'Mix', sources });
+		void goto(`/feeds/${feed.id}`);
+	}
 
 	let q = $state('');
 	let term = $state('');
@@ -118,33 +147,39 @@
 	</section>
 {/if}
 
-{#if localFeeds.items.length}
-	<section aria-label="Feeds on this device">
-		<Subheading class="px-4 pt-5 pb-2">On this device</Subheading>
-		<ul>
-			{#each localFeeds.items as feed (feed.id)}
-				<li class="flex items-center gap-2 border-b line py-2 pr-2 pl-4">
-					<a
-						href="/"
-						class="flex min-w-0 flex-1 items-center gap-3"
-						onclick={() => showHomeTab(localFeedTab(feed.id))}
-					>
-						<span class="grid size-9 shrink-0 place-items-center rounded-lg recess muted">
-							<Icon img={ListFilter} size={18} />
-						</span>
-						<span class="min-w-0">
-							<span class="block truncate text-[15px] font-medium">{feed.name}</span>
-							<span class="block truncate text-xs muted">{describeLocalFeed(feed)}</span>
-						</span>
-					</a>
-					<IconButton label="Remove" size="sm" onclick={() => removeLocalFeed(feed.id)}>
-						<Icon img={Trash2} size={17} />
-					</IconButton>
-				</li>
-			{/each}
-		</ul>
-	</section>
-{/if}
+<section aria-label="Feeds on this device">
+	<div class="flex items-center justify-between px-4 pt-5 pb-2">
+		<Subheading>On this device</Subheading>
+		<Button variant="secondary" size="sm" onclick={newMix}
+			><Icon img={Plus} size={15} /> New mix</Button
+		>
+	</div>
+	<ul>
+		{#each localFeeds.items as feed (feed.id)}
+			<li class="flex items-center gap-2 border-b line py-2 pr-2 pl-4">
+				<a
+					href="/"
+					class="flex min-w-0 flex-1 items-center gap-3"
+					onclick={() => showHomeTab(localFeedTab(feed.id))}
+				>
+					<span class="grid size-9 shrink-0 place-items-center rounded-lg recess muted">
+						<Icon img={feed.sources.length > 1 ? Blend : ListFilter} size={18} />
+					</span>
+					<span class="min-w-0">
+						<span class="block truncate text-[15px] font-medium">{feed.name}</span>
+						<span class="block truncate text-xs muted">{describeLocalFeed(feed, names)}</span>
+					</span>
+				</a>
+				<IconButton label="Edit" size="sm" href="/feeds/{feed.id}">
+					<Icon img={Settings2} size={17} />
+				</IconButton>
+				<IconButton label="Remove" size="sm" onclick={() => removeLocalFeed(feed.id)}>
+					<Icon img={Trash2} size={17} />
+				</IconButton>
+			</li>
+		{/each}
+	</ul>
+</section>
 
 <section aria-label="Discover feeds">
 	<Subheading class="px-4 pt-5 pb-2">Discover feeds</Subheading>

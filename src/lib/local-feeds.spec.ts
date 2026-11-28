@@ -37,6 +37,21 @@ describe('normaliseLocalFeed', () => {
 		).toThrow();
 		expect(() => feed({ media: 'gifs' })).toThrow(/media/);
 	});
+
+	it('keeps the weights of sources, up to ten of them', () => {
+		const sources = Array.from({ length: 10 }, (_, i) => ({
+			type: 'search',
+			q: `q${i}`,
+			weight: i
+		}));
+		const result = normaliseLocalFeed({ name: 'Mix', sources, first: true });
+		expect(result.sources[0]).toEqual({ type: 'search', q: 'q0', sort: 'latest' });
+		expect(result.sources[3]).toEqual({ type: 'search', q: 'q3', sort: 'latest', weight: 3 });
+		expect(result.first).toBe(true);
+		expect(() =>
+			normaliseLocalFeed({ name: 'Mix', sources: [...sources, { type: 'following' }] })
+		).toThrow(/sources/);
+	});
 });
 
 describe('matchesLocalFeed', () => {
@@ -116,5 +131,11 @@ describe('describeLocalFeed', () => {
 				})
 			)
 		).toBe('“painting” + Following · images only · no replies');
+		expect(
+			describeLocalFeed(
+				normaliseLocalFeed({ name: 'Mix', sources: [{ type: 'feed', uri: 'at://a/b/c' }] }),
+				{ 'at://a/b/c': 'Discover' }
+			)
+		).toBe('Discover');
 	});
 });
