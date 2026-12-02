@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
-	import { TilePlayer, type TilePointer } from '@atmo-dev/kit/tiles';
+	import { TilePlayer, type TilePointer, type TilePresentation } from '@atmo-dev/kit/tiles';
 	import { get } from '#lib/api.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
@@ -15,13 +15,16 @@
 		pointer,
 		external,
 		warning,
-		noOverride = false
+		noOverride = false,
+		presentation
 	}: {
 		pointer: TilePointer;
 		external: External;
 		/** The post's own media warning. */
 		warning?: string;
 		noOverride?: boolean;
+		/** Where it opens; in place unless given. */
+		presentation?: TilePresentation;
 	} = $props();
 
 	// The author is looked up by the DID in the pointer, which is also the only account the
@@ -60,6 +63,7 @@
 <div data-slow-nav>
 	<TilePlayer
 		{pointer}
+		{presentation}
 		title={external.title}
 		description={external.description}
 		image={tilePicture(verdict, external.thumb)}

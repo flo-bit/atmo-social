@@ -57,7 +57,7 @@ A device feed with several sources is a mix: up to ten feeds, lists, accounts or
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. Custom pages are switched off for now (`PAGES_ENABLED` in `src/lib/pages/enabled.ts`): nothing links to them and `/pages` shows the not-found page (in the browser; the static host still answers 200, as for every route). Pages already made on a device stay in its storage until **Reset**. Switched on, they are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
 
-Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Search; on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed. Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it (below on a phone), read-only when signed out; a video plays at `/profile/<actor>/video/<rkey>`. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play.
+Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Search; on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed. Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it (below on a phone), read-only when signed out; a video plays at `/profile/<actor>/video/<rkey>`. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play. Mini-apps fill in profiles too: see [Mini-apps](#mini-apps).
 
 Custom pages written as code, also switched off, are routes under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
 
@@ -307,18 +307,35 @@ guide has the security model). This app adds the pointer, the author and moderat
   There the first play shows a short note once, with "Run anyway". Where mini-apps cannot run
   at all (third-party storage blocked, an old browser) the card says so.
 
+An account's own mini-apps are also listed on its profile, under **Mini-apps** (an `AtmoApp`
+profile section, `src/lib/apps/tiles/profile.ts`), for accounts that have `ing.dasl.masl`
+records. The cards are made from the records themselves, read from the account's server in one
+listing: name, description, and the first screenshot or icon through the image CDN, chosen as
+Kit's `loadTileCard` chooses it. Each card is the same player with the same moderation, and
+opens over the page. Nothing else of a mini-app is fetched before Play.
+
 Not included: posting a mini-app, an apps page, reporting a mini-app, and labels on the tile
 record itself.
 
 ## Events
 
 `/profile/{actor}/event/{rkey}` shows an event with Kit's `EventView`: details, attendees,
-RSVP, conference timetables and recordings. Events are read from atmo.rsvp's public index (`src/lib/events.ts`) and
+RSVP, conference timetables and recordings. Events are read from atmo.rsvp's public index (`src/lib/apps/events/`) and
 answers are written to the signed-in account's repository. Because this app has no server:
 
-- the index is not told about a new answer, so it can take a moment to show up elsewhere
+- the index is not told about a new answer (it accepts that only from its own site), so it
+  can take a moment to show up elsewhere. Answers given here are remembered for five minutes
+  (`src/lib/apps/events/answers.svelte.ts`) and laid over what the index says: on the event's
+  page, in event cards in posts, and in the reader's own lists
 - places given only as an address have no map (Kit looks them up through the host app)
 - editing an event and managing talks open atmo.rsvp
+
+The Events page (`/events`) starts with **Upcoming** when signed in: the next three events the
+reader is going to, soonest first, above the popular ones. **See all** opens `/events/going`,
+with everything they are going to, are interested in, and went to, under three tabs. The index
+filters answers by account and status but orders them only by when they were given, and cannot
+filter by the event's date, so an account's answers are all read (up to 1000) and ordered on
+the device (`answeredEvents` and `byDate` in `src/lib/apps/events/api.ts`).
 
 ## Structure
 
