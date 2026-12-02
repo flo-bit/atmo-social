@@ -6,4 +6,6 @@ export const tileHost = createTileHost({
 	loadDomain: TILE_LOAD_DOMAIN,
 	maxRunning: TILE_MAX_RUNNING
 });
-running.stop = () => tileHost.stopAll();
+running.stop = () => void tileHost.stopAll();
+running.dirty = () => tileHost.historyDirty;
+running.unwind = () => tileHost.stopAll({ unwind: true });

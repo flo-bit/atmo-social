@@ -24,7 +24,13 @@ export const TILE_LOAD_DOMAIN: string = import.meta.env?.VITE_TILE_LOAD_DOMAIN |
 export const TILE_MAX_RUNNING = 2;
 
 /** Stops every running mini-app. Set by `host.ts`, which is only loaded with the first tile card. */
-export const running = { stop: () => {} };
+export const running = {
+	stop: () => {},
+	/** Whether a running mini-app has added entries to the history. */
+	dirty: () => false,
+	/** Stops them and takes those entries back. */
+	unwind: async () => {}
+};
 
 /** The tile a post record's link card points at, if it names its author by DID. */
 export function tilePointer(record: unknown): TilePointer | null {
