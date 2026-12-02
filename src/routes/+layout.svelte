@@ -21,6 +21,7 @@
 		Bell,
 		ArrowLeft,
 		Bookmark,
+		Ellipsis,
 		LayoutTemplate,
 		House,
 		LogIn,
@@ -64,6 +65,7 @@
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
 	import { PAGES_ENABLED } from '#lib/pages/enabled.js';
+	import { phoneBar } from '#lib/nav.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
 	import { refreshLibrary, startLibrary } from '#lib/state/library.svelte.js';
 	import { preloadRepo, repoState } from '#lib/state/repo.svelte.js';
@@ -291,11 +293,20 @@
 	});
 	// The bottom bar holds the main destinations; the rest live in the drawer, opened with a
 	// swipe to the right or from the top bar.
-	let bar = $derived.by((): IconRailItem[] =>
-		session.signedIn
-			? items.filter((i) => ['Home', 'Messages', 'Notifications', 'Profile'].includes(i.label))
-			: [...items, { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }]
-	);
+	let bar = $derived.by((): IconRailItem[] => {
+		const apps = optionalApps.filter((app) => app.page && appEnabled(app));
+		return phoneBar(items, {
+			signedIn: session.signedIn,
+			apps: apps.length,
+			more: {
+				label: 'More',
+				icon: Ellipsis,
+				active: apps.some((app) => at(app.page!)),
+				onclick: () => (drawer.open = true)
+			},
+			signIn: { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }
+		});
+	});
 	// On a page with a back button, a swipe to the right goes back; elsewhere it opens the menu.
 	let swipesBack = $derived(small.current && backs.count > 0);
 	$effect(() => {
@@ -350,6 +361,19 @@
 	const mouse = new MediaQuery('(hover: hover) and (pointer: fine)', false);
 	let autoHide = $derived(!small.current && mouse.current && settings.minimalUi);
 	let near = $state(false);
+	// The rail scrolls in a window too short for it. Only then: a scrolling rail clips the
+	// labels that show beside its icons.
+	let rail = $state<HTMLElement | null>(null);
+	let railScrolls = $state(false);
+	$effect(() => {
+		if (!rail) return;
+		const node = rail;
+		const measure = () => (railScrolls = node.scrollHeight > node.clientHeight + 1);
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		for (const child of node.children) observer.observe(child);
+		return () => observer.disconnect();
+	});
 	$effect(() => {
 		if (!autoHide) return;
 		// Leaving takes a little more distance than arriving, so the edge does not flicker.
@@ -420,7 +444,7 @@
 				: ''}"
 		/>
 	{/if}
-	<!-- Signed out, everything is in the bar already. -->
+	<!-- Signed out, the bar holds everything, or opens this menu for the apps that do not fit. -->
 	<IconRail
 		label="Menu"
 		mobile="drawer"
@@ -432,9 +456,12 @@
 {:else}
 	<IconRail
 		label="Navigation"
+		bind:ref={rail}
 		{items}
 		footer={account}
-		class="transition duration-200 motion-reduce:transition-none {autoHide && !near
+		class="{railScrolls
+			? '[scrollbar-width:none] overflow-y-auto overscroll-contain'
+			: ''} transition duration-200 motion-reduce:transition-none {autoHide && !near
 			? '-translate-x-full opacity-0 focus-within:translate-x-0 focus-within:opacity-100'
 			: ''}"
 	/>
