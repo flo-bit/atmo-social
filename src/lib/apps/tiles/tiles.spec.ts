@@ -59,14 +59,6 @@ describe('tileVerdict', () => {
 	});
 	const signedIn = options();
 	const signedOut = options([], null);
-	// The app's moderation only reads a labeler's labels once the account's preferences name
-	// that labeler; this is the smallest preference that does.
-	const follows = {
-		$type: 'app.bsky.actor.defs#contentLabelPref',
-		label: 'spam',
-		visibility: 'warn',
-		labelerDid: LABELER
-	};
 	const adult = { $type: 'app.bsky.actor.defs#adultContentPref', enabled: true };
 	const porn = (visibility: string) => ({
 		$type: 'app.bsky.actor.defs#contentLabelPref',
@@ -130,17 +122,20 @@ describe('tileVerdict', () => {
 	});
 
 	it('does not play the tile of an account a labeler has hidden', () => {
-		expect(tileVerdict(author({ labels: [label('!hide')] }), options([follows]))).toEqual({
-			playable: false,
-			reason: 'Hidden by moderators'
-		});
+		// With no preferences at all, signed in or not: Bluesky's labeler always counts.
+		for (const who of [signedIn, signedOut])
+			expect(tileVerdict(author({ labels: [label('!hide')] }), who)).toEqual({
+				playable: false,
+				reason: 'Hidden by moderators'
+			});
 	});
 
 	it('asks first when the account carries a warning', () => {
-		expect(tileVerdict(author({ labels: [label('!warn')] }), options([follows]))).toEqual({
-			playable: true,
-			warning: 'Content warning'
-		});
+		for (const who of [signedIn, signedOut])
+			expect(tileVerdict(author({ labels: [label('!warn')] }), who)).toEqual({
+				playable: true,
+				warning: 'Content warning'
+			});
 	});
 
 	it('keeps signed-out visitors from an account that asked for that', () => {
@@ -160,8 +155,10 @@ describe('tileVerdict', () => {
 			playable: true,
 			warning: undefined
 		});
-		// Adult content off: there is no way past it.
+		// Adult content off, or signed out: there is no way past it.
 		expect(tileVerdict(labelled, options([porn('warn')])).playable).toBe(false);
+		expect(tileVerdict(labelled, signedIn).playable).toBe(false);
+		expect(tileVerdict(labelled, signedOut).playable).toBe(false);
 	});
 
 	it('is never more lenient than the app’s moderation of a post by that account', () => {
@@ -175,7 +172,7 @@ describe('tileVerdict', () => {
 			indexedAt: '2026-01-01T00:00:00Z'
 		});
 		for (const val of ['!hide', '!warn', 'porn', 'graphic-media'])
-			for (const prefs of [[], [follows], [adult, porn('warn')], [adult, porn('hide')]])
+			for (const prefs of [[], [adult], [adult, porn('warn')], [adult, porn('hide')]])
 				for (const who of [viewer, null]) {
 					const labels = [label(val)];
 					const opts = options(prefs, who);
