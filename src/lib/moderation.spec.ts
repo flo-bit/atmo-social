@@ -135,6 +135,28 @@ describe('labels from Bluesky’s labeler', () => {
 		expect(leftOut(view(), signedOut())).toBe(false);
 	});
 
+	it('keep a post with no way past its filter out of its own profile too', () => {
+		const hidden = labelled('!hide');
+		expect(leftOut(hidden, signedOut(), hidden.author.did)).toBe(true);
+		expect(leftOut(hidden, globalOnly('warn'), hidden.author.did)).toBe(true);
+		const own = byLabelled('!no-unauthenticated');
+		own.author.labels[0].src = own.author.did;
+		expect(leftOut(own, signedOut(), own.author.did)).toBe(true);
+		expect(leftOut(own, globalOnly('warn'), own.author.did)).toBe(false);
+	});
+
+	it('leave adult content out by default once it is on, as the official app does', () => {
+		const adultOn = {
+			viewerDid: 'did:plc:viewer' as any,
+			prefs: parsePrefs([{ $type: t('adultContentPref'), enabled: true }]).moderation
+		};
+		expect(state(labelled('porn'), adultOn)).toMatchObject({ filtered: true, mediaCovered: true });
+		expect(state(labelled('sexual'), adultOn)).toMatchObject({
+			filtered: false,
+			mediaCovered: true
+		});
+	});
+
 	it('are ignored from a labeler the account does not follow', () => {
 		const other = labelled('porn');
 		other.labels[0].src = 'did:plc:someoneelse';

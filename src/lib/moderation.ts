@@ -62,12 +62,15 @@ export function postUi(
 /**
  * Whether a post is left out of a list. On an account's own profile (`profileOf`) its posts
  * stay, covered where their labels say so: someone who opens a labelled account's profile
- * has asked for it, and a list that drops every row would only keep loading.
+ * has asked for it, and a list that drops every row would only keep loading. Not when there
+ * is no way past the filter (`!hide`, or `!no-unauthenticated` signed out): those stay out.
  */
 export function leftOut(post: unknown, options: ModerationOptions, profileOf?: string) {
-	if (profileOf && (post as { author?: { did?: string } } | null)?.author?.did === profileOf)
-		return false;
-	return postUi(post, 'list', options).filters.length > 0;
+	const ui = postUi(post, 'list', options);
+	if (!ui.filters.length) return false;
+	const own =
+		!!profileOf && (post as { author?: { did?: string } } | null)?.author?.did === profileOf;
+	return !own || ui.noOverride;
 }
 export function profileUi(
 	profile: unknown,

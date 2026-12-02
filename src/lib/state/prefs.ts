@@ -68,7 +68,9 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 	for (const did of [BSKY_LABELER, ...labelers]) byLabeler[did] = { labelPrefs: {} };
 	const moderation: ModerationPreferences = {
 		adultContentEnabled,
-		globalLabelPrefs: {},
+		// The official app's defaults where atcute's differ: explicit adult content is left
+		// out, not covered, until the account chooses otherwise.
+		globalLabelPrefs: { porn: LabelPreference.Hide },
 		prefsByLabelers: byLabeler as ModerationPreferences['prefsByLabelers'],
 		keywordFilters: mutedWordsPref ? interpretMutedWordPreferences(mutedWordsPref as any) : [],
 		hiddenPosts: hiddenPosts as any,
