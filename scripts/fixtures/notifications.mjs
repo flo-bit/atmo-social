@@ -264,7 +264,11 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 			return json(route, input());
 		}
 		if (nsid === 'app.bsky.feed.getPosts')
-			return json(route, { posts: url.searchParams.getAll('uris').map((uri) => post(uri)) });
+			return json(route, {
+				posts: url.searchParams
+					.getAll('uris')
+					.map((uri) => post(uri, state.list.find((n) => n.uri === uri)?.indexedAt))
+			});
 		if (nsid === 'com.atproto.repo.getRecord') {
 			if (url.searchParams.get('collection') === 'app.bsky.notification.declaration')
 				return state.declaration

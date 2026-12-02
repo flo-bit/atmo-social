@@ -258,3 +258,24 @@ test('accounts with post alerts are listed and can be turned off', async () => {
 		await browser.close();
 	}
 });
+
+test('the bell on a profile turns post alerts on', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await toList(page);
+		// Ada is followed, so her profile offers the bell.
+		await page.getByRole('link', { name: 'Ada Wren', exact: true }).first().click();
+		const bell = page.getByRole('button', { name: 'Post notifications', exact: true });
+		await bell.click();
+		await page.getByRole('menuitem', { name: 'Posts and replies', exact: true }).click();
+		await until(() => state.subscriptionWrites.length === 1, 'the change is sent');
+		assert.deepEqual(state.subscriptionWrites[0], {
+			subject: people[0].did,
+			activitySubscription: { post: true, reply: true }
+		});
+		await page.getByRole('button', { name: 'Post notifications on' }).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

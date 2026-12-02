@@ -43,18 +43,18 @@
 	// after that is loaded when the reader is near the top, and offered further down, so the
 	// rows being read stay where they are.
 	let offered = $state(false);
-	let handled = 0;
+	// What the last attempt to catch up was made for: one attempt for each change, so a
+	// request that fails is not repeated in a loop.
+	let tried: { count: number; page: unknown } = { count: 0, page: null };
 	$effect(() => {
 		const count = session.unreadNotifications;
-		void top.current;
+		const page = top.current;
 		if (!session.signedIn || pager.loading || !pager.loaded) return;
-		if (tab !== 'all') {
-			// Another tab marks nothing as seen; it only catches up, once for each change.
-			if (count > handled) void pager.revalidate();
-			handled = count;
-			return;
-		}
-		if (markSeen()) return;
+		if (tab === 'all' && markSeen()) return;
+		if (count === tried.count && page === tried.page) return;
+		tried = { count, page };
+		// Another tab marks nothing as seen; it only catches up.
+		if (tab !== 'all') return void (count > 0 && pager.revalidate());
 		const next = onArrival(count, scrollY);
 		if (next === 'offer') offered = true;
 		else if (next === 'load') void all.revalidate();
@@ -107,7 +107,9 @@
 								<PostItem
 									post={entry.posts[0]}
 									replyTo={entry.kind === 'reply' && session.profile ? session.profile : undefined}
-									via={notes[entry.kind] ? { label: notes[entry.kind] } : undefined}
+									via={notes[entry.kind] && tab !== 'alerts'
+										? { label: notes[entry.kind] }
+										: undefined}
 								/>
 							</div>
 						{:else}

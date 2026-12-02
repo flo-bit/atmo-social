@@ -9,7 +9,7 @@ mkdirSync(dir, { recursive: true });
 
 for (const mobile of [false, true])
 	for (const scheme of ['light', 'dark']) {
-		const { browser, page } = await open({ mobile, scheme });
+		const { browser, page, state } = await open({ mobile, scheme });
 		const shot = async (name) => {
 			await page.waitForTimeout(400);
 			await page.screenshot({
@@ -35,6 +35,27 @@ for (const mobile of [false, true])
 			await page.waitForTimeout(600);
 			await shot('mentions');
 			if (prefix !== 'before') {
+				for (const [name, file] of [
+					['Follows', 'follows'],
+					['Post alerts', 'alerts']
+				]) {
+					await page.getByRole('tab', { name }).click();
+					await page.waitForTimeout(600);
+					await shot(file);
+				}
+				// Something arrives while the reader is part way down the full list.
+				await page.getByRole('tab', { name: 'All' }).click();
+				await page.waitForTimeout(600);
+				await page.evaluate(() => scrollTo(0, 700));
+				state.list.unshift({
+					...state.list[2],
+					uri: 'at://did:plc:p2/app.bsky.feed.post/reply-new',
+					isRead: false,
+					indexedAt: new Date().toISOString()
+				});
+				await page.evaluate(() => window.poll());
+				await page.getByRole('button', { name: 'New notifications' }).waitFor();
+				await shot('new-offered');
 				await page.getByRole('link', { name: 'Notification settings' }).click();
 				await page.getByText('Likes', { exact: true }).waitFor();
 				await shot('settings');

@@ -110,7 +110,7 @@
 
 		<p class="mt-1.5 text-[15px] leading-snug wrap-anywhere">
 			{#each said.names as author, index (author.did)}
-				{#if index}<span> and </span>{/if}
+				{index ? ' and ' : ''}
 				<a href={profileHref(author)} class="relative font-semibold hover-action"
 					>{displayName(author)}</a
 				>
