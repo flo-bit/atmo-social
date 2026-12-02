@@ -3,7 +3,9 @@
 	import { page } from '$app/state';
 	import { Button, Subheading, Tabs, ToggleGroup, ToggleGroupItem } from '@atmo-dev/kit';
 	import { get } from '#lib/api.js';
+	import { appsWithRecords } from '#lib/apps/enabled.js';
 	import { appEnabled, optionalApps } from '#lib/apps/index.js';
+	import { reveal } from '#lib/apps/reveal.js';
 	import FeedCard from '#lib/components/FeedCard.svelte';
 	import FeedsManager from '#lib/components/FeedsManager.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
@@ -57,11 +59,7 @@
 				})
 			: undefined
 	);
-	let used = $derived(
-		enabled.filter((app) =>
-			app.profile!.collections.some((name) => collections?.data?.includes(name))
-		)
-	);
+	let used = $derived(appsWithRecords(enabled, collections?.data));
 	// The app being looked at; none means the account's posts.
 	let app = $derived(used.find((entry) => entry.id === profileTabs.get(`${tabKey}:app`)));
 	let tabs = $derived(
@@ -146,23 +144,24 @@
 		</p>
 	{:else}
 		<div class="border-t line">
-			{#if enabled.length}
-				<!-- Always there once an app is on, so the page does not move when the answer arrives. -->
-				<ToggleGroup
-					size="xs"
-					aria-label="Apps"
-					class="mx-3 mt-2.5"
-					bind:value={
-						() => app?.id ?? 'posts', (value) => value && rememberProfileTab(`${tabKey}:app`, value)
-					}
-				>
-					<ToggleGroupItem size="xs" value="posts">Bluesky</ToggleGroupItem>
-					{#each enabled as entry (entry.id)}
-						<ToggleGroupItem size="xs" value={entry.id} disabled={!used.includes(entry)}
-							>{entry.label}</ToggleGroupItem
-						>
-					{/each}
-				</ToggleGroup>
+			{#if used.length}
+				<!-- Only for apps the account has records in; it opens gently when they are known. -->
+				<div transition:reveal>
+					<ToggleGroup
+						size="xs"
+						aria-label="Apps"
+						class="mx-3 mt-2.5"
+						bind:value={
+							() => app?.id ?? 'posts',
+							(value) => value && rememberProfileTab(`${tabKey}:app`, value)
+						}
+					>
+						<ToggleGroupItem size="xs" value="posts">Bluesky</ToggleGroupItem>
+						{#each used as entry (entry.id)}
+							<ToggleGroupItem size="xs" value={entry.id}>{entry.label}</ToggleGroupItem>
+						{/each}
+					</ToggleGroup>
+				</div>
 			{/if}
 			<Tabs
 				items={tabs}
