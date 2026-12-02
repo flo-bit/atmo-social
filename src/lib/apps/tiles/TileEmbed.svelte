@@ -53,13 +53,16 @@
 	}
 </script>
 
+<!-- Measured again when the window changes, e.g. a phone turned on its side. -->
+<svelte:window onresize={measure} />
+
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
 <div data-slow-nav>
 	<TilePlayer
 		{pointer}
 		title={external.title}
 		description={external.description}
-		image={external.thumb}
+		image={verdict.playable || !verdict.warning ? external.thumb : undefined}
 		author={author.data && {
 			did: author.data.did,
 			handle: author.data.handle,

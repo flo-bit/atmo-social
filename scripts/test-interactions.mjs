@@ -1834,6 +1834,11 @@ test('a post quoted while writing shows no mini-app, and nothing opens under a m
 		assert.equal(await play.count(), 1);
 		// Quoted in the composer: who wrote it and what, with no card and nothing to start.
 		await page.keyboard.press('j');
+		// Q acts on the post in focus: wait for J to have moved there, under load too.
+		await page.waitForFunction(
+			(uri) => document.activeElement?.getAttribute('data-post-uri') === uri,
+			tilePost.uri
+		);
 		await page.keyboard.press('q');
 		const sheet = page.getByRole('dialog');
 		await sheet.locator('[data-quote]').getByText('Try this').waitFor();
@@ -1856,6 +1861,43 @@ test('a post quoted while writing shows no mini-app, and nothing opens under a m
 		await page.evaluate(() => document.getElementById('over').remove());
 		await page.keyboard.press('?');
 		await page.getByRole('dialog').filter({ hasText: 'New post' }).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a tile post whose media is covered for good shows no picture on its card', async () => {
+	const labelled = {
+		...tilePost,
+		uri: `at://${author.did}/app.bsky.feed.post/tile-porn`,
+		labels: [
+			{
+				src: author.did,
+				uri: `at://${author.did}/app.bsky.feed.post/tile-porn`,
+				val: 'porn',
+				cts: date
+			}
+		],
+		embed: {
+			...tilePost.embed,
+			external: {
+				...tilePost.embed.external,
+				thumb: 'https://cdn.bsky.app/img/feed_thumbnail/plain/x/y'
+			}
+		}
+	};
+	const { browser, page, errors } = await open({
+		path: `/profile/${author.handle}`,
+		lead: labelled
+	});
+	try {
+		const row = page.locator(`[data-post-uri="${labelled.uri}"]`);
+		await row.locator('[data-tile]').waitFor();
+		await row.getByText('Runs a mini-app by').waitFor();
+		assert.equal(await row.locator('[data-tile] img').count(), 0);
+		assert.equal(await row.getByRole('button', { name: 'Show' }).count(), 0);
+		assert.equal(await row.getByRole('button', { name: /^Play mini-app/ }).count(), 0);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

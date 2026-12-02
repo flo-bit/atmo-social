@@ -32,6 +32,25 @@ export const running = {
 	unwind: async () => {}
 };
 
+let waiting: URL | undefined;
+/**
+ * Whether a navigation to `to` has to wait for a mini-app's history entries to be taken back.
+ * If so, it is held and `go` follows it afterwards. One unwind at a time: a navigation asked
+ * for while one runs replaces the one waiting, so only the last is followed.
+ */
+export function holdNavigation(to: URL, go: (url: URL) => unknown): boolean {
+	if (!waiting && !running.dirty()) return false;
+	const first = !waiting;
+	waiting = to;
+	if (first)
+		void running.unwind().then(() => {
+			const url = waiting!;
+			waiting = undefined;
+			go(url);
+		});
+	return true;
+}
+
 /** The tile a post record's link card points at, if it names its author by DID. */
 export function tilePointer(record: unknown): TilePointer | null {
 	const embed = (record as { embed?: any } | null | undefined)?.embed;
@@ -73,11 +92,15 @@ export function tileVerdict(
 	/** The post's own media warning, which the card keeps. */
 	post: { warning?: string; noOverride?: boolean } = {}
 ): TileVerdict {
-	if (!profile) return { playable: false };
+	// A post whose media is covered for good keeps its picture covered on the card, whatever
+	// else holds the mini-app back: `warning` is what covers it, and `playable: false` leaves
+	// no way past it.
+	const locked = post.warning && post.noOverride ? post.warning : undefined;
+	if (!profile) return { playable: false, warning: locked };
 	try {
 		const decision = moderateProfile(profile as any, options);
 		const stop = decision.causes.find((cause) => STOPS.includes(cause.type));
-		if (stop) return { playable: false, reason: causeLabel(stop) };
+		if (stop) return { playable: false, reason: causeLabel(stop), warning: locked };
 		// What the account's labels do to its content in lists (hidden), opened (covered) and
 		// as media (covered), and to its own pictures: an account labelled as adult has only
 		// those covered, and its mini-app is at least as much its own as its picture is.
@@ -88,11 +111,12 @@ export function tileVerdict(
 			DisplayContext.ProfileMedia
 		].map((context) => getDisplayRestrictions(decision, context));
 		const hidden = list.filters[0] ?? covers.find((ui) => ui.noOverride)?.blurs[0];
-		if (hidden) return { playable: false, reason: causeLabel(hidden) };
-		if (post.warning && post.noOverride) return { playable: false, reason: post.warning };
+		if (hidden)
+			return { playable: false, reason: causeLabel(hidden), warning: locked ?? causeLabel(hidden) };
+		if (locked) return { playable: false, reason: locked, warning: locked };
 		const blur = covers.find((ui) => ui.blurs.length)?.blurs[0];
 		return { playable: true, warning: post.warning ?? (blur ? causeLabel(blur) : undefined) };
 	} catch {
-		return { playable: false };
+		return { playable: false, warning: locked };
 	}
 }

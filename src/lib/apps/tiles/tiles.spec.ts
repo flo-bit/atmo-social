@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { postUi } from '#lib/moderation.js';
 import { parsePrefs } from '#lib/state/prefs.js';
-import { tilePointer, tileVerdict } from './index.js';
+import { holdNavigation, running, tilePointer, tileVerdict } from './index.js';
 
 const did = 'did:plc:izttpdp3l6vss5crelt5kcux';
 const cid = 'bafyreiethszxf7fkrwuozaw24qdek3t27qr7l4up2q43n3lehyqkypk4za';
@@ -126,7 +126,8 @@ describe('tileVerdict', () => {
 		for (const who of [signedIn, signedOut])
 			expect(tileVerdict(author({ labels: [label('!hide')] }), who)).toEqual({
 				playable: false,
-				reason: 'Hidden by moderators'
+				reason: 'Hidden by moderators',
+				warning: 'Hidden by moderators'
 			});
 	});
 
@@ -140,7 +141,11 @@ describe('tileVerdict', () => {
 
 	it('keeps signed-out visitors from an account that asked for that', () => {
 		const hidden = author({ labels: [label('!no-unauthenticated', did)] });
-		expect(tileVerdict(hidden, signedOut)).toEqual({ playable: false, reason: 'Sign-in required' });
+		expect(tileVerdict(hidden, signedOut)).toEqual({
+			playable: false,
+			reason: 'Sign-in required',
+			warning: 'Sign-in required'
+		});
 		expect(tileVerdict(hidden, signedIn).playable).toBe(true);
 	});
 
@@ -193,12 +198,59 @@ describe('tileVerdict', () => {
 			warning: 'Graphic media'
 		});
 		expect(tileVerdict(author(), signedIn, { warning: 'Adult content', noOverride: true })).toEqual(
-			{ playable: false, reason: 'Adult content' }
+			{ playable: false, reason: 'Adult content', warning: 'Adult content' }
 		);
 		// The author's mute still wins over a warning that could be clicked through.
 		expect(
 			tileVerdict(author({ viewer: { muted: true } }), signedIn, { warning: 'Graphic media' })
 				.playable
 		).toBe(false);
+	});
+
+	it('keeps a picture covered for good covered, whatever else stops the mini-app', () => {
+		const locked = { warning: 'Adult content', noOverride: true };
+		const cases = [
+			tileVerdict(undefined, signedOut, locked),
+			tileVerdict(author(), signedOut, locked),
+			tileVerdict(author({ viewer: { muted: true } }), signedIn, locked),
+			tileVerdict(author({ labels: [label('!hide')] }), signedOut, locked)
+		];
+		for (const verdict of cases)
+			expect(verdict).toMatchObject({ playable: false, warning: 'Adult content' });
+		// A hidden author's card is covered too, with no way past it.
+		expect(tileVerdict(author({ labels: [label('!hide')] }), signedOut)).toEqual({
+			playable: false,
+			reason: 'Hidden by moderators',
+			warning: 'Hidden by moderators'
+		});
+	});
+});
+
+describe('holdNavigation', () => {
+	it('lets a navigation through when no mini-app added history', () => {
+		running.dirty = () => false;
+		expect(holdNavigation(new URL('https://a.test/x'), () => {})).toBe(false);
+	});
+
+	it('runs one unwind for several navigations and follows only the last', async () => {
+		let dirty = true;
+		let finish!: () => void;
+		let unwinds = 0;
+		running.dirty = () => dirty;
+		running.unwind = () => {
+			unwinds++;
+			return new Promise<void>((resolve) => (finish = resolve));
+		};
+		const followed: string[] = [];
+		const go = (url: URL) => followed.push(url.pathname);
+		expect(holdNavigation(new URL('https://a.test/first'), go)).toBe(true);
+		dirty = false; // stepping back has begun
+		expect(holdNavigation(new URL('https://a.test/second'), go)).toBe(true);
+		expect(unwinds).toBe(1);
+		finish();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(followed).toEqual(['/second']);
+		expect(holdNavigation(new URL('https://a.test/third'), go)).toBe(false);
 	});
 });

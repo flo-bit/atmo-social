@@ -1,17 +1,23 @@
 <script lang="ts" module>
 	import { goto } from '$app/navigation';
+	import { running as tiles } from '#lib/apps/tiles/index.js';
 
 	// Whether an in-app navigation has happened, i.e. history.back() stays inside the app.
 	let depth = 0;
 	export const navigated = () => depth++;
-	export function goBack() {
+	// A mini-app may have added history entries of its own; stepping back onto one of them
+	// would leave the page where it is, so they are taken back first.
+	async function back(parent: string, replace: boolean) {
+		if (tiles.dirty()) await tiles.unwind();
 		if (depth > 0) history.back();
-		else void goto('/');
+		else await goto(parent, { replaceState: replace });
+	}
+	export function goBack() {
+		void back('/', false);
 	}
 	/** Back in history, or to the page this one belongs to when the app was opened on it. */
 	export function leave(parent: string) {
-		if (depth > 0) history.back();
-		else void goto(parent, { replaceState: true });
+		void back(parent, true);
 	}
 </script>
 

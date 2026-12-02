@@ -3,7 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
-	import { running as tiles } from '#lib/apps/tiles/index.js';
+	import { holdNavigation, running as tiles } from '#lib/apps/tiles/index.js';
 	import { page } from '$app/state';
 	import {
 		AccountMenu,
@@ -105,9 +105,13 @@
 		// does nothing on this screen; so they are taken back first, and then the link is
 		// followed. (Not for Back itself: the browser has already moved.)
 		const to = navigation.to?.url;
-		if (tiles.dirty() && to && !navigation.willUnload && navigation.type !== 'popstate') {
+		if (
+			to &&
+			!navigation.willUnload &&
+			navigation.type !== 'popstate' &&
+			holdNavigation(to, (url) => goto(url))
+		) {
 			navigation.cancel();
-			void tiles.unwind().then(() => goto(to));
 			return;
 		}
 		// No mini-app keeps running, or sounding, under another screen.

@@ -104,7 +104,8 @@ export function keyboardShortcuts() {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		const target = event.target as HTMLElement | null;
 		if (target?.closest(TYPING)) return;
-		// A mini-app over the page is above everything: nothing opens underneath it.
+		// Nothing opens under a native modal <dialog> in the top layer, such as a mini-app over
+		// the page. Kit's own modals are not <dialog>s and are not covered by this.
 		if (document.querySelector('dialog:modal')) return;
 		if (event.key === '?') {
 			if (event.repeat) return;
