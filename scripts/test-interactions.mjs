@@ -32,7 +32,40 @@ const deferred = () => {
 };
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function open({ path = '/', signedIn = false, mobile = false, touch = false } = {}) {
+// A post whose link card points at a mini-app (a DASL web tile), as mu writes it.
+const tileDid = 'did:plc:izttpdp3l6vss5crelt5kcux';
+const tilePost = {
+	...post('tile', 'Try this'),
+	record: {
+		$type: 'app.bsky.feed.post',
+		text: 'Try this',
+		createdAt: date,
+		embed: {
+			$type: 'app.bsky.embed.external',
+			external: {
+				uri: 'https://mu.social/profile/a/post/b',
+				title: 'Pong',
+				description: 'A game',
+				tile: {
+					uri: `at://${tileDid}/ing.dasl.masl/pong`,
+					cid: 'bafyreiethszxf7fkrwuozaw24qdek3t27qr7l4up2q43n3lehyqkypk4za'
+				}
+			}
+		}
+	},
+	embed: {
+		$type: 'app.bsky.embed.external#view',
+		external: { uri: 'https://mu.social/profile/a/post/b', title: 'Pong', description: 'A game' }
+	}
+};
+
+async function open({
+	path = '/',
+	signedIn = false,
+	mobile = false,
+	touch = false,
+	lead = null
+} = {}) {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({
 		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
@@ -74,7 +107,9 @@ async function open({ path = '/', signedIn = false, mobile = false, touch = fals
 			if (!url.searchParams.has('cursor')) state.firstPages++;
 			const offset = Number(url.searchParams.get('cursor') ?? 0);
 			return json(route, {
-				feed: posts.slice(offset, offset + 30).map((post) => ({ post })),
+				feed: [...(lead && !offset ? [lead] : []), ...posts.slice(offset, offset + 30)].map(
+					(post) => ({ post })
+				),
 				cursor: offset + 30 < posts.length ? String(offset + 30) : undefined
 			});
 		}
@@ -1783,6 +1818,44 @@ test('on a phone the menu opens from the top bar or a swipe, a pull refreshes, a
 		await swipe([195, 380], [205, 620]);
 		await image.waitFor({ state: 'detached' });
 		assert.equal(await menu.count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a post quoted while writing shows no mini-app, and nothing opens under a modal', async () => {
+	const { browser, page, errors } = await open({ signedIn: true, lead: tilePost });
+	try {
+		const play = page.getByRole('button', { name: /^Play mini-app/ });
+		const row = page.locator(`[data-post-uri="${tilePost.uri}"]`);
+		await row.locator('[data-tile]').waitFor();
+		await play.waitFor();
+		assert.equal(await play.count(), 1);
+		// Quoted in the composer: who wrote it and what, with no card and nothing to start.
+		await page.keyboard.press('j');
+		await page.keyboard.press('q');
+		const sheet = page.getByRole('dialog');
+		await sheet.locator('[data-quote]').getByText('Try this').waitFor();
+		assert.equal(await sheet.locator('[data-tile]').count(), 0);
+		assert.equal(await sheet.getByRole('button', { name: /^Play/ }).count(), 0);
+		await page.keyboard.press('Escape');
+		await sheet.waitFor({ state: 'detached' });
+		// A mini-app over the page is a modal dialog in the top layer: `?` must not open the
+		// list of shortcuts underneath it.
+		await page.evaluate(() => {
+			const modal = document.createElement('dialog');
+			modal.id = 'over';
+			modal.innerHTML = '<button>Inside</button>';
+			document.body.append(modal);
+			modal.showModal();
+		});
+		await page.keyboard.press('?');
+		await wait(300);
+		assert.equal(await page.getByRole('dialog').filter({ hasText: 'New post' }).count(), 0);
+		await page.evaluate(() => document.getElementById('over').remove());
+		await page.keyboard.press('?');
+		await page.getByRole('dialog').filter({ hasText: 'New post' }).waitFor();
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

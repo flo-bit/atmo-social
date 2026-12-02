@@ -104,12 +104,14 @@ export function keyboardShortcuts() {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		const target = event.target as HTMLElement | null;
 		if (target?.closest(TYPING)) return;
+		// A mini-app over the page is above everything: nothing opens underneath it.
+		if (document.querySelector('dialog:modal')) return;
 		if (event.key === '?') {
 			if (event.repeat) return;
 			event.preventDefault();
 			return void (shortcuts.open = !shortcuts.open);
 		}
-		if (document.querySelector('[role=dialog], [role=menu], dialog:modal')) return;
+		if (document.querySelector('[role=dialog], [role=menu]')) return;
 		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
 		if (key === 'j' || key === 'k') {
 			event.preventDefault();
