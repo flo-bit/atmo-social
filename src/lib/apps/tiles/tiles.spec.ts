@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { postUi } from '#lib/moderation.js';
 import { parsePrefs } from '#lib/state/prefs.js';
-import { holdNavigation, running, tilePointer, tileVerdict } from './index.js';
+import {
+	holdNavigation,
+	running,
+	tilePicture,
+	tilePointer,
+	tileVerdict,
+	type TileVerdict
+} from './index.js';
 
 const did = 'did:plc:izttpdp3l6vss5crelt5kcux';
 const cid = 'bafyreiethszxf7fkrwuozaw24qdek3t27qr7l4up2q43n3lehyqkypk4za';
@@ -223,6 +230,45 @@ describe('tileVerdict', () => {
 			reason: 'Hidden by moderators',
 			warning: 'Hidden by moderators'
 		});
+	});
+});
+
+describe('the card picture under a post warning that can be clicked through', () => {
+	const options = { viewerDid: undefined, prefs: parsePrefs([]).moderation };
+	const warned = { warning: 'Graphic media', noOverride: false };
+	const author = (extra: Record<string, unknown> = {}) => ({
+		did,
+		handle: 'robin.berjon.com',
+		labels: [],
+		...extra
+	});
+	const picture = (v: TileVerdict) => tilePicture(v, 'thumb');
+
+	it('covers it while the mini-app cannot play', () => {
+		for (const v of [
+			tileVerdict(undefined, options, warned),
+			tileVerdict(author({ viewer: { muted: true } }), options, warned),
+			tileVerdict(
+				author({ viewer: { blocking: 'at://x/app.bsky.graph.block/1' } }),
+				options,
+				warned
+			)
+		]) {
+			expect(v).toMatchObject({ playable: false, warning: 'Graphic media' });
+			expect(picture(v)).toBeUndefined();
+		}
+	});
+
+	it('leaves Show, then Play, when it can', () => {
+		const v = tileVerdict(author(), options, warned);
+		expect(v).toEqual({ playable: true, warning: 'Graphic media' });
+		expect(picture(v)).toBe('thumb');
+	});
+
+	it('shows it when nothing warns, even if the mini-app cannot play', () => {
+		const v = tileVerdict(author({ viewer: { muted: true } }), options);
+		expect(v).toEqual({ playable: false, reason: 'Muted account', warning: undefined });
+		expect(picture(v)).toBe('thumb');
 	});
 });
 

@@ -9,7 +9,7 @@
 	import { profileHref } from '#lib/util/uri.js';
 	import type { External } from '../external.js';
 	import { tileHost } from './host.js';
-	import { tileVerdict } from './index.js';
+	import { tilePicture, tileVerdict } from './index.js';
 
 	let {
 		pointer,
@@ -62,7 +62,7 @@
 		{pointer}
 		title={external.title}
 		description={external.description}
-		image={verdict.playable || !verdict.warning ? external.thumb : undefined}
+		image={tilePicture(verdict, external.thumb)}
 		author={author.data && {
 			did: author.data.did,
 			handle: author.data.handle,

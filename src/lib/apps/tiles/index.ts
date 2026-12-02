@@ -73,6 +73,14 @@ export type TileVerdict = {
 	warning?: string;
 };
 
+/**
+ * The picture a tile card may show: none while the mini-app is held back under a warning,
+ * since the card then has no Show to uncover it with.
+ */
+export function tilePicture<T>(verdict: TileVerdict, thumb: T): T | undefined {
+	return verdict.playable || !verdict.warning ? thumb : undefined;
+}
+
 const STOPS: number[] = [
 	ModerationCauseType.Blocking,
 	ModerationCauseType.BlockedBy,
@@ -92,15 +100,16 @@ export function tileVerdict(
 	/** The post's own media warning, which the card keeps. */
 	post: { warning?: string; noOverride?: boolean } = {}
 ): TileVerdict {
-	// A post whose media is covered for good keeps its picture covered on the card, whatever
-	// else holds the mini-app back: `warning` is what covers it, and `playable: false` leaves
-	// no way past it.
+	// A post whose media is covered keeps its picture covered on the card whenever the
+	// mini-app is held back: `warning` is what covers it, and `playable: false` leaves no way
+	// past it, so a warning that could be clicked through stays shut too.
+	const cover = post.warning;
 	const locked = post.warning && post.noOverride ? post.warning : undefined;
-	if (!profile) return { playable: false, warning: locked };
+	if (!profile) return { playable: false, warning: cover };
 	try {
 		const decision = moderateProfile(profile as any, options);
 		const stop = decision.causes.find((cause) => STOPS.includes(cause.type));
-		if (stop) return { playable: false, reason: causeLabel(stop), warning: locked };
+		if (stop) return { playable: false, reason: causeLabel(stop), warning: cover };
 		// What the account's labels do to its content in lists (hidden), opened (covered) and
 		// as media (covered), and to its own pictures: an account labelled as adult has only
 		// those covered, and its mini-app is at least as much its own as its picture is.
@@ -112,11 +121,11 @@ export function tileVerdict(
 		].map((context) => getDisplayRestrictions(decision, context));
 		const hidden = list.filters[0] ?? covers.find((ui) => ui.noOverride)?.blurs[0];
 		if (hidden)
-			return { playable: false, reason: causeLabel(hidden), warning: locked ?? causeLabel(hidden) };
+			return { playable: false, reason: causeLabel(hidden), warning: cover ?? causeLabel(hidden) };
 		if (locked) return { playable: false, reason: locked, warning: locked };
 		const blur = covers.find((ui) => ui.blurs.length)?.blurs[0];
 		return { playable: true, warning: post.warning ?? (blur ? causeLabel(blur) : undefined) };
 	} catch {
-		return { playable: false, warning: locked };
+		return { playable: false, warning: cover };
 	}
 }
