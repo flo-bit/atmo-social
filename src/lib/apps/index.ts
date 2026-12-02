@@ -1,4 +1,5 @@
 import { settings } from '#lib/state/ui.svelte.js';
+import { blog } from './blog/index.js';
 import { isAppOn } from './enabled.js';
 import { events } from './events/index.js';
 import { grain } from './grain/index.js';
@@ -13,7 +14,7 @@ import type { AtmoApp } from './types.js';
  * To add one: create a folder here whose `index.ts` exports an `AtmoApp` (see `types.ts`),
  * then list it below. A page of its own is an ordinary route that the app names in `page`.
  */
-export const apps: AtmoApp[] = [events, grain, streamplace, tiles, tangled];
+export const apps: AtmoApp[] = [events, blog, grain, streamplace, tiles, tangled];
 
 /** Tried in order; the first match wins and everything else is an ordinary link card. */
 export const linkEmbeds = apps.flatMap((app) => app.linkEmbeds ?? []);

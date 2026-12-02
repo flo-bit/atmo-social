@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ExternalEmbed, LinkCard, LinkEmbed, resolveExternalEmbed } from '@atmo-dev/kit';
 	import { linkEmbeds } from '#lib/apps/index.js';
+	import { namedPost } from '#lib/apps/blog/index.js';
 	import { setExternal, type External } from '#lib/apps/external.js';
 	import { localHref } from '#lib/util/uri.js';
 
@@ -17,6 +18,9 @@
 	// (see lib/apps); everything else is a link card.
 	let player = $derived(resolveExternalEmbed(embed));
 	let local = $derived(localHref(external.uri));
+	// A card that names a blog post is that post, whatever site it is on.
+	let named = $derived(namedPost(external));
+	let embeds = $derived(named ? [named, ...linkEmbeds] : linkEmbeds);
 	setExternal(() => ({ ...external, thumb: embed.image, covered: hideImage }));
 
 	// Kit's cards load their images lazily, which shows them arriving while scrolling a feed.
@@ -39,7 +43,7 @@
 	{#if player}
 		<ExternalEmbed {embed} />
 	{:else}
-		<LinkEmbed url={external.uri} embeds={linkEmbeds} fallback={card} />
+		<LinkEmbed url={external.uri} {embeds} fallback={card} />
 	{/if}
 </div>
 

@@ -329,7 +329,7 @@
 		PAGES_ENABLED && ((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true))
 	);
 	let wide = $derived(
-		/^\/profile\/[^/]+\/(event\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
+		/^\/profile\/[^/]+\/((event|blog)\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
 			(PAGES_ENABLED && /^\/pages\/[^/]+\/?$/.test(path))
 	);
 	$effect(() => {

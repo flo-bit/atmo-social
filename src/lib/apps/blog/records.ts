@@ -1,0 +1,192 @@
+import {
+	DOCUMENT_COLLECTION,
+	MARKDOWN_CONTENT,
+	PUBLICATION_COLLECTION,
+	articleSummary,
+	articleUrl,
+	documentPublication,
+	parseAnyPublication,
+	parseArticle,
+	parseExternalDocument,
+	type ArticleSummary,
+	type Publication
+} from '@atmo-dev/kit/articles-data';
+
+// standard.site publications and documents, as this app shows them. Pure: no requests.
+
+export { DOCUMENT_COLLECTION, PUBLICATION_COLLECTION };
+/** An author's settings on atmo.blog; `inline` is their say over where their posts are shown. */
+export const SETTINGS_COLLECTION = 'blog.atmo.settings';
+
+const RKEY = /^[a-zA-Z0-9._~-]{1,512}$/;
+
+/** A post in a list or on a card. */
+export type BlogPost = ArticleSummary & {
+	did: string;
+	/** Its page on its own site, which is where it lives. */
+	url: string;
+	publicationName: string;
+	/** CID of the publication's icon. */
+	publicationIcon?: string;
+	/** Its content is in a format the reader can show. */
+	readable: boolean;
+	/** What its author declared about it and its publication. */
+	labels: string[];
+};
+
+const contentType = (value: unknown) => {
+	const type = (value as { content?: { $type?: unknown } } | null)?.content?.$type;
+	return typeof type === 'string' ? type : '';
+};
+
+/**
+ * The content formats standard-reader's renderer reads, by name. Written out so that lists and
+ * cards need not load the renderer to say whether a post opens here; a test holds this list to
+ * the renderer's own.
+ */
+export const READABLE_FORMATS: ReadonlySet<string> = new Set([
+	'pub.leaflet.content',
+	'pub.leaflet.document',
+	'blog.pckt.content',
+	'app.offprint.content',
+	'org.blocknote.document#content',
+	'ca.justexe.fables.blocks',
+	'blog.skypress.content.gutenberg',
+	'pub.oxa.document.document',
+	'com.wss.content.rich-text',
+	'blog.afterword.content',
+	'is.logue.content',
+	'site.standard.content.markdown',
+	'actor.rpg.news#markdown',
+	'app.blento.markdown',
+	'app.wtr.content.markdown',
+	'at.unthread.content',
+	'com.pricelessmisc.content.markdown',
+	'com.scanash.content.markdown',
+	'dev.disnet.blog.content.markdown',
+	'download.darkworld.content.markdown#markdown',
+	'me.tompscanlan.content.markdown',
+	'net.commoninternet.lichen.content.markdown',
+	'pub.lemma.blog.entry',
+	'rip.nate.content.markdown',
+	'site.standard.document#markdown',
+	'at.markpub.markdown',
+	'at.markpub.text',
+	'site.mochott.article',
+	'site.mochott.article#tiptapDocument'
+]);
+
+/** Whether a document made in another app is in a format the renderer reads. By name only. */
+export const readableElsewhere = (value: unknown) => READABLE_FORMATS.has(contentType(value));
+
+/** `com.atproto.label.defs#selfLabels` values of a record. */
+export function selfLabels(record: unknown): string[] {
+	const labels = (record as { labels?: { $type?: unknown; values?: unknown } } | null)?.labels;
+	if (!labels || typeof labels !== 'object') return [];
+	if (labels.$type !== undefined && labels.$type !== 'com.atproto.label.defs#selfLabels') return [];
+	if (!Array.isArray(labels.values)) return [];
+	const found = new Set<string>();
+	for (const entry of labels.values) {
+		const value = (entry as { val?: unknown } | null)?.val;
+		if (typeof value === 'string' && value.trim()) found.add(value.trim().toLowerCase());
+	}
+	return [...found];
+}
+
+const HIDE = new Set(['!takedown', '!hide', 'dmca-violation', 'doxxing']);
+const WARN: Record<string, string> = {
+	porn: 'Adult content',
+	sexual: 'Suggestive content',
+	nudity: 'Nudity',
+	'graphic-media': 'Graphic media',
+	gore: 'Graphic media',
+	spoiler: 'Spoiler',
+	'!warn': 'Content warning'
+};
+
+/** What a post's own labels ask for: nothing, a warning to click through, or not shown. */
+export function labelGate(labels: readonly string[]): {
+	action: 'allow' | 'warn' | 'hide';
+	reasons: string[];
+} {
+	if (labels.some((label) => HIDE.has(label))) return { action: 'hide', reasons: [] };
+	const reasons = [...new Set(labels.flatMap((label) => WARN[label] ?? []))];
+	return { action: reasons.length ? 'warn' : 'allow', reasons };
+}
+
+/** Any of an account's publications that is a blog, from its record. */
+export const publicationOf = (did: string, rkey: string, value: unknown): Publication | null =>
+	parseAnyPublication(did, rkey, value);
+
+/** The rkey of the author's own publication a document belongs to. */
+export const publicationKey = (did: string, value: unknown) => {
+	const key = documentPublication(did, value);
+	return key && RKEY.test(key) ? key : undefined;
+};
+
+/**
+ * A document in one of its author's publications. Documents whose `site` is a plain web
+ * address (pages mirrored by bridges, mostly) belong to no publication and are not posts here.
+ */
+export function blogPost(
+	did: string,
+	rkey: string,
+	value: unknown,
+	publication: Publication,
+	publicationValue?: unknown
+): BlogPost | null {
+	if (publicationKey(did, value) !== publication.rkey) return null;
+	const labels = [...new Set([...selfLabels(value), ...selfLabels(publicationValue)])];
+	const shared = {
+		did,
+		publicationName: publication.name,
+		...(publication.icon ? { publicationIcon: publication.icon } : {}),
+		labels
+	};
+	if (publication.url) {
+		const post = parseExternalDocument(rkey, value, publication);
+		if (!post?.url) return null;
+		return { ...post, url: post.url, readable: readableElsewhere(value), ...shared };
+	}
+	// Written on atmo.blog: Markdown, read with the kit's own parser.
+	const article = parseArticle(did, rkey, value);
+	if (!article) return null;
+	return { ...articleSummary(article), url: articleUrl(did, rkey), readable: true, ...shared };
+}
+
+export { MARKDOWN_CONTENT };
+export { hostOf, readerHref, type BlogLink } from './links.js';
+
+/** Where an author lets their posts be shown: atmo.blog's `inline` setting. */
+export type Inline = 'readers' | 'here' | 'all';
+/** `here` is the author's "never": their posts always open on their own site. */
+export const parseInline = (value: unknown): Inline =>
+	value === 'here' || value === 'all' ? value : 'readers';
+
+/** The reader's choice of where posts open, kept on this device. */
+export type OpenIn = 'here' | 'site';
+
+/**
+ * Whether a link to a post leads to the reader. The author's opt-out is not known in lists;
+ * the reader page checks it and then shows no text, only the way to the post's site.
+ */
+export const opensHere = (post: Pick<BlogPost, 'readable'>, choice: OpenIn) =>
+	choice === 'here' && post.readable;
+
+/**
+ * Whether the reader may show a post's text: a readable format and, for a post made in
+ * another app, no opt-out by its author. This is atmo.blog's rule, except that here the
+ * reader's choice needs no sign-in: it is kept on the device, not in a cookie a server reads.
+ * Posts written on atmo.blog are not covered by the setting there either.
+ */
+export const showsText = (post: Pick<BlogPost, 'readable'>, elsewhere: boolean, author: Inline) =>
+	post.readable && !(elsewhere && author === 'here');
+
+/** How far back the fallback ranking looks, and atmo.blog's Discover. */
+export const HOT_DAYS = 30;
+/**
+ * atmo.blog's ranking: recommendations, fading with age. A post needs about three times as
+ * many after two days, and eight times as many after a week, to hold the place it had new.
+ */
+export const hotScore = (recommends: number, ageDays: number) =>
+	recommends / Math.pow(Math.max(ageDays, 0) + 2, 1.5);

@@ -72,6 +72,8 @@ function atHref(uri: string): string | undefined {
 	if (collection && rkey) {
 		if (collection === 'community.lexicon.calendar.event')
 			return `/profile/${actor}/event/${encodeURIComponent(rkey)}`;
+		if (collection === 'site.standard.document')
+			return `/profile/${actor}/blog/${encodeURIComponent(rkey)}`;
 		const href = recordHref(`at://${decodeURIComponent(repo)}/${collection}/${rkey}`);
 		if (href) return href;
 	}

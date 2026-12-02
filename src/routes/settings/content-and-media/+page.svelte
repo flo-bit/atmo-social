@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SettingToggle from '#lib/components/SettingToggle.svelte';
+	import { blogSettings, setBlogOpen } from '#lib/apps/blog/settings.svelte.js';
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
 </script>
 
@@ -29,4 +30,10 @@
 	description="Replies sit under the post they answer. Each thread can be switched on its own."
 	checked={settings.threadView === 'tree'}
 	onchange={(nested) => saveSettings({ threadView: nested ? 'tree' : 'linear' })}
+/>
+<SettingToggle
+	label="Read blog posts here"
+	description="Otherwise they open on their own site."
+	checked={blogSettings.open === 'here'}
+	onchange={(here) => setBlogOpen(here ? 'here' : 'site')}
 />
