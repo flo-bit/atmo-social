@@ -5,7 +5,7 @@ vi.mock('@atcute/bluesky-moderation', async (original) => {
 	return { ...actual, moderatePost: vi.fn(actual.moderatePost) };
 });
 import { moderatePost } from '@atcute/bluesky-moderation';
-import { postUi } from './moderation.js';
+import { leftOut, postUi } from './moderation.js';
 import { parsePrefs } from './state/prefs.js';
 
 const view = () => ({
@@ -123,6 +123,16 @@ describe('labels from Bluesky’s labeler', () => {
 			covered: true,
 			locked: true
 		});
+	});
+
+	it('leave a labelled account’s posts on its own profile, and out of every other list', () => {
+		const post = labelled('porn');
+		expect(leftOut(post, signedOut())).toBe(true);
+		expect(leftOut(post, signedOut(), 'did:plc:someoneelse')).toBe(true);
+		expect(leftOut(post, signedOut(), post.author.did)).toBe(false);
+		// Still covered there.
+		expect(state(post, signedOut())).toMatchObject({ mediaCovered: true, locked: true });
+		expect(leftOut(view(), signedOut())).toBe(false);
 	});
 
 	it('are ignored from a labeler the account does not follow', () => {

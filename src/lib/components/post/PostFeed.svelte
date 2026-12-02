@@ -6,7 +6,7 @@
 	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { sourceLabel, type LocalFeedSource } from '#lib/local-feeds.js';
-	import { postUi } from '#lib/moderation.js';
+	import { leftOut } from '#lib/moderation.js';
 	import { feedMeta, feedNames } from '#lib/state/feed-meta.svelte.js';
 	import { profileHref, recordHref } from '#lib/util/uri.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -76,7 +76,8 @@
 			if (seen.has(post.uri) || localUris.has(post.uri)) continue;
 			const author = profileState(post.author);
 			if (source.type !== 'author' && (author.muted || author.blocking)) continue;
-			if (postUi(post, 'list', session.moderation).filters.length) continue;
+			const profileOf = source.type === 'author' ? source.actor : undefined;
+			if (leftOut(post, session.moderation, profileOf)) continue;
 			if (following || item.via?.type === 'following') {
 				if (repost && prefs.hideReposts) continue;
 				if (isReply && !repost) {
@@ -100,7 +101,7 @@
 				!repost &&
 				parent &&
 				!seen.has(parent.uri) &&
-				!postUi(parent, 'list', session.moderation).filters.length;
+				!leftOut(parent, session.moderation, profileOf);
 			if (showParent) seen.add(parent.uri);
 			// Threads of one post are not worth numbering.
 			const { opThreadPostIndex: index, opThreadPostCount: count } = item;

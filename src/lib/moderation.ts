@@ -59,6 +59,16 @@ export function postUi(
 		return NONE;
 	}
 }
+/**
+ * Whether a post is left out of a list. On an account's own profile (`profileOf`) its posts
+ * stay, covered where their labels say so: someone who opens a labelled account's profile
+ * has asked for it, and a list that drops every row would only keep loading.
+ */
+export function leftOut(post: unknown, options: ModerationOptions, profileOf?: string) {
+	if (profileOf && (post as { author?: { did?: string } } | null)?.author?.did === profileOf)
+		return false;
+	return postUi(post, 'list', options).filters.length > 0;
+}
 export function profileUi(
 	profile: unknown,
 	context: keyof typeof profileContexts,
