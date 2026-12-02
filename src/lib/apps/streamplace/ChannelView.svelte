@@ -1,0 +1,137 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { blueskyLinkPreview, defaultLinkEmbeds } from '@atmo-dev/kit';
+	import {
+		Channel,
+		StreamChat,
+		StreamPlayer,
+		activityName,
+		blobImage,
+		formatCount,
+		liveThumbnail,
+		streamLinkEmbed,
+		type LivestreamView
+	} from '@atmo-dev/kit/streamplace';
+	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { session } from '#lib/state/session.svelte.js';
+	import { profileHref } from '#lib/util/uri.js';
+	import { chatViewer, chatWriter } from './api.js';
+	import { channelHref } from './links.js';
+	import { claimPlayback } from './playback.js';
+
+	let {
+		did,
+		profile,
+		live: initial,
+		stream
+	}: {
+		did: string;
+		profile: { did: string; handle: string; displayName?: string; avatar?: string };
+		/** Whether the live list has them, for the first render. */
+		live: boolean;
+		/** Their latest stream record, if any. */
+		stream: LivestreamView | null;
+	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	const channel = new Channel(did, { livestream: stream, live: initial, write: chatWriter });
+	// Channel links in chat open here; everything else as anywhere in the app.
+	const embeds = [streamLinkEmbed({ href: channelHref }), ...defaultLinkEmbeds];
+
+	let playing = $state(true);
+	let volume = $state(1);
+	let muted = $state(false);
+	let previews = $state(true);
+	let times = $state(false);
+
+	onMount(() => {
+		channel.connect();
+		const release = claimPlayback(() => (playing = false));
+		return () => {
+			release();
+			channel.close();
+		};
+	});
+
+	let record = $derived(channel.livestream?.record ?? stream?.record);
+	let name = $derived(profile.displayName?.trim() || profile.handle);
+	let viewer = $derived(session.did ? chatViewer() : null);
+	let activity = $derived(activityName(record?.activity));
+	let poster = $derived(
+		channel.live
+			? liveThumbnail(did)
+			: (blobImage(did, record?.thumb, 'feed_fullsize') ?? undefined)
+	);
+</script>
+
+<div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+	<div class="min-w-0">
+		<div class="aspect-video bg-black">
+			{#if playing}
+				<StreamPlayer
+					user={did}
+					live={channel.live}
+					renditions={channel.renditions}
+					{poster}
+					title={record?.title}
+					bind:volume
+					bind:muted
+				>
+					{#snippet offline()}
+						<div class="grid h-full place-items-center p-6 text-center">
+							<p class="text-sm text-white/80">{name} is offline</p>
+						</div>
+					{/snippet}
+				</StreamPlayer>
+			{:else}
+				<button
+					type="button"
+					class="grid size-full cursor-pointer place-items-center text-sm text-white/80"
+					onclick={() => (playing = true)}>Play</button
+				>
+			{/if}
+		</div>
+		<div class="flex items-start gap-3 px-4 py-3">
+			<UserAvatar {profile} size={40} />
+			<div class="min-w-0 flex-1">
+				{#if record?.title}
+					<h2 class="text-[15px] leading-snug font-semibold wrap-anywhere">{record.title}</h2>
+				{/if}
+				<p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm muted">
+					<a href={profileHref(profile)} class="truncate hover:underline">{name}</a>
+					{#if activity}<span aria-hidden="true">·</span><span>{activity}</span>{/if}
+				</p>
+			</div>
+			<p class="mt-0.5 flex shrink-0 items-center gap-1.5 text-sm muted" role="status">
+				{#if channel.live}
+					<span class="size-2 rounded-full bg-accent-500" aria-hidden="true"></span>
+					<span class="font-medium action">Live</span>
+					{#if channel.viewers !== null}
+						<span aria-hidden="true">·</span>
+						<span class="tabular-nums"
+							>{formatCount(channel.viewers)}
+							<span class="max-sm:sr-only">watching</span></span
+						>
+					{/if}
+				{:else if channel.settled || !initial}
+					Offline
+				{/if}
+			</p>
+		</div>
+	</div>
+	<!-- Beside the player on wide screens, sticky under the page header; below it on a phone. -->
+	<div
+		class="h-[70dvh] border-t line lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:border-t-0 lg:border-l"
+	>
+		<StreamChat
+			{channel}
+			{viewer}
+			onsignin={() => session.require()}
+			linkPreview={blueskyLinkPreview}
+			channelUrl={channelHref}
+			{embeds}
+			bind:previews
+			bind:times
+		/>
+	</div>
+</div>

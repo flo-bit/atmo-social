@@ -1,0 +1,66 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import {
+		StreamPlayer,
+		blobImage,
+		formatCount,
+		timeAgo,
+		videoPlaylist,
+		type VideoView
+	} from '@atmo-dev/kit/streamplace';
+	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { profileHref } from '#lib/util/uri.js';
+	import { claimPlayback } from './playback.js';
+
+	let {
+		video,
+		profile
+	}: {
+		video: VideoView;
+		profile: { did: string; handle: string; displayName?: string; avatar?: string };
+	} = $props();
+
+	let playing = $state(true);
+	let volume = $state(1);
+	let muted = $state(false);
+	onMount(() => claimPlayback(() => (playing = false)));
+
+	let name = $derived(profile.displayName?.trim() || profile.handle);
+	let views = $derived(video.viewCounts?.count ?? 0);
+</script>
+
+<div class="aspect-video bg-black">
+	{#if playing}
+		<StreamPlayer
+			src={videoPlaylist(video.uri)}
+			poster={blobImage(video.author.did, video.record.thumb, 'feed_fullsize')}
+			title={video.record.title}
+			bind:volume
+			bind:muted
+		/>
+	{:else}
+		<button
+			type="button"
+			class="grid size-full cursor-pointer place-items-center text-sm text-white/80"
+			onclick={() => (playing = true)}>Play</button
+		>
+	{/if}
+</div>
+<div class="flex items-start gap-3 px-4 py-3">
+	<UserAvatar {profile} size={40} />
+	<div class="min-w-0 flex-1">
+		<h2 class="text-[15px] leading-snug font-semibold wrap-anywhere">{video.record.title}</h2>
+		<p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm muted">
+			<a href={profileHref(profile)} class="truncate hover:underline">{name}</a>
+			<span aria-hidden="true">·</span>
+			<span>{timeAgo(video.record.createdAt)}</span>
+			{#if views}
+				<span aria-hidden="true">·</span>
+				<span>{formatCount(views)} {views === 1 ? 'view' : 'views'}</span>
+			{/if}
+		</p>
+		{#if video.record.description}
+			<p class="mt-3 text-sm wrap-anywhere whitespace-pre-line">{video.record.description}</p>
+		{/if}
+	</div>
+</div>

@@ -6,6 +6,7 @@
 	import { appsWithRecords } from '#lib/apps/enabled.js';
 	import { appEnabled, optionalApps } from '#lib/apps/index.js';
 	import { reveal } from '#lib/apps/reveal.js';
+	import LiveIndicator from '#lib/apps/streamplace/LiveIndicator.svelte';
 	import FeedCard from '#lib/components/FeedCard.svelte';
 	import FeedsManager from '#lib/components/FeedsManager.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
@@ -138,6 +139,7 @@
 
 {#if data && shadow}
 	<ProfileHeader profile={data} onchanged={() => profile.reload()} />
+	<LiveIndicator did={data.did} {actor} />
 	{#if shadow.blocking || shadow.blockedBy}
 		<p class="border-t line px-6 py-14 text-center text-sm muted">
 			{shadow.blocking ? 'You have blocked this account.' : 'This account has blocked you.'}
