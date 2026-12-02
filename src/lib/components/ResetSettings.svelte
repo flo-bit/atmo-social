@@ -35,7 +35,7 @@
 
 <Modal bind:open title="Reset this app?" dismissible={!busy}>
 	<div class="space-y-3 text-sm muted">
-		<p>Deletes this device’s custom feeds, pages, settings, cached data, and draft attachments.</p>
+		<p>Deletes this device’s custom feeds, settings, cached data, and draft attachments.</p>
 		{#if live}
 			<p>Also removes all saved and unsaved live edits and clears the editor history.</p>
 		{/if}

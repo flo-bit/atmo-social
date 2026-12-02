@@ -63,6 +63,7 @@
 		showChromeAtTop
 	} from '#lib/state/ui.svelte.js';
 	import { customPages } from '#lib/pages/custom.js';
+	import { PAGES_ENABLED } from '#lib/pages/enabled.js';
 	import { localSites } from '#lib/state/local-sites.svelte.js';
 	import { refreshLibrary, startLibrary } from '#lib/state/library.svelte.js';
 	import { preloadRepo, repoState } from '#lib/state/repo.svelte.js';
@@ -241,7 +242,9 @@
 			href: '/settings',
 			active: at('/settings') || at('/moderation')
 		};
-		const pages = { label: 'Pages', icon: LayoutTemplate, href: '/pages', active: at('/pages') };
+		const pages = PAGES_ENABLED
+			? [{ label: 'Pages', icon: LayoutTemplate, href: '/pages', active: at('/pages') }]
+			: [];
 		// Apps the reader switched on, each with a page of its own.
 		const added = optionalApps.flatMap((app) =>
 			app.page && appEnabled(app)
@@ -249,7 +252,7 @@
 				: []
 		);
 		if (!session.signedIn)
-			return [home, search, ...added, ...(localSites.items.length ? [pages] : []), settings];
+			return [home, search, ...added, ...(localSites.items.length ? pages : []), settings];
 		return [
 			home,
 			search,
@@ -269,7 +272,7 @@
 			},
 			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
 			...added,
-			pages,
+			...pages,
 			{
 				label: 'Profile',
 				icon: UserRound,
@@ -320,9 +323,12 @@
 	);
 	// So may one written as code.
 	let custom = $derived(customPages.find((entry) => path.replace(/\/$/, '') === entry.href));
-	let bare = $derived((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true));
+	let bare = $derived(
+		PAGES_ENABLED && ((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true))
+	);
 	let wide = $derived(
-		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) || /^\/pages\/[^/]+\/?$/.test(path)
+		/^\/profile\/[^/]+\/event\/[^/]+\/?$/.test(path) ||
+			(PAGES_ENABLED && /^\/pages\/[^/]+\/?$/.test(path))
 	);
 	$effect(() => {
 		if (!immersive) return hideChromeOnScroll();
