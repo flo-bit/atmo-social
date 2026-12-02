@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Icon } from '@atmo-dev/kit';
 	import {
+		Bell,
 		Image,
 		Keyboard,
 		Languages,
@@ -52,6 +53,7 @@
 <SettingLink href="/settings/content-and-media" label="Content and media" icon={Image} />
 <SettingLink href="/settings/apps" label="Apps" icon={LayoutGrid} />
 {#if session.signedIn}
+	<SettingLink href="/settings/notifications" label="Notifications" icon={Bell} />
 	<SettingLink href="/settings/following-feed" label="Following feed" icon={ListFilter} />
 	<SettingLink href="/settings/language" label="Languages" icon={Languages} />
 	<SettingLink href="/moderation" label="Moderation" icon={ShieldCheck} />

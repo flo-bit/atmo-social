@@ -40,7 +40,12 @@ service directly from the browser; there is no server component.
   under the field (`from:`, `mentions:`, `since:`, `until:`, `lang:`, `domain:`, `has:media`,
   `has:video`, `is:reply`, `#tag`, `-` to exclude), recent searches and accounts opened from search
   (kept on this device, per account), trending topics, hashtags
-- Notifications with grouping and a mentions filter
+- Notifications: one row for the people who liked or reposted a post, followed, or joined
+  through a starter pack within two days of each other, and for one person's likes of several
+  posts; tabs for mentions (replies, mentions, quotes), new followers and post alerts, filtered
+  by the service; unread rows marked, new ones loaded while the list is open; settings for each
+  kind (from everyone or people you follow, in app, push), the accounts with post alerts, and who
+  may get alerts for your posts; see [Notifications](#notifications)
 - Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
 - Direct messages with reactions, requests and unread counts
@@ -67,7 +72,7 @@ A copy of the signed-in account's whole repository is kept in the browser (`src/
 
 **Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
 
-Not included: image cropping, push notifications, notification settings, group-chat management, labeler subscriptions,
+Not included: image cropping, sending push notifications, group-chat management, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
 ## Development
@@ -89,6 +94,7 @@ pnpm test         # unit tests
 pnpm test:theme   # appearance browser test against a running app (BASE_URL overrides :5173)
 pnpm test:reset   # mocked desktop/mobile reset tests against pnpm dev; no real account
 pnpm test:interactions # mocked browser tests against pnpm dev; BASE_URL overrides :5173
+pnpm test:notifications # the notifications screens, same way, with a busy fixture account
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm build        # static build in build/
@@ -329,6 +335,37 @@ records. Each card is the same player with the same moderation, and opens over t
 
 Not included: posting a mini-app, an apps page, reporting a mini-app, and labels on the tile
 record itself.
+
+## Notifications
+
+The list is `app.bsky.notification.listNotifications`, grouped here (`src/lib/notifications/group.ts`):
+the service's own grouped list, `getGroupedNotifications`, which Bluesky's app is moving to, is
+still marked unstable in its lexicon and is not used. Each page of 50 is grouped, and the posts
+its rows show are loaded 25 to a request, in parallel.
+
+- **Rows.** A reply, mention or quote is shown as the post. Everything else is a row: who (two
+  names, or one and a count; the arrow lists everyone), what, the post it is about with a small
+  picture, and when. A reason this app does not know is shown as "sent you a notification".
+- **Tabs** pass `reasons` to the service. Follows lists every follower with a follow button.
+- **Seen.** Opening the full list tells the service (`updateSeen`) up to the newest row loaded,
+  or ten seconds before the request if that is later, never up to "now": a notification the
+  list did not have yet is not marked (`unread.ts`). Rows that were new stay tinted until the
+  list is next refreshed. The other tabs mark nothing.
+- **New ones.** The unread count is asked for every 30 seconds. With the list open, a new
+  notification is loaded at once near the top of the page; further down a "New notifications"
+  button offers it, and nothing moves.
+- **Settings** (`/settings/notifications`, also behind the gear on the list) are the service's
+  per-kind preferences, read with `getPreferences` and saved one row at a time with
+  `putPreferencesV2`. Push is shown because the setting belongs to the account and applies to
+  other apps; this app sends none. Message notifications are set by the chat service and are
+  not here.
+- **Post alerts.** The bell on a profile (`putActivitySubscription`) appears where the account
+  allows it. The accounts are listed under settings, and "Who can get alerts for my posts"
+  writes the account's `app.bsky.notification.declaration` record.
+
+`scripts/fixtures/notifications.mjs` is a fixture account with some 130 notifications of every
+kind, used by `pnpm test:notifications` and by `node scripts/notifications-shots.mjs <dir>`,
+which takes screenshots of these screens at desktop and phone size, light and dark.
 
 ## Events
 

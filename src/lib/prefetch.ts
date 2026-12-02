@@ -3,7 +3,7 @@ import { goto, preloadCode } from '$app/navigation';
 import { get, resolveDid } from './api.js';
 import { convoPager, prefetchThread as prefetchConvo } from './chat.js';
 import { feedPager } from './feeds.js';
-import { notificationPager } from './notifications.js';
+import { notificationPager } from './notifications/feed.svelte.js';
 import { prefetch, seed } from './state/query.svelte.js';
 import { session } from './state/session.svelte.js';
 import { noteHiddenReplies } from './state/shadow.svelte.js';
@@ -243,7 +243,7 @@ export function prefetchHref(href: string): Promise<unknown> | void {
 			if (session.signedIn) void prefetch(...exploreQueries.suggestions);
 		}
 		if (!session.signedIn) return;
-		if (section === 'notifications') void warm(notificationPager(false));
+		if (section === 'notifications') void warm(notificationPager());
 		if (section === 'messages') void warm(convoPager('accepted'));
 		if (section === 'saved') void warm(feedPager({ type: 'library', source: 'bookmarks', q: '' }));
 		return;

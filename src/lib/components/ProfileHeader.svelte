@@ -12,8 +12,6 @@
 	import {
 		ArrowLeft,
 		Ban,
-		Bell,
-		BellRing,
 		Ellipsis,
 		Flag,
 		Link,
@@ -23,7 +21,7 @@
 		Share,
 		VolumeX
 	} from '@sketchyicons/svelte';
-	import { copy, setActivitySubscription, share, toggleBlock, toggleMute } from '#lib/actions.js';
+	import { copy, share, toggleBlock, toggleMute } from '#lib/actions.js';
 	import { errorMessage, get } from '#lib/api.js';
 	import { causeLabel, profileUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -34,6 +32,7 @@
 	import { profileHref } from '#lib/util/uri.js';
 	import EditProfile from './EditProfile.svelte';
 	import FollowButton from './FollowButton.svelte';
+	import ActivityMenu from './notifications/ActivityMenu.svelte';
 	import ListMembership from './ListMembership.svelte';
 	import { goBack } from './PageHeader.svelte';
 	import Menu from './Menu.svelte';
@@ -73,11 +72,6 @@
 		if (!shadow.following) return false;
 		return allowed === 'followers' || (allowed === 'mutuals' && !!shadow.followedBy);
 	});
-	const notifyChoices = [
-		{ label: 'Posts', post: true, reply: false },
-		{ label: 'Posts and replies', post: true, reply: true },
-		{ label: 'Off', post: false, reply: false }
-	];
 	let editing = $state(false);
 	let listing = $state(false);
 
@@ -137,26 +131,7 @@
 						</IconButton>
 					{/if}
 					{#if canNotify}
-						<Menu
-							label="Notify me of"
-							items={notifyChoices.map(({ label, post, reply }) => ({
-								label,
-								checked: shadow.activity.post === post && shadow.activity.reply === reply,
-								onselect: () => setActivitySubscription(profile, { post, reply })
-							}))}
-						>
-							{#snippet trigger({ props })}
-								<IconButton
-									{...props}
-									label={notified ? 'Post notifications on' : 'Post notifications'}
-									size="sm"
-									variant="secondary"
-									class={notified ? 'action' : ''}
-								>
-									<Icon img={notified ? BellRing : Bell} size={17} />
-								</IconButton>
-							{/snippet}
-						</Menu>
+						<ActivityMenu {profile} />
 					{/if}
 					<FollowButton {profile} />
 				{/if}

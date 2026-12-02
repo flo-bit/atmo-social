@@ -22,6 +22,7 @@
 		"test:theme": "node --test scripts/test-theme.mjs",
 		"test:reset": "node --test scripts/test-reset.mjs",
 		"test:interactions": "node --test scripts/test-interactions.mjs",
+		"test:notifications": "node --test scripts/test-notifications.mjs",
 		"icons:generate": "node scripts/generate-favicons.mjs",
 		"og:generate": "node scripts/generate-og.mjs",
 		"test:icons": "node --test scripts/test-favicons.mjs",
