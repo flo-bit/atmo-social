@@ -24,8 +24,10 @@ import {
 	type Indexed,
 	type Profile,
 	type Rsvp,
-	type RsvpStatus
+	type RsvpStatus,
+	withViewerAnswer
 } from './api.js';
+import { localAnswer, noteAnswer, sawAnswer, sawEvent } from './answers.svelte.js';
 
 /*
  * Event pages are Kit's EventView fed from atmo.rsvp's public index. The index is read
@@ -178,6 +180,8 @@ export async function loadEvent(
 		if (answer.rkey) conferenceRsvpRkeys[subject] = answer.rkey;
 	}
 	const own = mine?.records?.[0];
+	sawEvent(eventData);
+	if (viewer && own?.rkey) sawAnswer(viewer, own.rkey, uri);
 	const parentEvent = parentRecord ? flatten(parentRecord) : null;
 
 	return {
@@ -218,6 +222,33 @@ export async function loadEvent(
 	};
 }
 
+/**
+ * The event with the viewer's answer as given on this device, where that is newer than what
+ * the index has: their answer, and themselves among the attendees.
+ */
+export function withOwnAnswer(data: EventViewData): EventViewData {
+	const local = localAnswer(session.did, data.eventData.uri);
+	if (!local || !session.did) return data;
+	const profile = session.profile;
+	return {
+		...data,
+		viewerRsvpStatus: local.status,
+		viewerRsvpRkey: local.status ? local.rkey : null,
+		attendees: withViewerAnswer(
+			data.attendees,
+			{
+				did: session.did,
+				avatar: profile?.avatar,
+				name: profile?.displayName || profile?.handle || session.did,
+				handle: profile?.handle,
+				url: `/profile/${encodeURIComponent(profile?.handle || session.did)}`
+			},
+			data.viewerRsvpStatus,
+			local.status
+		)
+	};
+}
+
 /** The complete attendee lists, fetched when someone opens one. */
 export async function loadAttendees(eventUri: string): Promise<EventViewData['attendees']> {
 	const list = (answer: 'going' | 'interested') =>
@@ -254,7 +285,12 @@ export const eventAdapter: EditorAdapter = {
 		talks: (actor, rkey) => `${EVENTS_HOST}/p/${actor}/e/${rkey}/talks`
 	},
 	async putRecord({ collection, rkey, record }) {
-		return { uri: (await putRecord(collection, rkey, record)).uri };
+		const { uri } = await putRecord(collection, rkey, record);
+		if (collection === RSVP && session.did) {
+			const answer = record as { status?: string; subject?: { uri?: string } };
+			noteAnswer(session.did, rkey, status(answer.status) ?? null, answer.subject?.uri);
+		}
+		return { uri };
 	},
 	async createRecord({ collection, rkey, record }) {
 		const created = await createRecord(collection, record, rkey);
@@ -262,6 +298,7 @@ export const eventAdapter: EditorAdapter = {
 	},
 	async deleteRecord({ collection, rkey }) {
 		await deleteRecord(`at://${session.did}/${collection}/${rkey}`);
+		if (collection === RSVP && session.did) noteAnswer(session.did, rkey, null);
 	},
 	uploadBlob: async (blob) => (await uploadBlob(await withoutMetadata(blob))) as never,
 	async getRecord({ did, collection, rkey }) {

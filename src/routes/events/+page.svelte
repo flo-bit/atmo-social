@@ -1,30 +1,22 @@
 <script lang="ts">
-	import { Tabs } from '@atmo-dev/kit';
+	import { Subheading } from '@atmo-dev/kit';
 	import EventList from '#lib/apps/events/EventList.svelte';
+	import MyEvents from '#lib/apps/events/MyEvents.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { session } from '#lib/state/session.svelte.js';
-
-	const tabs = [
-		{ value: 'popular', label: 'Popular' },
-		{ value: 'going', label: 'Going' }
-	];
-	let tab = $state('popular');
 </script>
 
 <PageHeader title="Events" root />
 
 {#if session.did}
-	<Tabs items={tabs} bind:value={tab} label="Events" class="tabs-bar">
-		{#snippet children(value)}
-			{#if value === tab}
-				{#if value === 'going'}
-					<EventList list="going" did={session.did!} empty="Events you answer appear here" />
-				{:else}
-					<EventList list="popular" />
-				{/if}
-			{/if}
-		{/snippet}
-	</Tabs>
+	<!-- What the reader is going to comes first; the rest of it is a link away. -->
+	{#key session.did}
+		<MyEvents did={session.did} limit={3} />
+	{/key}
+	<Subheading class="px-4 pt-6 pb-2">Popular</Subheading>
+	<div class="border-t line">
+		<EventList list="popular" />
+	</div>
 {:else}
 	<EventList list="popular" />
 {/if}

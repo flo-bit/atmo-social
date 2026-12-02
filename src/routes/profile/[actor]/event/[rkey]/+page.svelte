@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from '@atmo-dev/kit';
@@ -6,7 +7,13 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { EVENTS_HOST } from '#lib/apps/events/api.js';
-	import { eventAdapter, eventViewer, loadAttendees, loadEvent } from '#lib/apps/events/view.js';
+	import {
+		eventAdapter,
+		eventViewer,
+		loadAttendees,
+		loadEvent,
+		withOwnAnswer
+	} from '#lib/apps/events/view.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { restoreTheme } from '#lib/state/ui.svelte.js';
@@ -16,7 +23,12 @@
 	let event = $derived(
 		query(`event:${session.did ?? ''}:${actor}/${rkey}`, () => loadEvent(actor, rkey, session.did))
 	);
-	let data = $derived(event.data);
+	// An answer given a moment ago is not in the index yet; this device still knows it. Read
+	// once for each load: while the page is open, the event view keeps track of it itself.
+	let data = $derived.by(() => {
+		const loaded = event.data;
+		return loaded && untrack(() => withOwnAnswer(loaded));
+	});
 	// Shared links point at the event's public page, which has a preview image.
 	let canonical = $derived(`${EVENTS_HOST}/p/${actor}/e/${rkey}`);
 

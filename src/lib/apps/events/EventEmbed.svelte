@@ -17,7 +17,17 @@
 	import { parseAtUri } from '#lib/util/uri.js';
 	import * as TID from '@atcute/tid';
 	import { getExternal } from '../external.js';
-	import { eventHref, getEvent, getViewerRsvp, goingFaces, RSVP, type RsvpStatus } from './api.js';
+	import {
+		eventHref,
+		flatten,
+		getEvent,
+		getViewerRsvp,
+		goingFaces,
+		RSVP,
+		type Indexed,
+		type RsvpStatus
+	} from './api.js';
+	import { localAnswer, noteAnswer, sawEvent } from './answers.svelte.js';
 	import type { EventRef } from './index.js';
 
 	let { ref, fallback }: LinkEmbedProps<EventRef> = $props();
@@ -72,7 +82,17 @@
 			: undefined
 	);
 	let local = $state<{ uri: string; status: RsvpStatus } | null>();
-	let mine = $derived(local !== undefined ? local : (viewer?.data ?? null));
+	// Or one given elsewhere in the app a moment ago.
+	let noted = $derived.by(() => {
+		const answer = data && localAnswer(session.did, data.uri);
+		if (!answer) return undefined;
+		return answer.status
+			? { uri: `at://${session.did}/${RSVP}/${answer.rkey}`, status: answer.status }
+			: null;
+	});
+	let mine = $derived(
+		local !== undefined ? local : noted !== undefined ? noted : (viewer?.data ?? null)
+	);
 	let going = $derived(
 		Math.max(
 			0,
@@ -87,10 +107,13 @@
 		if (!data || busy || !session.require()) return;
 		busy = true;
 		const previous = mine;
+		const event = flatten(data as Indexed);
+		if (event) sawEvent(event);
 		try {
 			if (previous?.status === status) {
 				local = null;
 				await deleteRecord(previous.uri);
+				noteAnswer(session.did!, parseAtUri(previous.uri)!.rkey, null, data.uri);
 			} else {
 				// One answer per event: reuse the existing record's key when changing it.
 				const rkey = previous ? parseAtUri(previous.uri)!.rkey : TID.now();
@@ -100,6 +123,7 @@
 					subject: { uri: data.uri, cid: data.cid },
 					createdAt: new Date().toISOString()
 				});
+				noteAnswer(session.did!, rkey, status, data.uri);
 			}
 		} catch (e) {
 			local = previous;

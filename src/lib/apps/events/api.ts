@@ -137,8 +137,83 @@ export const eventHref = (actor: string, rkey: string) =>
 	`/profile/${encodeURIComponent(actor)}/event/${encodeURIComponent(rkey)}`;
 
 /** Over: its end has passed, or its start when it names no end. */
-export const eventPast = (event: FlatEventRecord) =>
-	Date.parse(event.endsAt ?? event.startsAt) < Date.now();
+export const eventPast = (event: FlatEventRecord, now = Date.now()) =>
+	Date.parse(event.endsAt ?? event.startsAt) < now;
+
+export type Answered = { event: FlatEventRecord; status: RsvpStatus };
+
+/**
+ * One entry per event from an account's answers, as the index lists them (latest answer
+ * first). An account can hold several answers to one event; the latest counts. Answers of
+ * "not going", and to events the index no longer has, are left out.
+ */
+export function answered(rsvps: (Rsvp & { event?: Indexed })[]): Answered[] {
+	const seen = new Set<string>();
+	const found: Answered[] = [];
+	for (const rsvp of rsvps) {
+		const uri = rsvp.event?.uri ?? rsvp.value?.subject?.uri;
+		if (!uri || seen.has(uri)) continue;
+		seen.add(uri);
+		const status = rsvp.value?.status?.split('#')[1];
+		const event = rsvp.event && flatten(rsvp.event);
+		if (event && (status === 'going' || status === 'interested')) found.push({ event, status });
+	}
+	return found;
+}
+
+/** An answer given on this device that the index may not have yet; null status: taken back. */
+export type LocalAnswer = { status: RsvpStatus | null; rkey: string; event?: FlatEventRecord };
+
+/** The index's list with this device's newer answers laid over it, newest answers first. */
+export function withLocal(entries: Answered[], local: Map<string, LocalAnswer>): Answered[] {
+	if (!local.size) return entries;
+	const kept = entries.flatMap((entry) => {
+		const answer = local.get(entry.event.uri);
+		if (!answer) return [entry];
+		return answer.status === 'going' || answer.status === 'interested'
+			? [{ event: entry.event, status: answer.status }]
+			: [];
+	});
+	const listed = new Set(entries.map((entry) => entry.event.uri));
+	const added: Answered[] = [];
+	for (const [uri, { status, event }] of local)
+		if (!listed.has(uri) && event && (status === 'going' || status === 'interested'))
+			added.push({ event, status });
+	return [...added, ...kept];
+}
+
+/** What is coming (or under way), soonest first, and what has been, latest first. */
+export function byDate<T extends { event: FlatEventRecord }>(entries: T[], now = Date.now()) {
+	const starts = (entry: T) => Date.parse(entry.event.startsAt);
+	return {
+		upcoming: entries
+			.filter((entry) => !eventPast(entry.event, now))
+			.sort((a, b) => starts(a) - starts(b)),
+		past: entries
+			.filter((entry) => eventPast(entry.event, now))
+			.sort((a, b) => starts(b) - starts(a))
+	};
+}
+
+/**
+ * The events an account is going to or interested in. The index can filter answers by
+ * account and status, but orders them only by when they were given and cannot filter by the
+ * event's date, so they are all read (within reason) and ordered here.
+ */
+export async function answeredEvents(did: string): Promise<Answered[]> {
+	const rsvps: (Rsvp & { event?: Indexed })[] = [];
+	let cursor: string | undefined;
+	for (let request = 0; request < 10; request++) {
+		const found = await xrpc<{ records: (Rsvp & { event?: Indexed })[]; cursor?: string }>(
+			'rsvp.atmo.rsvp.listRecords',
+			{ limit: 100, actor: did, hydrateEvent: true, ...(cursor ? { cursor } : {}) }
+		);
+		rsvps.push(...found.records);
+		cursor = found.cursor;
+		if (!cursor) break;
+	}
+	return answered(rsvps);
+}
 
 export type EventList = 'popular' | 'hosting' | 'going';
 
@@ -151,35 +226,8 @@ export const eventList = (list: EventList, did = '') =>
 				async (cursor) => {
 					type Page<T> = { records: T[]; cursor?: string };
 					if (list === 'going') {
-						// The index orders answers by when they were given, so read them all (within
-						// reason) and order by the events' dates here.
-						const events = new Map<string, FlatEventRecord>();
-						let next: string | undefined;
-						for (let request = 0; request < 10; request++) {
-							const found = await xrpc<Page<Rsvp & { event?: Indexed }>>(
-								'rsvp.atmo.rsvp.listRecords',
-								{ limit: 100, actor: did, hydrateEvent: true, ...(next ? { cursor: next } : {}) }
-							);
-							for (const rsvp of found.records) {
-								const event =
-									rsvp.event && /#(going|interested)$/.test(rsvp.value?.status ?? '')
-										? flatten(rsvp.event)
-										: null;
-								// An account can hold several answers to one event.
-								if (event && !events.has(event.uri)) events.set(event.uri, event);
-							}
-							next = found.cursor;
-							if (!next) break;
-						}
-						const starts = (event: FlatEventRecord) => Date.parse(event.startsAt);
-						const all = [...events.values()];
-						return {
-							items: [
-								// What is coming, soonest first; then what has been, latest first.
-								...all.filter((event) => !eventPast(event)).sort((a, b) => starts(a) - starts(b)),
-								...all.filter(eventPast).sort((a, b) => starts(b) - starts(a))
-							]
-						};
+						const { upcoming, past } = byDate(await answeredEvents(did));
+						return { items: [...upcoming, ...past].map((entry) => entry.event) };
 					}
 					const page = { limit: 30, ...(cursor ? { cursor } : {}) };
 					const found =
@@ -204,3 +252,37 @@ export const eventList = (list: EventList, did = '') =>
 				(event) => event.uri
 			)
 	);
+
+type Attendee = { did: string; status: 'going' | 'interested' };
+type Attendees<T> = { going: T[]; interested: T[]; goingCount?: number; interestedCount?: number };
+
+/**
+ * An event's attendees with the viewer's answer from this device in place of the one the
+ * index has (`indexed`), which may be older: the viewer is listed first under their answer,
+ * and counted once.
+ */
+export function withViewerAnswer<T extends Attendee>(
+	attendees: Attendees<T>,
+	viewer: Omit<T, 'status'>,
+	indexed: RsvpStatus | null | undefined,
+	local: RsvpStatus | null
+): Attendees<T> {
+	const others = (list: T[]) => list.filter((entry) => entry.did !== viewer.did);
+	const group = (name: 'going' | 'interested') => {
+		const list = others(attendees[name]);
+		// The index counts the viewer where its answer says so, listed in the sample or not.
+		const listed = attendees[name].length !== list.length || indexed === name;
+		const rest = Math.max(list.length, (attendees[`${name}Count`] ?? 0) - (listed ? 1 : 0));
+		return local === name
+			? { list: [{ ...viewer, status: name } as T, ...list], count: rest + 1 }
+			: { list, count: rest };
+	};
+	const going = group('going');
+	const interested = group('interested');
+	return {
+		going: going.list,
+		interested: interested.list,
+		goingCount: going.count,
+		interestedCount: interested.count
+	};
+}
