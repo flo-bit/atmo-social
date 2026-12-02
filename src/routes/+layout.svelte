@@ -21,7 +21,6 @@
 		Bell,
 		ArrowLeft,
 		Bookmark,
-		Ellipsis,
 		LayoutTemplate,
 		House,
 		LogIn,
@@ -293,20 +292,12 @@
 	});
 	// The bottom bar holds the main destinations; the rest live in the drawer, opened with a
 	// swipe to the right or from the top bar.
-	let bar = $derived.by((): IconRailItem[] => {
-		const apps = optionalApps.filter((app) => app.page && appEnabled(app));
-		return phoneBar(items, {
+	let bar = $derived(
+		phoneBar(items, {
 			signedIn: session.signedIn,
-			apps: apps.length,
-			more: {
-				label: 'More',
-				icon: Ellipsis,
-				active: apps.some((app) => at(app.page!)),
-				onclick: () => (drawer.open = true)
-			},
 			signIn: { label: 'Sign in', icon: LogIn, onclick: () => (session.loginOpen = true) }
-		});
-	});
+		})
+	);
 	// On a page with a back button, a swipe to the right goes back; elsewhere it opens the menu.
 	let swipesBack = $derived(small.current && backs.count > 0);
 	$effect(() => {
@@ -444,11 +435,11 @@
 				: ''}"
 		/>
 	{/if}
-	<!-- Signed out, the bar holds everything, or opens this menu for the apps that do not fit. -->
+	<!-- Everything, apps included; the bar holds only fixed entries. -->
 	<IconRail
 		label="Menu"
 		mobile="drawer"
-		swipe={session.signedIn && !swipesBack}
+		swipe={!swipesBack}
 		bind:open={drawer.open}
 		{items}
 		footer={account}

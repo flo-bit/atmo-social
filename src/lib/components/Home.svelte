@@ -138,52 +138,50 @@
 	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->
 	<Spinner />
 {:else if current}
-	<!-- On small screens the bar also holds the way into the menu. -->
-	{#if tabs.length > 1 || session.signedIn}
-		<div
-			data-top-bar
-			inert={chrome.topHidden}
-			class="sticky top-0 z-30 flex h-[calc(3.5rem+1px+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
-				? '-translate-y-full'
-				: ''} {tabs.length > 1 ? '' : 'sm:hidden'}"
+	<!-- On small screens the bar also holds the way into the menu, so it is always there. -->
+	<div
+		data-top-bar
+		inert={chrome.topHidden}
+		class="sticky top-0 z-30 flex h-[calc(3.5rem+1px+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
+			? '-translate-y-full'
+			: ''} {tabs.length > 1 ? '' : 'sm:hidden'}"
+	>
+		<MenuButton />
+		<Menu
+			label="Feeds"
+			align="start"
+			items={[
+				...tabs.map((t) => ({
+					label: t.label,
+					icon:
+						t.source.type === 'following'
+							? Users
+							: t.source.type === 'list'
+								? List
+								: t.mixed
+									? Blend
+									: t.source.type === 'local'
+										? ListFilter
+										: Rss,
+					image: feedMeta[t.value]?.avatar,
+					checked: t.value === current.value,
+					onselect: () => showHomeTab(t.value)
+				})),
+				{ label: 'Edit feeds', icon: Settings2, separated: true, href: '/feeds' }
+			]}
 		>
-			<MenuButton />
-			<Menu
-				label="Feeds"
-				align="start"
-				items={[
-					...tabs.map((t) => ({
-						label: t.label,
-						icon:
-							t.source.type === 'following'
-								? Users
-								: t.source.type === 'list'
-									? List
-									: t.mixed
-										? Blend
-										: t.source.type === 'local'
-											? ListFilter
-											: Rss,
-						image: feedMeta[t.value]?.avatar,
-						checked: t.value === current.value,
-						onselect: () => showHomeTab(t.value)
-					})),
-					{ label: 'Edit feeds', icon: Settings2, separated: true, href: '/feeds' }
-				]}
-			>
-				{#snippet trigger({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						class="gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
-					>
-						{current.label}
-						<Icon img={ChevronDown} size={17} class="muted" />
-					</Button>
-				{/snippet}
-			</Menu>
-		</div>
-	{/if}
+			{#snippet trigger({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					class="gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
+				>
+					{current.label}
+					<Icon img={ChevronDown} size={17} class="muted" />
+				</Button>
+			{/snippet}
+		</Menu>
+	</div>
 	{#each retained as feed (feed.value)}
 		<div hidden={feed.value !== current.value} data-home-feed={feed.value}>
 			<PostFeed source={feed.source} active={active && feed.value === current.value} local />
