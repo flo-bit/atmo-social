@@ -1,4 +1,5 @@
 import { settings } from '#lib/state/ui.svelte.js';
+import { isAppOn } from './enabled.js';
 import { events } from './events/index.js';
 import { grain } from './grain/index.js';
 import { tangled } from './tangled/index.js';
@@ -15,6 +16,6 @@ export const apps: AtmoApp[] = [events, grain, tangled];
 /** Tried in order; the first match wins and everything else is an ordinary link card. */
 export const linkEmbeds = apps.flatMap((app) => app.linkEmbeds ?? []);
 
-/** Apps that can be switched on: those with a page or a place on profiles. */
+/** Apps that can be switched off: those with a page or a place on profiles. */
 export const optionalApps = apps.filter((app) => app.page || app.profile);
-export const appEnabled = (app: AtmoApp) => settings.apps.includes(app.id);
+export const appEnabled = (app: AtmoApp) => isAppOn(settings.appsOff, app);

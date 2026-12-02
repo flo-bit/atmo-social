@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { optionalApps } from '#lib/apps/index.js';
+	import { switchApp } from '#lib/apps/enabled.js';
+	import { appEnabled, optionalApps } from '#lib/apps/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SettingToggle from '#lib/components/SettingToggle.svelte';
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
@@ -11,10 +12,7 @@
 	<SettingToggle
 		label={app.label}
 		description={app.description}
-		checked={settings.apps.includes(app.id)}
-		onchange={(on) =>
-			saveSettings({
-				apps: on ? [...settings.apps, app.id] : settings.apps.filter((id) => id !== app.id)
-			})}
+		checked={appEnabled(app)}
+		onchange={(on) => saveSettings({ appsOff: switchApp(settings.appsOff, app.id, on) })}
 	/>
 {/each}

@@ -3,6 +3,7 @@ import { accentColors, baseColors, type Photo } from '@atmo-dev/kit';
 import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { session } from './session.svelte.js';
+import { migrateSettings } from './settings-migrate.js';
 
 type PostView = AppBskyFeedDefs.PostView;
 
@@ -263,8 +264,8 @@ export type LocalSettings = {
 	showLabels: boolean;
 	/** Replies nested under the post they answer, or one conversation after another. Each thread can differ. */
 	threadView: 'tree' | 'linear';
-	/** Apps (see lib/apps) given a place in the navigation and on profiles. */
-	apps: string[];
+	/** Apps (see lib/apps) switched off; the others have a place in the navigation and on profiles. */
+	appsOff: string[];
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -275,13 +276,12 @@ const settingDefaults: LocalSettings = {
 	hidePostLines: false,
 	showLabels: false,
 	threadView: 'tree',
-	apps: []
+	appsOff: []
 };
 function readSettings(): LocalSettings {
 	try {
-		const { hideSidebar, ...stored } = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
-		// Minimal UI used to be the narrower "Hide sidebar".
-		return { ...settingDefaults, ...(hideSidebar ? { minimalUi: true } : {}), ...stored };
+		const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+		return { ...settingDefaults, ...migrateSettings(stored) };
 	} catch {
 		return settingDefaults;
 	}
