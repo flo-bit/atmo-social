@@ -8,6 +8,7 @@
 	import type { ThreadNumber } from '#lib/prefetch.js';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
+	import { tilePointer } from '#lib/apps/tiles/index.js';
 
 	// A post's text and embed, behind its content warning when it has one.
 	let {
@@ -82,6 +83,7 @@
 		<div class={large ? 'mt-3' : 'mt-2'} style="--bleed-l: {left}; --bleed-r: {right}">
 			<Embed
 				embed={shownEmbed(post)}
+				tile={tilePointer(post.record)}
 				blurMedia={media.blurs.length > 0}
 				blurLabel={causeLabel(media.blurs[0])}
 				noOverride={media.noOverride}

@@ -3,6 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { running as tiles } from '#lib/apps/tiles/index.js';
 	import { page } from '$app/state';
 	import {
 		AccountMenu,
@@ -100,6 +101,8 @@
 			navigation.cancel();
 			return;
 		}
+		// No mini-app keeps running, or sounding, under another screen.
+		tiles.stop();
 		chromeNavigated();
 		if (here !== undefined) bars.set(here, { hidden: chrome.hidden, topHidden: chrome.topHidden });
 		// Going back shows a screen as it was left; the browser is already on that entry.

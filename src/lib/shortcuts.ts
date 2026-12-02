@@ -109,7 +109,7 @@ export function keyboardShortcuts() {
 			event.preventDefault();
 			return void (shortcuts.open = !shortcuts.open);
 		}
-		if (document.querySelector('[role=dialog], [role=menu]')) return;
+		if (document.querySelector('[role=dialog], [role=menu], dialog:modal')) return;
 		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
 		if (key === 'j' || key === 'k') {
 			event.preventDefault();

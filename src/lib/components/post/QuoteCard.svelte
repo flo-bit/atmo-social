@@ -8,6 +8,7 @@
 	import UserAvatar from '../UserAvatar.svelte';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
+	import { tilePointer } from '#lib/apps/tiles/index.js';
 
 	// app.bsky.embed.record#viewRecord
 	let { record }: { record: any } = $props();
@@ -64,6 +65,7 @@
 			<div class="mt-2">
 				<Embed
 					embed={record.embeds[0]}
+					tile={tilePointer(value)}
 					nested
 					blurMedia={media.blurs.length > 0}
 					blurLabel={causeLabel(media.blurs[0])}

@@ -6,15 +6,19 @@
 	import Video from './Video.svelte';
 	import QuoteCard from './QuoteCard.svelte';
 	import RecordCard from './RecordCard.svelte';
+	import type { TilePointer } from '@atmo-dev/kit/tiles-data';
 
 	let {
 		embed,
 		blurMedia = false,
 		blurLabel = 'Content warning',
 		noOverride = false,
-		nested = false
+		nested = false,
+		tile = null
 	}: {
 		embed: any;
+		/** The mini-app the post's link card points at (see lib/apps/tiles). */
+		tile?: TilePointer | null;
 		/** Media is hidden behind a gate until revealed. */
 		blurMedia?: boolean;
 		blurLabel?: string;
@@ -75,7 +79,22 @@
 		</div>
 	{/if}
 {:else if type === 'app.bsky.embed.external#view'}
-	<LinkEmbed external={embed.external} hideImage={gated} />
+	{#if tile}
+		<div data-no-nav>
+			{#await import('#lib/apps/tiles/TileEmbed.svelte') then { default: TileEmbed }}
+				<TileEmbed
+					pointer={tile}
+					external={embed.external}
+					warning={blurMedia ? blurLabel : undefined}
+					{noOverride}
+				/>
+			{:catch}
+				<LinkEmbed external={embed.external} hideImage={gated} />
+			{/await}
+		</div>
+	{:else}
+		<LinkEmbed external={embed.external} hideImage={gated} />
+	{/if}
 {:else if type === 'app.bsky.embed.record#view'}
 	{#if embed.record?.$type === 'app.bsky.embed.record#viewRecord'}
 		{#if !nested}<QuoteCard record={embed.record} />{/if}
@@ -94,7 +113,7 @@
 	{/if}
 {:else if type === 'app.bsky.embed.recordWithMedia#view'}
 	<div class="grid grid-cols-1 gap-2">
-		<Embed embed={embed.media} {blurMedia} {blurLabel} {noOverride} {nested} />
+		<Embed embed={embed.media} {blurMedia} {blurLabel} {noOverride} {nested} {tile} />
 		<!-- `record` is a plain ref in the lexicon, so it arrives without a $type. -->
 		<Embed embed={{ ...embed.record, $type: 'app.bsky.embed.record#view' }} {nested} />
 	</div>

@@ -12,6 +12,7 @@
 	import Text from '../Text.svelte';
 	import UserAvatar from '../UserAvatar.svelte';
 	import Embed from './Embed.svelte';
+	import { tilePointer } from '#lib/apps/tiles/index.js';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
 
@@ -112,6 +113,7 @@
 			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">
 				<Embed
 					embed={shownEmbed(post)}
+					tile={tilePointer(post.record)}
 					blurMedia={media.blurs.length > 0}
 					blurLabel={causeLabel(media.blurs[0])}
 					noOverride={media.noOverride}

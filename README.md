@@ -15,6 +15,8 @@ service directly from the browser; there is no server component.
   written `||like this||`, shown covered until clicked. A spoiler is saved in ROT18 (ROT13 for
   letters, ROT5 for digits) under parfait's `social.parfait.richtext.facet#spoiler` facet, so
   other apps show scrambled text and parfait shows it as a spoiler (`src/lib/spoiler.ts`)
+- Mini-apps posted from mu (DASL web tiles) played inside the post, in place or over the page;
+  see [Mini-apps](#mini-apps)
 - Threads with ancestors and replies nested under the post they answer (indented only where a
   post is answered more than once), foldable branches, reply sorting, a linear view that can be
   chosen per thread, further replies loaded in place, and an author's own thread read as one post
@@ -128,10 +130,11 @@ the prerendered `/oauth-client-metadata.json`:
 VITE_ORIGIN=https://social.example.com pnpm build
 ```
 
-| Variable            | Purpose                                                  |
-| ------------------- | -------------------------------------------------------- |
-| `VITE_ORIGIN`       | Public origin, no trailing slash. Required for sign-in.  |
-| `VITE_REPORT_EMAIL` | Optional mailbox offered as a fallback in report dialogs |
+| Variable                | Purpose                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| `VITE_ORIGIN`           | Public origin, no trailing slash. Required for sign-in.            |
+| `VITE_REPORT_EMAIL`     | Optional mailbox offered as a fallback in report dialogs           |
+| `VITE_TILE_LOAD_DOMAIN` | Optional loading server for mini-apps; `load.webtil.es` unless set |
 
 Sessions, including tokens, are kept in the browser's storage, so the origin must be
 protected against script injection. The app requests the `atproto`, `transition:generic`
@@ -266,6 +269,45 @@ loaded, the component calls `onfail()` and the ordinary link card is shown.
 
 Post text also renders `inline code` and fenced code blocks, highlighted with
 highlight.js grammars (`src/lib/code/`, `CodeBlock.svelte`).
+
+## Mini-apps
+
+A post made on mu can carry a mini-app, a [DASL web tile](https://dasl.ing/tiles.html): an
+ordinary link card whose record also points at the tile (`embed.external.tile`, the at-URI and
+CID of an `ing.dasl.masl` record). The app view leaves that field out of its view of the card,
+so it is read from the post record (`tilePointer` in `src/lib/apps/tiles/index.ts`). Such a post
+shows a tile card in place of the link card: picture, name, description, "Mini-app by @author"
+and a play button. Other link cards are unchanged.
+
+The card, the player and their rules are Atmo Kit's `TilePlayer` (`@atmo-dev/kit/tiles`; its
+guide has the security model). This app adds the pointer, the author and moderation
+(`TileEmbed.svelte`):
+
+- Nothing of a mini-app is fetched or run before the play button is pressed, anywhere,
+  signed in or out.
+- Anyone's mini-app can run. A pointer is accepted only if it names its author by DID, and
+  that DID is the one looked up, moderated, named on the card and loaded.
+- A running mini-app sits inside a border, under a bar that names its author (linking to the
+  profile) and has a stop button. It opens in the post, or over the page when its manifest says
+  it needs more room than the column has; the bar's expand button moves it between the two
+  without restarting it. Escape and Back close the one over the page.
+- Its files come from the author's PDS, checked against their CIDs by `@dasl/tile-loader`, and
+  it runs on a throwaway origin of the loading server (`TILE_LOAD_DOMAIN`, DASL's public
+  `load.webtil.es`), which lets it reach nothing else. There is no proxy. If that server is
+  down, cards still show and Play ends in "The mini-app service is not answering."
+- A link out of a mini-app only opens after a click inside it and a prompt showing the address.
+- At most two run at once (`TILE_MAX_RUNNING`); a third stops the one longest out of view. One
+  scrolled out of view for three seconds stops, and so does every one when the page changes.
+- Moderation goes by the mini-app's **author** as well as the post (`tileVerdict`): a blocked,
+  blocking or muted author's mini-app cannot be started, nor one whose account labels hide its
+  content; labels that warn, and the post's own content warning, have to be clicked through
+  first. Until the author's profile has loaded, or if it cannot be had, nothing plays.
+- Firefox and Safari do not fully contain a mini-app (it can reach the network over WebRTC).
+  There the first play shows a short note once, with "Run anyway". Where mini-apps cannot run
+  at all (third-party storage blocked, an old browser) the card says so.
+
+Not included: posting a mini-app, an apps page, reporting a mini-app, and labels on the tile
+record itself.
 
 ## Events
 

@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import { postUi } from '#lib/moderation.js';
+import { parsePrefs } from '#lib/state/prefs.js';
+import { tilePointer, tileVerdict } from './index.js';
+
+const did = 'did:plc:izttpdp3l6vss5crelt5kcux';
+const cid = 'bafyreiethszxf7fkrwuozaw24qdek3t27qr7l4up2q43n3lehyqkypk4za';
+const card = (tile: unknown) => ({
+	$type: 'app.bsky.embed.external',
+	external: { uri: 'https://mu.social/profile/a/post/b', title: 'Pong', description: '', tile }
+});
+
+describe('tilePointer', () => {
+	it('reads the pointer from the link card of a post record', () => {
+		const tile = { uri: `at://${did}/ing.dasl.masl/pong`, cid };
+		expect(tilePointer({ embed: card(tile) })).toEqual({ ...tile, did, rkey: 'pong' });
+		expect(
+			tilePointer({
+				embed: {
+					$type: 'app.bsky.embed.recordWithMedia',
+					record: { record: { uri: 'at://x/app.bsky.feed.post/y', cid } },
+					media: card(tile)
+				}
+			})?.did
+		).toBe(did);
+	});
+
+	it('accepts only a DID: a handle is never resolved', () => {
+		expect(tilePointer({ embed: card({ uri: 'at://evil.example/ing.dasl.masl/pong', cid }) })).toBe(
+			null
+		);
+		expect(
+			tilePointer({ embed: card({ uri: 'at://robin.berjon.com/ing.dasl.masl/pong' }) })
+		).toBeNull();
+	});
+
+	it('leaves every other post alone', () => {
+		expect(tilePointer({ embed: card(undefined) })).toBeNull();
+		expect(
+			tilePointer({ embed: card({ uri: `at://${did}/app.bsky.feed.post/x`, cid }) })
+		).toBeNull();
+		expect(tilePointer({ embed: { $type: 'app.bsky.embed.images', images: [] } })).toBeNull();
+		// The pointer is only read from a link card, not from wherever a field of that name is.
+		expect(
+			tilePointer({ embed: { $type: 'app.bsky.embed.images', external: card({}).external } })
+		).toBeNull();
+		expect(tilePointer({ text: 'hello' })).toBeNull();
+		expect(tilePointer(null)).toBeNull();
+		expect(tilePointer(undefined)).toBeNull();
+	});
+});
+
+describe('tileVerdict', () => {
+	const viewer = 'did:plc:viewerviewerviewerviewer';
+	const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+	const options = (raw: unknown[] = [], viewerDid: string | null = viewer) => ({
+		viewerDid: (viewerDid ?? undefined) as any,
+		prefs: parsePrefs(raw as any).moderation
+	});
+	const signedIn = options();
+	const signedOut = options([], null);
+	// The app's moderation only reads a labeler's labels once the account's preferences name
+	// that labeler; this is the smallest preference that does.
+	const follows = {
+		$type: 'app.bsky.actor.defs#contentLabelPref',
+		label: 'spam',
+		visibility: 'warn',
+		labelerDid: LABELER
+	};
+	const adult = { $type: 'app.bsky.actor.defs#adultContentPref', enabled: true };
+	const porn = (visibility: string) => ({
+		$type: 'app.bsky.actor.defs#contentLabelPref',
+		label: 'porn',
+		visibility,
+		labelerDid: LABELER
+	});
+	const author = (extra: Record<string, unknown> = {}) => ({
+		$type: 'app.bsky.actor.defs#profileViewDetailed',
+		did,
+		handle: 'robin.berjon.com',
+		labels: [],
+		...extra
+	});
+	const label = (val: string, src = LABELER) => ({
+		src,
+		uri: did,
+		val,
+		cts: '2026-01-01T00:00:00Z'
+	});
+
+	it('plays the tile of an account nothing is known against, signed in or out', () => {
+		expect(tileVerdict(author(), signedIn)).toEqual({ playable: true, warning: undefined });
+		expect(tileVerdict(author(), signedOut)).toEqual({ playable: true, warning: undefined });
+	});
+
+	it('plays nothing until the author is known, or when the account cannot be had', () => {
+		expect(tileVerdict(undefined, signedIn)).toEqual({ playable: false });
+		expect(tileVerdict(null, signedOut)).toEqual({ playable: false });
+	});
+
+	it('does not play the tile of a blocked or blocking author', () => {
+		const blocking = 'at://x/app.bsky.graph.block/1';
+		expect(tileVerdict(author({ viewer: { blocking } }), signedIn)).toEqual({
+			playable: false,
+			reason: 'Blocked account'
+		});
+		expect(tileVerdict(author({ viewer: { blockedBy: true } }), signedIn)).toEqual({
+			playable: false,
+			reason: 'This account has blocked you'
+		});
+		expect(
+			tileVerdict(
+				author({ viewer: { blocking, blockingByList: { name: 'Spam', uri: 'at://x/y/z' } } }),
+				signedIn
+			)
+		).toEqual({ playable: false, reason: 'Blocked by list “Spam”' });
+	});
+
+	it('does not play the tile of a muted author', () => {
+		expect(tileVerdict(author({ viewer: { muted: true } }), signedIn)).toEqual({
+			playable: false,
+			reason: 'Muted account'
+		});
+		expect(
+			tileVerdict(
+				author({ viewer: { muted: true, mutedByList: { name: 'Quiet', uri: 'at://x/y/z' } } }),
+				signedIn
+			)
+		).toEqual({ playable: false, reason: 'Muted by list “Quiet”' });
+	});
+
+	it('does not play the tile of an account a labeler has hidden', () => {
+		expect(tileVerdict(author({ labels: [label('!hide')] }), options([follows]))).toEqual({
+			playable: false,
+			reason: 'Hidden by moderators'
+		});
+	});
+
+	it('asks first when the account carries a warning', () => {
+		expect(tileVerdict(author({ labels: [label('!warn')] }), options([follows]))).toEqual({
+			playable: true,
+			warning: 'Content warning'
+		});
+	});
+
+	it('keeps signed-out visitors from an account that asked for that', () => {
+		const hidden = author({ labels: [label('!no-unauthenticated', did)] });
+		expect(tileVerdict(hidden, signedOut)).toEqual({ playable: false, reason: 'Sign-in required' });
+		expect(tileVerdict(hidden, signedIn).playable).toBe(true);
+	});
+
+	it('follows the viewer’s own choice for a labelled account', () => {
+		const labelled = author({ labels: [label('porn')] });
+		expect(tileVerdict(labelled, options([adult, porn('hide')])).playable).toBe(false);
+		expect(tileVerdict(labelled, options([adult, porn('warn')]))).toEqual({
+			playable: true,
+			warning: 'Adult content'
+		});
+		expect(tileVerdict(labelled, options([adult, porn('ignore')]))).toEqual({
+			playable: true,
+			warning: undefined
+		});
+		// Adult content off: there is no way past it.
+		expect(tileVerdict(labelled, options([porn('warn')])).playable).toBe(false);
+	});
+
+	it('is never more lenient than the app’s moderation of a post by that account', () => {
+		// A post by the same account, with the same account label, under the same options.
+		const post = (labels: unknown[]) => ({
+			$type: 'app.bsky.feed.defs#postView',
+			uri: `at://${did}/app.bsky.feed.post/x`,
+			cid,
+			author: { did, handle: 'robin.berjon.com', labels },
+			record: { $type: 'app.bsky.feed.post', text: 'Hi', createdAt: '2026-01-01T00:00:00Z' },
+			indexedAt: '2026-01-01T00:00:00Z'
+		});
+		for (const val of ['!hide', '!warn', 'porn', 'graphic-media'])
+			for (const prefs of [[], [follows], [adult, porn('warn')], [adult, porn('hide')]])
+				for (const who of [viewer, null]) {
+					const labels = [label(val)];
+					const opts = options(prefs, who);
+					const p = post(labels);
+					const touched =
+						postUi(p, 'list', opts).filters.length +
+						postUi(p, 'view', opts).blurs.length +
+						postUi(p, 'media', opts).blurs.length;
+					const verdict = tileVerdict(author({ labels }), opts);
+					const held = !verdict.playable || !!verdict.warning;
+					expect(held || touched === 0, `${val} ${JSON.stringify(prefs)} ${who}`).toBe(true);
+				}
+	});
+
+	it('keeps the post’s own warning around the card', () => {
+		expect(tileVerdict(author(), signedIn, { warning: 'Graphic media' })).toEqual({
+			playable: true,
+			warning: 'Graphic media'
+		});
+		expect(tileVerdict(author(), signedIn, { warning: 'Adult content', noOverride: true })).toEqual(
+			{ playable: false, reason: 'Adult content' }
+		);
+		// The author's mute still wins over a warning that could be clicked through.
+		expect(
+			tileVerdict(author({ viewer: { muted: true } }), signedIn, { warning: 'Graphic media' })
+				.playable
+		).toBe(false);
+	});
+});

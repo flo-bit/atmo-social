@@ -1,0 +1,65 @@
+<script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
+	import { TilePlayer, type TilePointer } from '@atmo-dev/kit/tiles';
+	import { get } from '#lib/api.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { query } from '#lib/state/query.svelte.js';
+	import { profileState } from '#lib/state/shadow.svelte.js';
+	import { profileHref } from '#lib/util/uri.js';
+	import type { External } from '../external.js';
+	import { tileHost } from './host.js';
+	import { tileVerdict } from './index.js';
+
+	let {
+		pointer,
+		external,
+		warning,
+		noOverride = false
+	}: {
+		pointer: TilePointer;
+		external: External;
+		/** The post's own media warning. */
+		warning?: string;
+		noOverride?: boolean;
+	} = $props();
+
+	// The author is looked up by the DID in the pointer, which is also the only account the
+	// tile is loaded from: the name shown and the moderation applied are that account's.
+	let author = $derived(
+		query(`tile-author:${session.did ?? ''}:${pointer.did}`, () =>
+			get('app.bsky.actor.getProfile', { actor: pointer.did })
+		)
+	);
+	// A block or mute made in this session counts at once, before the profile is read again.
+	let profile = $derived.by(() => {
+		const data = author.data;
+		if (!data) return undefined;
+		const now = profileState(data);
+		return {
+			...data,
+			viewer: { ...data.viewer, blocking: now.blocking ?? undefined, muted: now.muted }
+		};
+	});
+	let verdict = $derived(tileVerdict(profile, session.moderation, { warning, noOverride }));
+	const small = new MediaQuery('(width < 40rem)', false);
+</script>
+
+<!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
+<div data-slow-nav>
+	<TilePlayer
+		{pointer}
+		title={external.title}
+		description={external.description}
+		image={external.thumb}
+		author={author.data && {
+			did: author.data.did,
+			handle: author.data.handle,
+			href: profileHref(author.data)
+		}}
+		playable={verdict.playable}
+		reason={verdict.reason ?? (author.error ? 'The author’s account is unavailable.' : undefined)}
+		warning={verdict.warning}
+		chrome={small.current ? 150 : 80}
+		host={tileHost}
+	/>
+</div>
