@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button, Modal } from '@atmo-dev/kit';
 	import { resetApp } from '#lib/reset.js';
+	import { localSites } from '#lib/state/local-sites.svelte.js';
 
 	let open = $state(false);
 	let busy = $state(false);
@@ -35,7 +36,11 @@
 
 <Modal bind:open title="Reset this app?" dismissible={!busy}>
 	<div class="space-y-3 text-sm muted">
-		<p>Deletes this device’s custom feeds, settings, cached data, and draft attachments.</p>
+		<!-- Pages made here are kept, out of sight, while custom pages are switched off. -->
+		<p>
+			Deletes this device’s custom feeds, {localSites.items.length ? 'pages, ' : ''}settings, cached
+			data, and draft attachments.
+		</p>
 		{#if live}
 			<p>Also removes all saved and unsaved live edits and clears the editor history.</p>
 		{/if}
