@@ -5,6 +5,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
+	import { chrome as bars } from '#lib/state/ui.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import type { External } from '../external.js';
 	import { tileHost } from './host.js';
@@ -42,6 +43,14 @@
 	});
 	let verdict = $derived(tileVerdict(profile, session.moderation, { warning, noOverride }));
 	const small = new MediaQuery('(width < 40rem)', false);
+	// The bar of a running mini-app stops under the page's own top bar, while that is shown.
+	let header = $state(0);
+	function measure() {
+		const shown = [
+			...document.querySelectorAll<HTMLElement>('[data-page-header], [data-top-bar]')
+		].find((node) => node.getClientRects().length > 0);
+		header = shown?.offsetHeight ?? 0;
+	}
 </script>
 
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
@@ -60,6 +69,8 @@
 		reason={verdict.reason ?? (author.error ? 'The author’s account is unavailable.' : undefined)}
 		warning={verdict.warning}
 		chrome={small.current ? 150 : 80}
+		top={bars.topHidden ? 0 : header}
+		onplay={measure}
 		host={tileHost}
 	/>
 </div>
