@@ -99,7 +99,7 @@ test('images open in the lightbox', async () => {
 test('search finds accounts and feeds when signed out', async () => {
 	const { browser, page, errors } = await open('/search');
 	try {
-		await page.getByRole('searchbox', { name: 'Search' }).fill('bsky.app');
+		await page.getByRole('combobox', { name: 'Search' }).fill('bsky.app');
 		await page.keyboard.press('Enter');
 		await page.waitForURL(/q=bsky\.app/);
 		await page
