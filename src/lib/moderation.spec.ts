@@ -34,3 +34,100 @@ describe('post moderation cache', () => {
 		expect(moderatePost).toHaveBeenCalledTimes(3);
 	});
 });
+
+describe('labels from Bluesky’s labeler', () => {
+	const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+	const t = (name: string) => `app.bsky.actor.defs#${name}`;
+	const label = (val: string, uri: string) => ({
+		src: LABELER,
+		uri,
+		val,
+		cts: '2026-01-01T00:00:00Z'
+	});
+	const labelled = (val: string) => {
+		const post = view();
+		return { ...post, labels: [label(val, post.uri)] };
+	};
+	const byLabelled = (val: string) => {
+		const post = view();
+		return { ...post, author: { ...post.author, labels: [label(val, post.author.did)] } };
+	};
+	const signedOut = () => ({ viewerDid: undefined, prefs: parsePrefs([]).moderation });
+	// What the official app saves for most accounts: global choices, none per labeler.
+	const globalOnly = (porn: string) => ({
+		viewerDid: 'did:plc:viewer' as any,
+		prefs: parsePrefs([
+			{ $type: t('adultContentPref'), enabled: true },
+			{ $type: t('contentLabelPref'), label: 'porn', visibility: porn },
+			{ $type: t('labelersPref'), labelers: [] }
+		]).moderation
+	});
+	const state = (post: unknown, options: any) => ({
+		filtered: postUi(post, 'list', options).filters.length > 0,
+		covered: postUi(post, 'view', options).blurs.length > 0,
+		mediaCovered: postUi(post, 'media', options).blurs.length > 0,
+		locked: postUi(post, 'view', options).noOverride || postUi(post, 'media', options).noOverride
+	});
+
+	it('apply when signed out', () => {
+		expect(state(labelled('!hide'), signedOut())).toEqual({
+			filtered: true,
+			covered: true,
+			mediaCovered: false,
+			locked: true
+		});
+		expect(state(labelled('!warn'), signedOut())).toMatchObject({ filtered: false, covered: true });
+		// Adult content is off without an account: left out of lists, media covered for good.
+		expect(state(labelled('porn'), signedOut())).toEqual({
+			filtered: true,
+			covered: false,
+			mediaCovered: true,
+			locked: true
+		});
+		expect(state(labelled('graphic-media'), signedOut())).toMatchObject({
+			filtered: true,
+			mediaCovered: true
+		});
+		// A label on the account reaches its posts.
+		expect(state(byLabelled('!hide'), signedOut())).toMatchObject({
+			filtered: true,
+			covered: true
+		});
+		expect(state(view(), signedOut())).toEqual({
+			filtered: false,
+			covered: false,
+			mediaCovered: false,
+			locked: false
+		});
+	});
+
+	it('apply to an account with only global choices', () => {
+		expect(state(labelled('porn'), globalOnly('warn'))).toEqual({
+			filtered: false,
+			covered: false,
+			mediaCovered: true,
+			locked: false
+		});
+		expect(state(labelled('porn'), globalOnly('hide'))).toMatchObject({
+			filtered: true,
+			mediaCovered: true
+		});
+		expect(state(labelled('porn'), globalOnly('ignore'))).toEqual({
+			filtered: false,
+			covered: false,
+			mediaCovered: false,
+			locked: false
+		});
+		expect(state(labelled('!hide'), globalOnly('warn'))).toMatchObject({
+			filtered: true,
+			covered: true,
+			locked: true
+		});
+	});
+
+	it('are ignored from a labeler the account does not follow', () => {
+		const other = labelled('porn');
+		other.labels[0].src = 'did:plc:someoneelse';
+		expect(state(other, signedOut())).toMatchObject({ filtered: false, mediaCovered: false });
+	});
+});

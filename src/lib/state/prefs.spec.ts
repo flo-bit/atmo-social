@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BSKY_LABELER } from '../api.js';
 import { DISCOVER, parsePrefs, setPref, type RawPref } from './prefs.js';
 
 const t = (name: string) => `app.bsky.actor.defs#${name}`;
@@ -44,9 +45,31 @@ describe('parsePrefs', () => {
 		expect(prefs.moderation.adultContentEnabled).toBe(true);
 		expect(prefs.moderation.globalLabelPrefs).toEqual({ porn: 'warn' });
 		expect(prefs.moderation.prefsByLabelers).toEqual({
+			[BSKY_LABELER]: { labelPrefs: {} },
 			'did:plc:l': { labelPrefs: { spam: 'hide' } }
 		});
 		expect(prefs.moderation.keywordFilters).toHaveLength(1);
+	});
+
+	it('follows Bluesky’s labeler with no preferences at all, as when signed out', () => {
+		expect(parsePrefs([]).moderation.prefsByLabelers).toEqual({
+			[BSKY_LABELER]: { labelPrefs: {} }
+		});
+	});
+
+	it('follows every subscribed labeler, with or without choices of its own', () => {
+		const prefs = parsePrefs([
+			{ $type: t('labelersPref'), labelers: [{ did: 'did:plc:a' }, { did: 'did:plc:b' }] },
+			{ $type: t('contentLabelPref'), label: 'porn', visibility: 'warn' },
+			{ $type: t('contentLabelPref'), label: 'rude', labelerDid: 'did:plc:b', visibility: 'warn' },
+			{ $type: t('contentLabelPref'), label: 'porn', labelerDid: BSKY_LABELER, visibility: 'hide' }
+		]);
+		expect(prefs.moderation.prefsByLabelers).toEqual({
+			[BSKY_LABELER]: { labelPrefs: { porn: 'hide' } },
+			'did:plc:a': { labelPrefs: {} },
+			'did:plc:b': { labelPrefs: { rude: 'warn' } }
+		});
+		expect(prefs.moderation.globalLabelPrefs).toEqual({ porn: 'warn' });
 	});
 });
 

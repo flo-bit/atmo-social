@@ -4,6 +4,7 @@ import {
 	type ModerationPreferences
 } from '@atcute/bluesky-moderation';
 import type { AppBskyActorDefs } from '@atcute/bluesky';
+import { BSKY_LABELER } from '../api.js';
 
 export const DISCOVER = 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot';
 
@@ -56,11 +57,19 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 	const mutedWords = (mutedWordsPref?.items ?? []) as MutedWord[];
 	const hiddenPosts = (find(raw, 'hiddenPostsPref')?.items ?? []) as string[];
 	const adultContentEnabled = find(raw, 'adultContentPref')?.enabled === true;
+	const labelers = ((find(raw, 'labelersPref')?.labelers ?? []) as { did: string }[]).map(
+		(l) => l.did
+	);
 
+	// Labels are only acted on when their labeler has an entry here. Bluesky's own labeler
+	// applies to everyone, signed out too, and so does every labeler the account subscribes
+	// to: without a choice of its own per label, the global choice or the label's default holds.
+	const byLabeler: Record<string, { labelPrefs: Record<string, LabelPreference> }> = {};
+	for (const did of [BSKY_LABELER, ...labelers]) byLabeler[did] = { labelPrefs: {} };
 	const moderation: ModerationPreferences = {
 		adultContentEnabled,
 		globalLabelPrefs: {},
-		prefsByLabelers: {},
+		prefsByLabelers: byLabeler as ModerationPreferences['prefsByLabelers'],
 		keywordFilters: mutedWordsPref ? interpretMutedWordPreferences(mutedWordsPref as any) : [],
 		hiddenPosts: hiddenPosts as any,
 		temporaryMutes: []
@@ -72,13 +81,8 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 				: visibility === 'warn'
 					? LabelPreference.Warn
 					: LabelPreference.Ignore;
-		if (labelerDid) {
-			const byLabeler = moderation.prefsByLabelers as Record<
-				string,
-				{ labelPrefs: Record<string, LabelPreference> }
-			>;
-			(byLabeler[labelerDid] ??= { labelPrefs: {} }).labelPrefs[label] = pref;
-		} else moderation.globalLabelPrefs![label] = pref;
+		if (labelerDid) (byLabeler[labelerDid] ??= { labelPrefs: {} }).labelPrefs[label] = pref;
+		else moderation.globalLabelPrefs![label] = pref;
 	}
 
 	return {
@@ -88,7 +92,7 @@ export function parsePrefs(raw: RawPref[]): Prefs {
 			: defaultFeeds(),
 		adultContentEnabled,
 		labels,
-		labelers: ((find(raw, 'labelersPref')?.labelers ?? []) as { did: string }[]).map((l) => l.did),
+		labelers,
 		mutedWords,
 		hiddenPosts,
 		feedView: {
