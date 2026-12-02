@@ -289,6 +289,11 @@ function readSettings(): LocalSettings {
 export const settings = $state<LocalSettings>(
 	typeof localStorage === 'undefined' ? settingDefaults : readSettings()
 );
+// Settings saved in another tab are taken over here, so a later save does not undo them.
+if (typeof window !== 'undefined')
+	addEventListener('storage', (event) => {
+		if (event.key === SETTINGS_KEY) Object.assign(settings, readSettings());
+	});
 export function saveSettings(patch: Partial<LocalSettings>) {
 	Object.assign(settings, patch);
 	localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));

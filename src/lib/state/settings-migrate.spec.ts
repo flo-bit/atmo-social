@@ -16,3 +16,19 @@ describe('migrateSettings', () => {
 		expect(migrateSettings({ appsOff: ['grain'] })).toEqual({ appsOff: ['grain'] });
 	});
 });
+
+describe('migrateSettings with what cannot be read', () => {
+	it('drops a list of apps off that is not a list of ids', () => {
+		expect(migrateSettings({ appsOff: 'events' })).toEqual({});
+		expect(migrateSettings({ appsOff: 3 })).toEqual({});
+		expect(migrateSettings({ appsOff: null })).toEqual({});
+		expect(migrateSettings({ appsOff: ['events', 4] })).toEqual({});
+		expect(migrateSettings({ appsOff: [] })).toEqual({ appsOff: [] });
+	});
+
+	it('reads anything that is not an object as nothing stored', () => {
+		expect(migrateSettings(null)).toEqual({});
+		expect(migrateSettings(7)).toEqual({});
+		expect(migrateSettings(['events'])).toEqual({});
+	});
+});
