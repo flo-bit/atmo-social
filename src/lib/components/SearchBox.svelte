@@ -484,6 +484,8 @@
 		onmousedown={(event) => event.preventDefault()}
 		onpointerleave={() => (active = -1)}
 	>
+		<!-- A row is moved to by moving the pointer. A list that opens under a resting pointer
+		     must not take Enter away from the search. -->
 		{#each rows as row, index (index)}
 			{@const base = `flex min-h-9 min-w-0 items-center gap-2.5 rounded-ui px-2.5 text-left text-sm ${
 				current === index ? 'recess' : ''
@@ -499,7 +501,7 @@
 					tabindex="-1"
 					href={profileHref(row.profile)}
 					class="{base} col-span-2"
-					onpointerenter={() => (active = index)}
+					onpointermove={() => (active = index)}
 					use:opened={() => rememberPerson(row.profile)}
 					onclick={() => (open = false)}
 				>
@@ -518,7 +520,7 @@
 							? row.toggle.token
 							: undefined}
 					class="{base} {row.kind === 'filter' || row.kind === 'toggle' ? '' : 'col-span-2'}"
-					onpointerenter={() => (active = index)}
+					onpointermove={() => (active = index)}
 					onclick={() => choose(row)}
 				>
 					{#if row.kind === 'filter'}
