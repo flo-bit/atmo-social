@@ -62,11 +62,16 @@
 			else if (next === 'load') void current.revalidate();
 		});
 	}
+	// A list being loaded for the first time: what it comes back with is up to date.
+	let fresh: unknown = null;
 	$effect(() => {
 		const count = session.unreadNotifications;
 		const page = top.current;
 		const current = pager;
+		if (!current.loaded) fresh = current;
 		if (!session.signedIn || current.loading || !current.loaded) return;
+		const upToDate = fresh === current;
+		fresh = null;
 		// Only the full list marks as seen: the other tabs leave things out.
 		if (tab === 'all' && markSeen()) {
 			// A list loaded ahead of this visit may be older than what is unread.
@@ -75,7 +80,7 @@
 		}
 		if (count === tried.count && page === tried.page && tab === tried.tab) return;
 		tried = { count, page, tab };
-		if (count > 0) arrive(count, current);
+		if (count > 0 && !upToDate) arrive(count, current);
 	});
 	$effect(() => {
 		if (!session.unreadNotifications) offered = false;

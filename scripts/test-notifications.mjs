@@ -553,3 +553,25 @@ test('two quick changes to one setting are saved in order, each on the last answ
 		await browser.close();
 	}
 });
+
+test('opening a tab while something is unread loads it once', async () => {
+	// The full list cannot be completed, so nothing is marked as seen and the count stays up.
+	const { browser, page, state, errors } = await open({
+		setup: (state) => (state.failPosts = true)
+	});
+	try {
+		await toList(page);
+		await page.getByText('Some posts could not be loaded').waitFor();
+		await page.getByRole('tab', { name: 'Follows' }).click();
+		await rows(page, 'follow').first().waitFor();
+		await page.waitForTimeout(1000);
+		const firstPages = state.requests.filter(
+			(search) => search.includes('reasons=follow') && !search.includes('cursor=')
+		).length;
+		assert.equal(firstPages, 1, 'the tab is not fetched again for being opened');
+		assert.equal(state.seenAt, null);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
