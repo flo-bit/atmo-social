@@ -61,20 +61,27 @@
 		height: auto;
 		aspect-ratio: 1.91 / 1;
 	}
-	/* Without a picture there is no empty box: the words, and Play beside them. */
+	/*
+	 * Without a picture there is no empty box: Play sits beside the name and the description,
+	 * and the line that names the author has the card's whole width.
+	 */
 	.plain :global([data-tile] > div:has(> button[aria-label^='Play mini-app'])) {
-		display: flex;
-		flex-direction: row-reverse;
-		align-items: center;
+		position: relative;
 	}
 	.plain :global([data-tile] > div > button[aria-label^='Play mini-app']) {
-		flex: none;
-		width: 4.5rem;
-		height: 4.5rem;
+		position: absolute;
+		top: 0.5rem;
+		right: 0.75rem;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 9999px;
 		background: transparent;
 	}
+	.plain :global([data-tile] > div > button[aria-label^='Play mini-app'] + div > .line-clamp-2) {
+		padding-right: 3.5rem;
+	}
+	/* A one-line name with nothing under it still clears the button. */
 	.plain :global([data-tile] > div > button[aria-label^='Play mini-app'] + div) {
-		flex: 1;
-		min-width: 0;
+		min-height: 4rem;
 	}
 </style>

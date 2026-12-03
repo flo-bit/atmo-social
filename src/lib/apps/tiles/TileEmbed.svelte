@@ -57,6 +57,12 @@
 		};
 	});
 	let verdict = $derived(tileVerdict(profile, session.moderation, { warning, noOverride }));
+	// While the author is being looked up no picture is asked for, but one is likely to come:
+	// its room is kept, so that the card does not grow and push the page down when it does.
+	// When the answer is that there is no picture (the lookup failed, the author's pictures
+	// are covered) the card takes its smaller size. Under a post warning Kit shows a bar in
+	// place of the picture, before and after, so there is nothing to hold.
+	let holding = $derived(!!external.thumb && !author.data && !author.error && !warning);
 	const small = new MediaQuery('(width < 40rem)', false);
 	// The bar of a running mini-app stops under the page's own top bar, while that is shown.
 	let header = $state(0);
@@ -72,7 +78,7 @@
 <svelte:window onresize={measure} />
 
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
-<div data-slow-nav>
+<div data-slow-nav class:holding data-tile-holding={holding || undefined}>
 	<TilePlayer
 		{pointer}
 		{presentation}
@@ -93,3 +99,11 @@
 		host={tileHost}
 	/>
 </div>
+
+<style>
+	/* The size of Kit's picture box, on its box without a picture. */
+	.holding :global([data-tile] button[aria-label^='Play mini-app']) {
+		height: auto;
+		aspect-ratio: 1.91 / 1;
+	}
+</style>

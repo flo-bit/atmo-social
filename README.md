@@ -321,7 +321,9 @@ records. Each card is the same player with the same moderation, and opens over t
   `$type`, no start page) has no card. A mini-app published again, with the same start page
   under the same name, is listed once, as its newest record.
 - No picture is asked for or shown before the author's moderation is known (`tilePicture`),
-  in posts and here, and none when the author cannot be looked up. On a profile the page has
+  in posts and here, and none when the author cannot be looked up. In a post, the picture's
+  room is kept empty while the author is looked up, so the card does not grow when the
+  picture comes; if the answer is that there is none, the card takes its smaller size. On a profile the page has
   already read the account, so its cards are moderated from the start, without a second lookup.
 - Nothing else of a mini-app is fetched before Play.
 
@@ -349,7 +351,9 @@ filters answers by account and status but orders them only by when they were giv
 filter by the event's date, so an account's answers are all read (up to 1000) and ordered on
 the device (`answeredEvents` and `byDate` in `src/lib/apps/events/api.ts`). An event is
 upcoming until its end; one that names no end is taken to last six hours. Cancelled and
-postponed events are listed nowhere, nor is one whose start is not a date.
+postponed events are left out of Upcoming and of profiles; under Your events they stay,
+marked "Cancelled" or "Postponed", so that the reader learns of it. An event whose start is
+not a date is listed nowhere.
 
 ## Structure
 

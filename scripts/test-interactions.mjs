@@ -2065,6 +2065,9 @@ test('a mini-app card in a post shows no picture until its author is known, nor 
 		assert.ok(asked > 0, 'the author was looked up');
 		assert.deepEqual(pictures, []);
 		assert.equal(await card.locator('img').count(), 0);
+		// The picture's room is kept meanwhile, with nothing in it.
+		const box = await card.getByRole('button', { name: /^Play mini-app/ }).boundingBox();
+		assert.ok(Math.abs(box.width / box.height - 1.91) < 0.05, `held ${box.width}×${box.height}`);
 		gate.resolve();
 		await card.getByText('The author’s account is unavailable.').waitFor();
 		await wait(300);
@@ -2076,6 +2079,70 @@ test('a mini-app card in a post shows no picture until its author is known, nor 
 		);
 	} finally {
 		await browser.close();
+	}
+});
+
+test('a mini-app card in a post does not grow when its author arrives', async () => {
+	const pictured = {
+		...tilePost,
+		embed: {
+			...tilePost.embed,
+			external: {
+				...tilePost.embed.external,
+				thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${tileDid}/${tileCid(1)}@jpeg`
+			}
+		}
+	};
+	for (const mobile of [false, true]) {
+		const { browser, page, errors } = await open({ lead: pictured, mobile });
+		try {
+			const pictures = [];
+			await page.route(/^https:\/\/cdn\.bsky\.app\/img\/feed_thumbnail\//, (route) => {
+				pictures.push(route.request().url());
+				return route.fulfill({
+					status: 200,
+					contentType: 'image/svg+xml',
+					body: '<svg xmlns="http://www.w3.org/2000/svg" width="191" height="100"/>'
+				});
+			});
+			const gate = deferred();
+			await page.route(
+				(url) => url.pathname.endsWith('app.bsky.actor.getProfile'),
+				async (route) => {
+					if (new URL(route.request().url()).searchParams.get('actor') !== tileDid)
+						return route.fallback();
+					await gate.promise;
+					return route.fulfill({
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify({ did: tileDid, handle: 'tiles.test', labels: [] })
+					});
+				}
+			);
+			await page.reload();
+			const card = page.locator(`[data-post-uri="${pictured.uri}"] [data-tile]`);
+			const next = page.locator('[data-home-view] article[data-post-uri$="/post-0"]');
+			await card.getByText('Pong').waitFor();
+			await next.waitFor();
+			await wait(500);
+			const top = async () => Math.round((await next.boundingBox()).y);
+			const before = { card: Math.round((await card.boundingBox()).height), next: await top() };
+			assert.deepEqual(pictures, []);
+			gate.resolve();
+			await card.locator('img').waitFor();
+			await wait(300);
+			assert.equal(pictures.length, 1);
+			// The name of the author replaces their address, which may wrap differently.
+			const after = { card: Math.round((await card.boundingBox()).height), next: await top() };
+			assert.ok(
+				Math.abs(after.next - before.next) <= 24,
+				`the next post moved from ${before.next} to ${after.next}`
+			);
+			assert.ok(Math.abs(after.card - before.card) <= 24, `${before.card} to ${after.card}`);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
 	}
 });
 
@@ -2123,6 +2190,140 @@ test('mini-apps on a profile load pictures as cards come near, list a mini-app o
 			errors.filter((error) => !/502/.test(error)),
 			[]
 		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('your events: the next ones first, a cancelled one marked, and Past set apart on a profile', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const day = 24 * 3600_000;
+		const at = (offset) => new Date(Date.now() + offset).toISOString();
+		const event = (rkey, name, startsAt, more = {}) => ({
+			uri: `at://${author.did}/community.lexicon.calendar.event/${rkey}`,
+			cid: 'bafyreievent',
+			did: author.did,
+			rkey,
+			value: {
+				$type: 'community.lexicon.calendar.event',
+				name,
+				startsAt,
+				mode: 'community.lexicon.calendar.event#virtual',
+				...more
+			}
+		});
+		const answer = (status, about) => ({
+			uri: `at://${me.did}/community.lexicon.calendar.rsvp/${about.rkey}`,
+			did: me.did,
+			rkey: about.rkey,
+			value: {
+				status: `community.lexicon.calendar.rsvp#${status}`,
+				subject: { uri: about.uri, cid: about.cid }
+			},
+			event: about
+		});
+		const off = { status: 'community.lexicon.calendar.event#cancelled' };
+		const records = [
+			answer('going', event('later', 'Later meetup', at(9 * day))),
+			answer('going', event('gone', 'Last week', at(-7 * day))),
+			answer('going', event('off', 'Called off', at(2 * day), off)),
+			answer('going', event('soon', 'Soon meetup', at(day))),
+			answer('interested', event('maybe', 'Maybe meetup', at(3 * day))),
+			// Started an hour ago and names no end: still on.
+			answer('going', event('now', 'Under way', at(-3600_000)))
+		];
+		const answers = (page, actor) =>
+			page.route(/^https:\/\/atmo\.rsvp\/xrpc\//, (route) => {
+				const url = new URL(route.request().url());
+				const body = url.pathname.endsWith('rsvp.atmo.rsvp.listRecords')
+					? { records: url.searchParams.get('actor') === actor ? records : [] }
+					: { records: [] };
+				return route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					headers: { 'access-control-allow-origin': '*' },
+					body: JSON.stringify(body)
+				});
+			});
+		await answers(page, me.did);
+		await page.getByRole('link', { name: 'Events', exact: true }).first().click();
+		const upcoming = page.locator('section[aria-labelledby="events-upcoming"]');
+		await upcoming.getByText('Soon meetup').waitFor();
+		const titles = (scope) =>
+			scope
+				.locator('a[href*="/event/"]')
+				.evaluateAll((links) => [...new Set(links.map((link) => link.getAttribute('href')))]);
+		const href = (rkey) => `/profile/${encodeURIComponent(author.did)}/event/${rkey}`;
+		// Soonest first, three at most; nothing called off, over, or only of interest.
+		assert.deepEqual(await titles(upcoming), [href('now'), href('soon'), href('later')]);
+		await page.getByText('Popular').waitFor();
+
+		await upcoming.getByRole('link', { name: 'See all your events' }).click();
+		const going = page.getByRole('tabpanel');
+		await going.getByText('Called off').waitFor();
+		assert.deepEqual(await titles(going), [href('now'), href('soon'), href('off'), href('later')]);
+		assert.deepEqual(
+			await going
+				.locator('[data-event-off]')
+				.allInnerTexts()
+				.then((all) => all.length),
+			1
+		);
+		await going
+			.locator('[data-event-off="Cancelled"]')
+			.getByText('Cancelled', { exact: true })
+			.waitFor();
+		await page.getByRole('tab', { name: 'Interested' }).click();
+		assert.deepEqual(await titles(page.getByRole('tabpanel')), [href('maybe')]);
+		await page.getByRole('tab', { name: 'Past' }).click();
+		assert.deepEqual(await titles(page.getByRole('tabpanel')), [href('gone')]);
+
+		assert.deepEqual(errors, []);
+
+		// On a profile's Going tab the same answers are one list, with what is over set apart
+		// under Past, and nothing called off.
+		const other = await open({ path: `/profile/${author.handle}` });
+		try {
+			const json = (route, body) =>
+				route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					headers: { 'access-control-allow-origin': '*' },
+					body: JSON.stringify(body)
+				});
+			await answers(other.page, author.did);
+			await other.page.route(/^https:\/\/plc\.directory\//, (route) =>
+				json(route, {
+					service: [{ id: '#atproto_pds', serviceEndpoint: 'https://events.pds.example' }]
+				})
+			);
+			await other.page.route(/^https:\/\/events\.pds\.example\//, (route) =>
+				json(route, { collections: ['community.lexicon.calendar.rsvp'] })
+			);
+			await other.page.reload();
+			await other.page.getByRole('radio', { name: 'Events' }).click();
+			await other.page.getByRole('tab', { name: 'Going' }).click();
+			const list = other.page.getByRole('tabpanel');
+			await list.getByText('Last week').waitFor();
+			assert.deepEqual(
+				await list
+					.locator('h2, h3, a[href*="/event/"]')
+					.evaluateAll((nodes) => [
+						...new Set(
+							nodes
+								.filter((node) => node.matches('a') || node.innerText === 'Past')
+								.map((node) =>
+									node.matches('a') ? node.getAttribute('href').split('/').pop() : 'Past'
+								)
+						)
+					]),
+				['now', 'soon', 'maybe', 'later', 'Past', 'gone']
+			);
+			assert.deepEqual(other.errors, []);
+		} finally {
+			await other.browser.close();
+		}
 	} finally {
 		await browser.close();
 	}
