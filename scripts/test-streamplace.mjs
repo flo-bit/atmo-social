@@ -172,10 +172,6 @@ async function open({
 	await page.goto(`${base}/favicon.svg`);
 	const stored = signedIn ? await login() : null;
 	await page.evaluate((stored) => {
-		localStorage.setItem(
-			'atmo-social:settings',
-			JSON.stringify({ apps: ['events', 'grain', 'streamplace'] })
-		);
 		if (!stored) return;
 		localStorage.setItem('atcute-oauth:version', '2');
 		localStorage.setItem(`atcute-oauth:sessions:did:plc:alice`, JSON.stringify(stored));
