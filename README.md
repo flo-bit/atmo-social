@@ -2,7 +2,8 @@
 
 A social client for the Atmosphere, written in Svelte 5 with
 [Atmo Kit](https://github.com/flo-bit/atmo-kit). It talks to the Bluesky AppView and chat
-service directly from the browser; there is no server component.
+service directly from the browser. Its only server part is one endpoint on its Worker, which
+reads mini-app cards (`src/worker/`, see [Mini-apps](#mini-apps)).
 
 ## What it covers
 
@@ -133,7 +134,9 @@ are saved on this device and applied before first paint.
 ## Deployment
 
 The build is a static single-page app. Serve `build/` from the site root with `index.html`
-as the fallback for unknown paths.
+as the fallback for unknown paths, and `/api/*` from the Worker in `src/worker/` (one route,
+`/api/tile-card`, which needs no bindings or secrets). Without it the app works, and mini-apps
+named in articles, chat and descriptions stay links. `pnpm dev` answers the same routes.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
 the prerendered `/oauth-client-metadata.json`:
@@ -154,8 +157,10 @@ and `transition:chat.bsky` scopes.
 
 ### atmo.social
 
-Production is the assets-only Cloudflare Worker `atmo-social` (see `wrangler.jsonc`) on the
-`atmo.social` custom domain. Workers Builds deploys every push to `master` with:
+Production is the Cloudflare Worker `atmo-social` (see `wrangler.jsonc`) on the
+`atmo.social` custom domain: the build's files, and the Worker's script (`src/worker/index.ts`)
+only for `/api/*` (`run_worker_first`). Card answers are kept in Cloudflare's cache. Workers
+Builds deploys every push to `master` with:
 
 | Setting       | Value                                        |
 | ------------- | -------------------------------------------- |
@@ -728,3 +733,4 @@ comments under a post, a publication's page and subscribing.
   overrides for likes, follows and similar
 - `src/lib/components/` — app-specific UI built from Kit components
 - `src/routes/` — screens; paths match bsky.app, so its links can be opened here
+- `src/worker/` — the Worker's routes (`/api/tile-card`), also answered by `pnpm dev`

@@ -4,13 +4,40 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { searchForWorkspaceRoot } from 'vite';
+import { searchForWorkspaceRoot, type Plugin } from 'vite';
 
 // The installed libraries, which `pnpm kit:local` and `pnpm oauth:local` point at checkouts
 // outside this project.
 const require = createRequire(import.meta.url);
 const kitRoot = dirname(dirname(require.resolve('@atmo-dev/kit/theme.css')));
 const oauthRoot = dirname(dirname(dirname(require.resolve('@svelte-atproto/oauth/browser'))));
+
+/**
+ * The Worker's own routes (`/api/*`, `src/worker`), answered by the dev server too, the same
+ * code without Cloudflare's cache. The production build is static; the Worker serves them there.
+ */
+function workerRoutes(): Plugin {
+	return {
+		name: 'atmo-worker-routes',
+		configureServer(server) {
+			server.middlewares.use(async (req, res, next) => {
+				if (!req.url?.startsWith('/api/')) return next();
+				try {
+					const { default: worker } = await server.ssrLoadModule('/src/worker/index.ts');
+					const request = new Request(new URL(req.url, `http://${req.headers.host}`), {
+						method: req.method
+					});
+					const response: Response = await worker.fetch(request, {}, { waitUntil: () => {} });
+					res.statusCode = response.status;
+					response.headers.forEach((value, name) => res.setHeader(name, value));
+					res.end(Buffer.from(await response.arrayBuffer()));
+				} catch (error) {
+					next(error);
+				}
+			});
+		}
+	};
+}
 
 export default defineConfig({
 	resolve: { dedupe: ['svelte', 'bits-ui'] },
@@ -31,6 +58,7 @@ export default defineConfig({
 		fs: { allow: [searchForWorkspaceRoot(process.cwd()), kitRoot, oauthRoot] }
 	},
 	plugins: [
+		workerRoutes(),
 		tailwindcss(),
 		sveltekit({
 			// The same cached shell must boot at every offline deep link.
