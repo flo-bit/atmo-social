@@ -1743,7 +1743,7 @@ test('on a phone the menu opens from the top bar or a swipe, a pull refreshes, a
 		await page.evaluate(() => scrollTo(0, 0));
 
 		await swipe([120, 500], [340, 508]);
-		await menu.getByRole('link', { name: 'Saved' }).waitFor();
+		await menu.getByRole('link', { name: 'Mini-apps' }).waitFor();
 		await swipe([370, 500], [140, 506]);
 		await menu.waitFor({ state: 'detached' });
 		// Top-level pages have the button too.
@@ -1785,7 +1785,7 @@ test('on a phone the menu opens from the top bar or a swipe, a pull refreshes, a
 		);
 		// Back on Home it opens the menu again.
 		await swipe([120, 500], [340, 508]);
-		await menu.getByRole('link', { name: 'Saved' }).waitFor();
+		await menu.getByRole('link', { name: 'Mini-apps' }).waitFor();
 		await page.keyboard.press('Escape');
 		await menu.waitFor({ state: 'detached' });
 

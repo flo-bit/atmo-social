@@ -24,10 +24,10 @@ describe('phoneBar', () => {
 			'Search',
 			'Notifications',
 			'Messages',
-			'Saved',
 			'Events',
 			'Blog',
-			'Live',
+			'Video',
+			'Mini-apps',
 			'Profile',
 			'Settings',
 			'New post'

@@ -21,7 +21,6 @@
 	import {
 		Bell,
 		ArrowLeft,
-		Bookmark,
 		LayoutTemplate,
 		House,
 		LogIn,
@@ -93,7 +92,7 @@
 	});
 	// The main tabs keep their place: returning through the navigation resumes where you
 	// left off, and choosing the tab you are already on goes to the top.
-	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds', '/saved'];
+	const TABS = ['/', '/search', '/notifications', '/messages', '/feeds'];
 	const positions = new Map<string, number>();
 	// Whether the bars were hidden on each history entry, by the router's entry number.
 	const bars = new Map<number, { hidden: boolean; topHidden: boolean }>();
@@ -275,7 +274,6 @@
 				active: at('/messages'),
 				badge: session.unreadMessages || false
 			},
-			{ label: 'Saved', icon: Bookmark, href: '/saved', active: at('/saved') },
 			...added,
 			...pages,
 			{
@@ -339,7 +337,7 @@
 		PAGES_ENABLED && ((!!site && site.sidebar !== true) || (!!custom && custom.sidebar !== true))
 	);
 	let wide = $derived(
-		/^\/profile\/[^/]+\/((event|blog)\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
+		/^\/profile\/[^/]+\/((event|blog|app)\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
 			(PAGES_ENABLED && /^\/pages\/[^/]+\/?$/.test(path))
 	);
 	// The video page shows three or four cards side by side.

@@ -257,6 +257,7 @@ export function prefetchHref(href: string): Promise<unknown> | void {
 		if (!session.signedIn) return;
 		if (section === 'notifications') void warm(notificationPager());
 		if (section === 'messages') void warm(convoPager('accepted'));
+		// Saved posts are a tab of the reader's own profile; `/saved` leads there.
 		if (section === 'saved') void warm(feedPager({ type: 'library', source: 'bookmarks', q: '' }));
 		return;
 	}
@@ -501,7 +502,6 @@ const ROUTES: Parameters<typeof preloadCode>[0][] = [
 	'/search',
 	'/messages',
 	'/messages/[convo]',
-	'/saved',
 	'/profile/[actor]/feed/[rkey]',
 	'/hashtag/[tag]',
 	'/profile/[actor]/post/[rkey]/thread',

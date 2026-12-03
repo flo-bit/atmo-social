@@ -111,6 +111,10 @@ async function open() {
 					}
 				]
 			});
+		// The profile, where the saved posts are, lists the account's own posts and likes too.
+		if (nsid === 'app.bsky.feed.getAuthorFeed' || nsid === 'app.bsky.feed.getActorLikes')
+			return json(route, { feed: [] });
+		if (nsid === 'app.bsky.feed.getActorFeeds') return json(route, { feeds: [] });
 		if (nsid === 'app.bsky.bookmark.getBookmarks') {
 			const item = savedPost(owner);
 			return json(route, {
@@ -229,7 +233,11 @@ test('saved posts are kept per account: through a switch, and gone after sign-ou
 	const { browser, first, state, errors } = await open();
 	try {
 		const saved = (person) => first.locator('article').getByText(`Saved by ${person.displayName}`);
-		const openSaved = () => first.getByRole('link', { name: 'Saved', exact: true }).click();
+		// Saved posts are a tab of the reader's own profile.
+		const openSaved = async () => {
+			await first.getByRole('link', { name: 'Profile', exact: true }).click();
+			await first.getByRole('tab', { name: 'Saved', exact: true }).click();
+		};
 		await timeline(first, alice).waitFor();
 		await openSaved();
 		await saved(alice).waitFor();

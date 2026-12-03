@@ -13,6 +13,7 @@
 	import ListCard from '#lib/components/ListCard.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
+	import SavedPosts from '#lib/components/SavedPosts.svelte';
 	import ProfileHeader from '#lib/components/ProfileHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { feedPager } from '#lib/feeds.js';
@@ -40,7 +41,12 @@
 		{ value: 'replies', label: 'Replies' },
 		{ value: 'media', label: 'Media' },
 		{ value: 'videos', label: 'Videos' },
-		...(mine ? [{ value: 'likes', label: 'Likes' }] : []),
+		...(mine
+			? [
+					{ value: 'likes', label: 'Likes' },
+					{ value: 'saved', label: 'Saved' }
+				]
+			: []),
 		...(mine || data?.associated?.feedgens ? [{ value: 'feeds', label: 'Feeds' }] : []),
 		...(data?.associated?.lists ? [{ value: 'lists', label: 'Lists' }] : []),
 		...(data?.associated?.starterPacks ? [{ value: 'packs', label: 'Starter packs' }] : [])
@@ -181,6 +187,8 @@
 							<PostFeed source={{ type: 'author', actor: data.did, filter: filters[value] }} />
 						{:else if value === 'likes'}
 							<PostFeed source={{ type: 'likes', actor: data.did }} empty="No likes yet" />
+						{:else if value === 'saved' && mine}
+							<SavedPosts did={data.did} />
 						{:else if value === 'feeds' && mine}
 							<FeedsManager />
 							{#if feeds && data.associated?.feedgens}
