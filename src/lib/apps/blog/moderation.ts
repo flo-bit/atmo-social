@@ -1,4 +1,10 @@
-import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import {
+	DisplayContext,
+	getDisplayRestrictions,
+	moderatePost,
+	type ModerationOptions
+} from '@atcute/bluesky-moderation';
+import { causeLabel } from '#lib/moderation.js';
 import { streamVerdict } from '../streamplace/moderation.js';
 import { isBridged, labelGate, unlisted, type BlogPost } from './records.js';
 
@@ -35,6 +41,53 @@ export type BlogVerdict =
 
 export const UNAVAILABLE = 'This post is not available';
 
+/** Labels the reader's own moderation settings decide about. The rest follow `labelGate`. */
+const BY_PREFERENCE = ['porn', 'sexual', 'nudity', 'graphic-media', '!no-unauthenticated'];
+
+/**
+ * What the labels an author put on their own post or publication ask for, for this reader:
+ * moderated as the same labels on a Bluesky post are (`postUi`), so that adult content a
+ * reader has switched off is not one click away. A filter, or a cover with no way past it,
+ * is `hidden`; a cover that can be lifted is a `warning`.
+ */
+export function declaredVerdict(
+	did: string,
+	labels: readonly string[],
+	options: ModerationOptions
+): { hidden?: string; warning?: string } {
+	if (!labels.length) return {};
+	try {
+		const uri = `at://${did}/site.standard.document/self`;
+		const decision = moderatePost(
+			{
+				uri,
+				cid: '',
+				author: { did, handle: 'handle.invalid', labels: [] },
+				record: {},
+				labels: labels.map((val) => ({ src: did, uri, val, cts: '1970-01-01T00:00:00.000Z' })),
+				indexedAt: '1970-01-01T00:00:00.000Z'
+			} as any,
+			options
+		);
+		const [list, ...covers] = [
+			DisplayContext.ContentList,
+			DisplayContext.ContentView,
+			DisplayContext.ContentMedia
+		].map((context) => getDisplayRestrictions(decision, context));
+		const hidden = list.filters[0] ?? covers.find((ui) => ui.noOverride)?.blurs[0];
+		if (hidden) return { hidden: causeLabel(hidden) };
+		// Labels that are atmo.blog's own, or that no preference covers.
+		const rest = labelGate(labels.filter((label) => !BY_PREFERENCE.includes(label)));
+		if (rest.action === 'hide') return { hidden: UNAVAILABLE };
+		const blur = covers.find((ui) => ui.blurs.length)?.blurs[0];
+		const warning = blur ? causeLabel(blur) : rest.reasons.join(', ');
+		return warning ? { warning } : {};
+	} catch {
+		// Labelled, and what the labels ask for could not be worked out.
+		return { hidden: UNAVAILABLE };
+	}
+}
+
 /**
  * `labels`: what the author declared about the post and its publication. `did`: the account
  * the post was read from; a profile of any other account says nothing about it.
@@ -53,15 +106,14 @@ export function blogVerdict(
 	// It answers with nothing at all when it could not decide: that is not a pass.
 	if (!account.hidden && !('cover' in account)) return { state: 'unknown' };
 	if (account.hidden) return { state: 'hidden', reason: account.hidden };
-	const own = labelGate(labels);
-	if (own.action === 'hide') return { state: 'hidden', reason: UNAVAILABLE };
-	const declared = own.action === 'warn' ? own.reasons.join(', ') : undefined;
-	const warning = account.muted ?? account.cover ?? declared;
+	const declared = declaredVerdict(author.did, labels, options);
+	if (declared.hidden) return { state: 'hidden', reason: declared.hidden };
+	const warning = account.muted ?? account.cover ?? declared.warning;
 	return {
 		state: 'shown',
 		...(warning ? { warning } : {}),
 		muted: !!account.muted,
-		covered: !!(account.cover ?? declared)
+		covered: !!(account.cover ?? declared.warning)
 	};
 }
 

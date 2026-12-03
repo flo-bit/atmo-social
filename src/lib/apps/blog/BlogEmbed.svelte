@@ -36,9 +36,20 @@
 		return () => observer.disconnect();
 	}
 
+	// Where the link names the author, they are looked up first: a hidden, blocked or muted
+	// author's server is then never asked. Other links name only an address, and the author
+	// is known once the post is found.
+	let early = $derived(
+		seen && ref.actor !== undefined ? query(...authorQuery(ref.actor)) : undefined
+	);
+	let account = $derived(early ? blogVerdict(authorOf(early), session.moderation) : undefined);
+	let refused = $derived(
+		!!account && account.state !== 'pending' && blogCard(account, false) === 'link'
+	);
+
 	let found = $state.raw<{ ref: BlogLink; data: LoadedPost | null }>();
 	$effect(() => {
-		if (!seen) return;
+		if (!seen || refused || account?.state === 'pending') return;
 		const link = ref;
 		let alive = true;
 		// Kept for the session (`findPost`): a card scrolled past again asks nothing.
@@ -51,8 +62,9 @@
 	let data = $derived(found?.ref === ref ? found.data : undefined);
 	let post = $derived(data?.post);
 
-	// The post's author, who is often not the account that shared the link.
-	let lookup = $derived(post ? query(...authorQuery(post.did)) : undefined);
+	// The post's author, who is often not the account that shared the link. An answer for
+	// another account than the post's is no answer (`blogVerdict` checks).
+	let lookup = $derived(early ?? (post ? query(...authorQuery(post.did)) : undefined));
 	let verdict = $derived(
 		blogVerdict(lookup ? authorOf(lookup) : undefined, session.moderation, post?.labels, post?.did)
 	);
@@ -72,8 +84,12 @@
 	);
 </script>
 
-<div data-blog-link data-blog-embed={data && post ? form : undefined} {@attach inView}>
-	{#if data && post && form !== 'link'}
+<div
+	data-blog-link
+	data-blog-embed={refused ? 'link' : data && post ? form : undefined}
+	{@attach inView}
+>
+	{#if data && post && !refused && form !== 'link'}
 		<a
 			href={here ? readerHref(data.account.handle ?? post.did, post.rkey) : post.url}
 			target={here ? undefined : '_blank'}

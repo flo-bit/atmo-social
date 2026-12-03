@@ -89,7 +89,15 @@
 {:else if posts}
 	<InfiniteList pager={posts} key={(post) => post.rkey} empty="No posts">
 		{#snippet item(post)}
-			<PostRow {post} inline={inline?.data} {covered} />
+			{@const own = blogVerdict(author, session.moderation, post.labels, did)}
+			{#if own.state === 'shown'}
+				<PostRow
+					{post}
+					inline={inline?.data}
+					warning={own.covered && !covered ? own.warning : undefined}
+					covered={covered || own.covered}
+				/>
+			{/if}
 		{/snippet}
 	</InfiniteList>
 {/if}

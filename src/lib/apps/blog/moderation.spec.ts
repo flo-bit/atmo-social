@@ -4,6 +4,7 @@ import {
 	UNAVAILABLE,
 	blogCard,
 	blogVerdict,
+	declaredVerdict,
 	listable,
 	listedPosts,
 	revealed
@@ -27,8 +28,12 @@ const adultOn = options([
 		label: 'porn',
 		visibility: 'warn',
 		labelerDid: LABELER
-	}
+	},
+	// For labels an author puts on their own post: the reader's general setting.
+	{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'warn' }
 ]);
+/** Adult content on, with the setting for it left at "hide". */
+const adultHidden = options([{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true }]);
 const author = (extra: Record<string, unknown> = {}) => ({
 	$type: 'app.bsky.actor.defs#profileViewDetailed',
 	did,
@@ -153,24 +158,62 @@ describe('what a post’s author does to it', () => {
 		expect(blogCard(blogVerdict(author(), signedIn), true)).toBe('plain');
 	});
 
-	it('counts what the author declared about the post', () => {
-		expect(blogVerdict(author(), signedIn, ['!hide'])).toEqual({
-			state: 'hidden',
-			reason: UNAVAILABLE
-		});
-		const warned = blogVerdict(author(), signedIn, ['porn', 'gore']);
+	it('moderates what the author declared about the post as the reader’s settings say', () => {
+		// Adult content off, or signed out: no Show, as for the same label on a Bluesky post.
+		for (const who of [signedIn, signedOut])
+			for (const [declared, reason] of [
+				['porn', 'Adult content'],
+				['sexual', 'Sexually suggestive'],
+				['nudity', 'Nudity'],
+				['graphic-media', 'Graphic media']
+			]) {
+				const verdict = blogVerdict(author(), who, [declared]);
+				expect(verdict, declared).toEqual({ state: 'hidden', reason });
+				expect(revealed(verdict, true)).toBe(false);
+				expect(blogCard(verdict, false)).toBe('link');
+				expect(listable(author(), who, [declared])).toBe(false);
+			}
+		// Adult content on, and set to warn: one Show, with the pictures covered until then.
+		const warned = blogVerdict(author(), adultOn, ['porn']);
 		expect(warned).toEqual({
 			state: 'shown',
-			warning: 'Adult content, Graphic media',
+			warning: 'Adult content',
 			muted: false,
 			covered: true
 		});
+		expect(revealed(warned, false)).toBe(false);
+		expect(revealed(warned, true)).toBe(true);
 		expect(blogCard(warned, false)).toBe('plain');
-		expect(listable(author(), signedIn, ['porn'])).toBe(false);
+		expect(listable(author(), adultOn, ['porn'])).toBe(false);
+		// Adult content on but set to hide: hidden, as that setting says.
+		expect(blogVerdict(author(), adultHidden, ['porn'])).toEqual({
+			state: 'hidden',
+			reason: 'Adult content'
+		});
+	});
+
+	it('gives the two verdicts one rule: declared labels and the account’s', () => {
+		expect(declaredVerdict(did, [], signedOut)).toEqual({});
+		expect(declaredVerdict(did, ['porn'], signedOut)).toEqual({ hidden: 'Adult content' });
+		expect(declaredVerdict(did, ['porn'], adultOn)).toEqual({ warning: 'Adult content' });
+		expect(declaredVerdict(did, ['!no-unauthenticated'], signedOut)).toEqual({
+			hidden: 'Sign-in required'
+		});
+		expect(declaredVerdict(did, ['!no-unauthenticated'], signedIn)).toEqual({});
+		// Labels no preference covers keep atmo.blog's reading of them.
+		expect(declaredVerdict(did, ['!hide'], adultOn)).toEqual({ hidden: UNAVAILABLE });
+		expect(declaredVerdict(did, ['gore', '!warn'], signedIn)).toEqual({
+			warning: 'Graphic media, Content warning'
+		});
+		expect(declaredVerdict(did, ['something-else'], signedIn)).toEqual({});
 		// The account's own reasons come first.
-		expect(blogVerdict(author({ viewer: { muted: true } }), signedIn, ['porn'])).toMatchObject({
+		expect(blogVerdict(author({ viewer: { muted: true } }), adultOn, ['porn'])).toMatchObject({
 			warning: 'Muted account',
 			covered: true
+		});
+		expect(blogVerdict(author(), signedIn, ['!hide'])).toEqual({
+			state: 'hidden',
+			reason: UNAVAILABLE
 		});
 	});
 

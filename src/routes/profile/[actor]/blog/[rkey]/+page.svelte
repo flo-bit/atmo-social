@@ -20,20 +20,27 @@
 
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
-	let loaded = $derived(query(`blog:post:${actor}/${rkey}`, () => loadPost(actor, rkey)));
-	let data = $derived(loaded.data);
+	let clicked = $derived.by(() => (void rkey, false));
+
+	// The author as the app view answers for this reader, asked first: nothing of the post is
+	// shown, none of its pictures asked for, and the author's own server not contacted, before
+	// that is known. A lookup that failed is not known.
+	let lookup = $derived(query(...authorQuery(actor)));
+	let author = $derived(lookup.data ?? undefined);
+	let account = $derived(blogVerdict(authorOf(lookup), session.moderation));
+	let loaded = $derived(
+		revealed(account, clicked)
+			? query(`blog:post:${actor}/${rkey}`, () => loadPost(actor, rkey))
+			: undefined
+	);
+	let data = $derived(loaded?.data);
 	let post = $derived(data?.post);
 	let publication = $derived(data?.publication);
 	let site = $derived(post ? hostOf(post.url) : '');
-
-	// The author as the app view answers for this reader. Nothing of the post is shown, and
-	// none of its pictures asked for, before that is known; a lookup that failed is not known.
-	let lookup = $derived(data ? query(...authorQuery(data.post.did)) : undefined);
-	let author = $derived(lookup?.data ?? undefined);
+	// With the post: what its author declared about it, and that it is this account's.
 	let verdict = $derived(
-		blogVerdict(lookup ? authorOf(lookup) : undefined, session.moderation, post?.labels, post?.did)
+		post ? blogVerdict(authorOf(lookup), session.moderation, post.labels, post.did) : account
 	);
-	let clicked = $derived.by(() => (void rkey, false));
 	let open = $derived(revealed(verdict, clicked));
 	let handle = $derived(author?.handle ?? data?.account.handle ?? post?.did ?? actor);
 
@@ -93,120 +100,116 @@
 
 <PageHeader title={(open && post?.publicationName) || 'Blog'} />
 
-{#if data && post && publication}
-	<div
-		class="mx-auto w-full max-w-2xl px-5 pt-8 pb-24 sm:px-6 sm:pt-12"
-		data-blog-post={verdict.state}
-	>
-		{#if verdict.state === 'pending'}
-			<Spinner class="pt-16" />
-		{:else if verdict.state === 'unknown'}
-			<!-- Without the author's moderation nothing is shown. -->
-			<div class="flex flex-col items-center gap-4 py-16 text-center">
-				<p class="text-sm muted">Could not load this post</p>
-				<Button variant="secondary" onclick={() => lookup?.reload()}>Try again</Button>
-			</div>
-		{:else if verdict.state === 'hidden'}
-			<p class="py-16 text-center text-sm muted">{verdict.reason}</p>
-		{:else if !open}
-			<div class="flex flex-col items-center gap-3 py-16 text-center">
-				<p class="text-sm muted">{verdict.warning}</p>
-				<Button variant="secondary" size="sm" onclick={() => (clicked = true)}>Show</Button>
-			</div>
-		{:else}
-			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div onclick={stay}>
-				<ArticleView
-					article={post}
-					content={body?.kind === 'markdown' ? body.content : undefined}
-					subtitle={post.description}
-					{cover}
-					{imageSrc}
-					code={body?.code}
-					math={body?.math}
-					{embeds}
-				>
-					{#snippet byline()}
-						<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-							<a
-								href={publication.url ?? publicationUrl(post.did, publication.rkey)}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
-							>
-								{#if publication.icon}
-									<PublicationIcon
-										name={publication.name}
-										src={imageUrl(post.did, publication.icon, 'icon')}
-										size={28}
-									/>
-								{/if}
-								<span class="truncate">{publication.name}</span>
-							</a>
-							<span class="muted">by</span>
-							<a
-								href={profileHref(handle)}
-								class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
-							>
-								<Avatar name={handle} src={author?.avatar} size={24} />
-								<span class="truncate">{author?.displayName || handle}</span>
-							</a>
-						</span>
-					{/snippet}
-					{#if !shown}
-						<p class="muted">
-							{data.inline === 'here' && post.readable
-								? 'The author has this post read on its own site.'
-								: 'This post can only be read on its own site.'}
-						</p>
-					{:else if text?.error}
-						<p class="text-sm muted">{text.error}</p>
-						<Button class="mt-4" variant="secondary" onclick={() => text?.reload()}
-							>Try again</Button
+<div
+	class="mx-auto w-full max-w-2xl px-5 pt-8 pb-24 sm:px-6 sm:pt-12"
+	data-blog-post={verdict.state}
+>
+	{#if verdict.state === 'pending'}
+		<Spinner class="pt-16" />
+	{:else if verdict.state === 'unknown'}
+		<!-- Without the author's moderation nothing is shown. -->
+		<div class="flex flex-col items-center gap-4 py-16 text-center">
+			<p class="text-sm muted">Could not load this post</p>
+			<Button variant="secondary" onclick={() => lookup.reload()}>Try again</Button>
+		</div>
+	{:else if verdict.state === 'hidden'}
+		<p class="py-16 text-center text-sm muted">{verdict.reason}</p>
+	{:else if !open}
+		<div class="flex flex-col items-center gap-3 py-16 text-center">
+			<p class="text-sm muted">{verdict.warning}</p>
+			<Button variant="secondary" size="sm" onclick={() => (clicked = true)}>Show</Button>
+		</div>
+	{:else if data && post && publication}
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<div onclick={stay}>
+			<ArticleView
+				article={post}
+				content={body?.kind === 'markdown' ? body.content : undefined}
+				subtitle={post.description}
+				{cover}
+				{imageSrc}
+				code={body?.code}
+				math={body?.math}
+				{embeds}
+			>
+				{#snippet byline()}
+					<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+						<a
+							href={publication.url ?? publicationUrl(post.did, publication.rkey)}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
 						>
-					{:else if !text?.data && text?.data !== null}
-						<Spinner />
-					{:else if !body}
-						<p class="muted">This post can only be read on its own site.</p>
-					{:else if body.kind === 'external'}
-						{#if body.incomplete}
-							<p class="mb-8 text-sm muted">Parts of this post only show on {site}.</p>
-						{/if}
-						<StandardBody
-							document={body.document}
-							baseUrl={post.url}
-							{sizes}
-							lead={cover ? undefined : body.lead}
-							math={body.math}
-							code={body.code}
-							{embeds}
-						/>
+							{#if publication.icon}
+								<PublicationIcon
+									name={publication.name}
+									src={imageUrl(post.did, publication.icon, 'icon')}
+									size={28}
+								/>
+							{/if}
+							<span class="truncate">{publication.name}</span>
+						</a>
+						<span class="muted">by</span>
+						<a
+							href={profileHref(handle)}
+							class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
+						>
+							<Avatar name={handle} src={author?.avatar} size={24} />
+							<span class="truncate">{author?.displayName || handle}</span>
+						</a>
+					</span>
+				{/snippet}
+				{#if !shown}
+					<p class="muted">
+						{data.inline === 'here' && post.readable
+							? 'The author has this post read on its own site.'
+							: 'This post can only be read on its own site.'}
+					</p>
+				{:else if text?.error}
+					<p class="text-sm muted">{text.error}</p>
+					<Button class="mt-4" variant="secondary" onclick={() => text?.reload()}>Try again</Button>
+				{:else if !text?.data && text?.data !== null}
+					<Spinner />
+				{:else if !body}
+					<p class="muted">This post can only be read on its own site.</p>
+				{:else if body.kind === 'external'}
+					{#if body.incomplete}
+						<p class="mb-8 text-sm muted">Parts of this post only show on {site}.</p>
 					{/if}
-				</ArticleView>
-			</div>
-
-			<div class="mt-14 flex flex-wrap items-center gap-3">
-				<Button
-					variant={shown && body ? 'secondary' : 'primary'}
-					href={post.url}
-					target="_blank"
-					rel="noopener noreferrer">Read on {site} ↗</Button
-				>
-				{#if post.bskyPost}
-					<Button variant="ghost" href={postHref({ uri: post.bskyPost })}>Comments</Button>
+					<StandardBody
+						document={body.document}
+						baseUrl={post.url}
+						{sizes}
+						lead={cover ? undefined : body.lead}
+						math={body.math}
+						code={body.code}
+						{embeds}
+					/>
 				{/if}
-			</div>
-		{/if}
-	</div>
-{:else if loaded.error}
-	<div class="flex flex-col items-center gap-4 px-6 py-16 text-center">
-		<p class="text-sm muted">{loaded.error}</p>
-		<Button variant="secondary" onclick={() => loaded.reload()}>Try again</Button>
-	</div>
-{:else if loaded.data === null}
-	<p class="px-6 py-16 text-center text-sm muted">Post not found</p>
-{:else}
-	<Spinner class="pt-24" />
-{/if}
+			</ArticleView>
+		</div>
+
+		<div class="mt-14 flex flex-wrap items-center gap-3">
+			<Button
+				variant={shown && body ? 'secondary' : 'primary'}
+				href={post.url}
+				target="_blank"
+				rel="noopener noreferrer">Read on {site} ↗</Button
+			>
+			{#if post.bskyPost}
+				<Button variant="ghost" href={postHref({ uri: post.bskyPost })}>Comments</Button>
+			{/if}
+		</div>
+	{:else if loaded?.error}
+		<div class="flex flex-col items-center gap-4 py-16 text-center">
+			<p class="text-sm muted">{loaded.error}</p>
+			<Button variant="secondary" onclick={() => loaded?.reload()}>Try again</Button>
+		</div>
+	{:else if loaded?.data === null}
+		<p class="py-16 text-center text-sm muted">Post not found</p>
+	{:else}
+		<Spinner class="pt-16" />
+	{/if}
+</div>
 
 {#if hasMath}<MathStyles />{/if}

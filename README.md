@@ -421,7 +421,7 @@ app is `src/lib/apps/blog/`.
   typography (`StandardBody.svelte`, from atmo.blog). Blocks that only work on the post's site
   (polls, raw HTML, embedded HTML) are drawn as nothing, explicitly (`left-out.ts`), and the
   page says so. Code is highlighted and formulas rendered in the browser, loaded only by posts
-  that have them. Images keep their space: sizes come from the record, and uploaded images
+  that have them; a formula that asks for an enormous length is shown as its source. Images keep their space: sizes come from the record, and uploaded images
   without one are measured as they start loading (`measureImages`).
 - **Moderation**: nothing of a post (text, cover, pictures, its publication's icon) is shown,
   and none of its pictures are requested, before its author's moderation is known; a lookup
@@ -435,6 +435,12 @@ app is `src/lib/apps/blog/`.
   - a lookup that failed: the error and Try again;
   - muted accounts, and labels that can be clicked through: the reason and one Show for the
     whole post.
+
+  Labels an author puts on their own post or publication go through the same settings as the
+  same labels on a Bluesky post (`declaredVerdict`): with adult content off, or signed out, a
+  post that labels itself adult has no Show either. Where the address names the author (the
+  reader, and cards for atmo.blog and named posts), the author is looked up first, so a
+  hidden, blocked or muted author's own server is never asked.
 
   On a profile, the Blog section follows the same verdict and lists a covered account's posts
   without their covers. A card in a post is the ordinary link card until the linked post's

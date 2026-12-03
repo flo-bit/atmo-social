@@ -30,7 +30,22 @@ const gone = person('gone');
 const broken = person('broken');
 const bridged = person('bridged', { handle: 'example.com.web.brid.gy' });
 const mirror = person('mirror');
-const people = [alice, poster, clean, hidden, noauth, adult, muted, gone, broken, bridged, mirror];
+/** A clean account whose post labels itself adult. */
+const selfLabelled = person('selflabelled');
+const people = [
+	alice,
+	poster,
+	clean,
+	hidden,
+	noauth,
+	adult,
+	muted,
+	gone,
+	broken,
+	bridged,
+	mirror,
+	selfLabelled
+];
 const label = (who, val, src = LABELER) => ({ src, uri: who.did, val, cts: date });
 const labels = {
 	[hidden.did]: [label(hidden, '!hide')],
@@ -57,6 +72,9 @@ const body = (who) => `Body text of ${who.displayName}`;
 /** A Leaflet post with a cover and a picture in its text. */
 const document = (who, { content = true } = {}) => ({
 	$type: 'site.standard.document',
+	...(who === selfLabelled
+		? { labels: { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'porn' }] } }
+		: {}),
 	site: publicationUri(who),
 	path: `/${RKEY}`,
 	title: `${who.displayName} writes`,
@@ -169,7 +187,9 @@ const ADULT_ON = [
 		label: 'porn',
 		visibility: 'warn',
 		labelerDid: LABELER
-	}
+	},
+	// For labels an author puts on their own post: the reader's general setting.
+	{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'warn' }
 ];
 const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
 
@@ -436,6 +456,11 @@ test('the reader has no way past !hide, or past !no-unauthenticated when signed 
 			await page.goto(reader(hidden));
 			await page.getByText('Hidden by moderators').waitFor();
 			await nothingShown(page, state, hidden);
+			// Their own server was never asked: the verdict came first.
+			assert.deepEqual(
+				state.records.filter((read) => read.startsWith('hidden.test:')),
+				[]
+			);
 			await shot(page, 'reader-hidden');
 
 			await page.goto(reader(noauth));
@@ -521,6 +546,48 @@ test('an adult-labelled author’s pictures are never loaded uncovered', async (
 	}
 });
 
+test('a post that labels itself adult has no Show while adult content is off', async () => {
+	// A clean account; the label is on the document. Signed out, and signed in with adult
+	// content off: the same as for that label on a Bluesky post, there is no way past it.
+	for (const signedIn of [false, true]) {
+		const { browser, page, state, errors } = await open({ signedIn });
+		try {
+			await page.goto(reader(selfLabelled));
+			await page.getByText('Adult content').waitFor();
+			assert.equal(await page.locator('[data-blog-post]').getAttribute('data-blog-post'), 'hidden');
+			await nothingShown(page, state, selfLabelled);
+			await shot(page, 'reader-self-labelled');
+
+			// On their profile, the post is not listed either.
+			await page.goto(`${base}/profile/selflabelled.test`);
+			await page.getByRole('radio', { name: 'Blog' }).click();
+			await page.getByRole('tab', { name: 'Publications' }).waitFor();
+			await settle(page);
+			assert.equal(await page.getByText('Selflabelled writes').count(), 0);
+			assert.deepEqual(picturesOf(state, selfLabelled), []);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+	// Adult content on: one Show, nothing asked for before it.
+	const { browser, page, state, errors } = await open({ signedIn: true, prefs: ADULT_ON });
+	try {
+		await page.goto(reader(selfLabelled));
+		const show = page.getByRole('button', { name: 'Show' });
+		await show.waitFor();
+		await settle(page);
+		assert.deepEqual(picturesOf(state, selfLabelled), []);
+		assert.equal(await page.locator('main article').count(), 0);
+		await show.click();
+		await page.getByText(body(selfLabelled)).waitFor();
+		assert.ok(picturesOf(state, selfLabelled).some((path) => path.includes(COVER)));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('the profile section follows the account’s moderation, and needs a publication', async () => {
 	const { browser, page, state, errors } = await open();
 	try {
@@ -571,7 +638,7 @@ test('the profile section follows the account’s moderation, and needs a public
 
 test('the Blog page lists only authors the app view answered for', async () => {
 	const { browser, page, state, errors } = await open({
-		listed: [clean, gone, hidden, muted, adult, bridged]
+		listed: [clean, gone, hidden, muted, adult, bridged, selfLabelled]
 	});
 	const rows = page.locator('a.group\\/post');
 	try {
@@ -585,7 +652,7 @@ test('the Blog page lists only authors the app view answered for', async () => {
 		const height = await opening.evaluate((node) => node.getBoundingClientRect().height);
 		assert.ok(height > 0 && height < 50, `the opening is ${height}px tall`);
 		await shot(page, 'blog-page-listed');
-		for (const who of [gone, hidden, muted, adult, bridged])
+		for (const who of [gone, hidden, muted, adult, bridged, selfLabelled])
 			assert.deepEqual(picturesOf(state, who), [], `${who.handle}: pictures asked for`);
 		// A row leads to the reader, which reads the text from the author's own server: the
 		// listing carries none.
@@ -664,6 +731,7 @@ test('a card for a post follows the post’s author, not only the account that s
 			clean: post(poster, 'clean', cardFor(clean)),
 			hidden: post(poster, 'hidden', cardFor(hidden)),
 			gone: post(poster, 'gone', cardFor(gone)),
+			selflabelled: post(poster, 'selflabelled', cardFor(selfLabelled)),
 			broken: post(poster, 'broken', cardFor(broken)),
 			adult: post(poster, 'adult', cardFor(adult))
 		},
@@ -687,6 +755,12 @@ test('a card for a post follows the post’s author, not only the account that s
 			await settle(page);
 			assert.equal(await card.locator('a[href^="/profile/"]').count(), 0, who.handle);
 			assert.deepEqual(picturesOf(state, who), [], who.handle);
+			// Nor was their own server asked for the post.
+			assert.deepEqual(
+				state.records.filter((read) => read.startsWith(`${who.handle}:`)),
+				[],
+				who.handle
+			);
 		}
 		// Media covered behind a click the card does not have: the card without their pictures.
 		await page.goto(`${base}/profile/poster.test/post/adult`);
@@ -695,6 +769,12 @@ test('a card for a post follows the post’s author, not only the account that s
 		assert.equal(await card.locator('img').count(), 0);
 		assert.deepEqual(picturesOf(state, adult), []);
 		await shot(page, 'card-without-pictures');
+		// The same for a post that labels itself adult, by a clean account.
+		await page.goto(`${base}/profile/poster.test/post/selflabelled`);
+		await page.locator('[data-blog-embed="plain"]').waitFor();
+		await settle(page);
+		assert.equal(await card.locator('img').count(), 0);
+		assert.deepEqual(picturesOf(state, selfLabelled), []);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -718,7 +798,8 @@ test('a card asks nothing until it is near the screen, and nothing again when se
 		assert.ok(!state.hosts.includes('slingshot.microcosm.blue'), 'the account was looked up early');
 
 		await page.locator('[data-blog-link]').scrollIntoViewIfNeeded();
-		await page.locator('[data-blog-embed="card"]').waitFor();
+		// Generous: a dev server may still be preparing the card's code on a first run.
+		await page.locator('[data-blog-embed="card"]').waitFor({ timeout: 60_000 });
 		const first = reads().length;
 		assert.ok(first > 0);
 
