@@ -50,7 +50,7 @@
 						<span class="block truncate font-medium">{entry.name}</span>
 						<span class="flex text-sm muted">
 							<span class="truncate">{entry.author}</span>
-							<span class="shrink-0 whitespace-pre"> · {installs}</span>
+							<span class="shrink-0 whitespace-pre">{' · '}{installs}</span>
 						</span>
 					</span>
 				</a>
