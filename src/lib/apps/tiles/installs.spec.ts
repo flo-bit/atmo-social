@@ -269,6 +269,32 @@ describe('TileInstalls', () => {
 		expect(installs.tiles).toEqual([]);
 	});
 
+	it('undoes an uninstall only for the account it was made in', async () => {
+		const { state, installs } = world([record('3aaa', tileUri('pong'))]);
+		expect(await installs.uninstall(tileUri('pong'))).toBe(true);
+		const undo = state.notices[0].action!.run;
+		// Another account is signed in before Undo is pressed: nothing is written anywhere.
+		state.account = 'did:plc:bob';
+		state.records = [];
+		await installs.load();
+		undo();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(state.created).toEqual([]);
+		expect(installs.tiles).toEqual([]);
+		// Signed out: the same.
+		state.account = null;
+		undo();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(state.created).toEqual([]);
+		// Back as the account it belongs to, it goes into that account's repository.
+		state.account = me;
+		undo();
+		await vi.waitFor(() => expect(state.created).toHaveLength(1));
+		expect(state.created[0]).toMatchObject({ repo: me, rkey: '3aaa' });
+		// Called with another owner outright, it refuses.
+		expect(await installs.restore(installs.tiles![0], 'did:plc:bob')).toBe(false);
+	});
+
 	it('uninstalls by deleting every record of the tile, and can put it back as it was', async () => {
 		const { state, installs } = world([
 			record('3aaa', tileUri('pong'), '2026-12-01T10:00:00.000Z'),

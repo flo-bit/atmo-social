@@ -193,16 +193,25 @@ export class TileInstalls {
 				return false;
 			}
 			const [latest] = installedTiles(mine);
-			this.#backend.notify('Uninstalled', { label: 'Undo', run: () => void this.restore(latest) });
+			// Undone for the account it was uninstalled from, whichever is signed in by then.
+			this.#backend.notify('Uninstalled', {
+				label: 'Undo',
+				run: () => void this.restore(latest, did)
+			});
 			return true;
 		});
 	}
 
-	/** Puts an uninstalled tile back as it was: the same record, under the same key. */
-	restore(install: TileInstall): Promise<boolean> {
+	/**
+	 * Puts an uninstalled tile back as it was: the same record, under the same key, in the
+	 * repository of `owner`, the account it was uninstalled from. Nothing is written when
+	 * another account is signed in by now, or none.
+	 */
+	restore(install: TileInstall, owner: string): Promise<boolean> {
 		const { uri, cid } = install.tile;
+		if (owner !== this.#backend.account()) return Promise.resolve(false);
 		return this.#once(uri, async (did, turn) => {
-			if (!this.#mine) return false;
+			if (did !== owner || !this.#mine) return false;
 			if (this.installed(uri)) return true;
 			return this.#write(did, turn, { ...install, rkey: '' }, async () => {
 				// A record something else wrote without a CID gets the tile's as it stands now.

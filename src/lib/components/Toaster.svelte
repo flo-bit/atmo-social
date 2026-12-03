@@ -1,5 +1,15 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { session } from '#lib/state/session.svelte.js';
 	import { dismissToast, toasts } from '#lib/state/toast.svelte.js';
+
+	// Something offered to one account (Undo) is not left on screen for the next.
+	$effect(() => {
+		void session.did;
+		untrack(() => {
+			for (const t of [...toasts]) if (t.action) dismissToast(t.id);
+		});
+	});
 </script>
 
 <div
