@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TilePointer } from '@atmo-dev/kit/tiles-data';
-import { ownSavedTab, savedSearch, setSavedSearch } from '#lib/state/saved.svelte.js';
+import {
+	ownSavedTab,
+	savedSearch,
+	savedSearchIn,
+	setSavedSearch,
+	withSavedSearch
+} from '#lib/state/saved.svelte.js';
 import { profileTabs } from '#lib/state/view-tabs.svelte.js';
 import {
 	RETRY_AFTER,
@@ -522,5 +528,28 @@ describe('the Saved tab of the reader’s own profile', () => {
 		expect(savedSearch(me)).toEqual({ q: 'tomatoes', source: 'likes' });
 		// Each account has its own.
 		expect(savedSearch('did:plc:other')).toEqual({ q: '', source: 'bookmarks' });
+	});
+
+	it('keeps its search in the address, as the old Saved page did', () => {
+		const at = (search: string) => new URL(`https://atmo.social/profile/me.test${search}`);
+		expect(savedSearchIn(at('').searchParams)).toBeNull();
+		expect(savedSearchIn(at('?other=1').searchParams)).toBeNull();
+		expect(savedSearchIn(at('?q=tomatoes').searchParams)).toEqual({
+			q: 'tomatoes',
+			source: 'bookmarks'
+		});
+		// Either alone is the whole search: a collection without words, or an unknown one.
+		expect(savedSearchIn(at('?in=likes').searchParams)).toEqual({ q: '', source: 'likes' });
+		expect(savedSearchIn(at('?in=everything&q=a').searchParams)).toEqual({
+			q: 'a',
+			source: 'bookmarks'
+		});
+		expect(withSavedSearch(at('?x=1'), { q: 'red tomatoes', source: 'likes' }).search).toBe(
+			'?x=1&q=red+tomatoes&in=likes'
+		);
+		// The plain list of saved posts has none; words that are only spaces are none.
+		expect(withSavedSearch(at('?q=a&in=posts'), { q: ' ', source: 'bookmarks' }).href).toBe(
+			'https://atmo.social/profile/me.test'
+		);
 	});
 });

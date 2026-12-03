@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { AppBskyFeedDefs, AppBskyGraphDefs } from '@atcute/bluesky';
 	import { page } from '$app/state';
 	import { Button, Subheading, Tabs, ToggleGroup, ToggleGroupItem } from '@atmo-dev/kit';
@@ -23,6 +24,7 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { onPullRefresh } from '#lib/state/ui.svelte.js';
+	import { ownSavedTab, savedSearchIn } from '#lib/state/saved.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { profileTabs, rememberProfileTab } from '#lib/state/view-tabs.svelte.js';
 
@@ -52,6 +54,12 @@
 		...(data?.associated?.starterPacks ? [{ value: 'packs', label: 'Starter packs' }] : [])
 	]);
 	let tabKey = $derived(`${session.did ?? 'anon'}:${data?.did ?? actor}`);
+	// The reader's own profile with a search of their saved posts in its address (a reload, an
+	// old /saved link) opens on Saved.
+	$effect(() => {
+		const did = session.did;
+		if (mine && did && savedSearchIn(page.url.searchParams)) untrack(() => ownSavedTab(did));
+	});
 
 	// Apps the reader switched on are offered where the account has records of theirs.
 	let enabled = $derived(optionalApps.filter((app) => app.profile && appEnabled(app)));

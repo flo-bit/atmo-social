@@ -29,6 +29,9 @@ const deferred = () => {
 const icons = (state) => state.pictures.filter((url) => url.includes('/avatar_thumbnail/'));
 const records = (state) => state.pds.filter((asked) => asked.includes('getRecord'));
 const hidden = { labels: [{ src: MODERATION, uri: other.did, val: '!hide', cts: date }] };
+/** The reader's own profile, with this search in its address. */
+const ownProfile = (search) => (url) =>
+	url.pathname === '/profile/me.test' && url.search === search;
 const button = (scope, installed) =>
 	scope.getByRole('button', { name: installed ? 'Uninstall mini-app' : 'Install mini-app' });
 
@@ -426,9 +429,9 @@ test('Saved is a tab of the reader’s own profile, and /saved leads there', asy
 				'New post'
 			]
 		);
-		// An old link: the reader's profile, on Saved, with its search.
+		// An old link: the reader's profile, on Saved, with its search, in the address too.
 		await visit(page, '/saved?q=keeping');
-		await page.waitForURL('**/profile/me.test');
+		await page.waitForURL(ownProfile('?q=keeping'));
 		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
 		assert.equal(await page.getByRole('combobox').inputValue(), 'keeping');
 		await page.locator('article').getByText('A post worth keeping for later.').waitFor();
@@ -436,6 +439,38 @@ test('Saved is a tab of the reader’s own profile, and /saved leads there', asy
 		await page.goBack();
 		await page.locator('[data-home-view] article').first().waitFor();
 		assert.equal(new URL(page.url()).pathname, '/');
+
+		// An old link to another of the reader's collections opens on it, without the words of
+		// the search before.
+		await visit(page, '/saved?in=likes');
+		await page.waitForURL(ownProfile('?in=likes'));
+		await page
+			.getByRole('group', { name: 'Search in' })
+			.getByRole('radio', { name: 'Likes', checked: true })
+			.waitFor();
+		assert.equal(await page.getByRole('combobox').inputValue(), '');
+		await visit(page, '/saved?in=bookmarks');
+		await page.waitForURL(ownProfile(''));
+		await page.getByRole('group', { name: 'Search in' }).waitFor({ state: 'detached' });
+		await page.goBack();
+		await page.goBack();
+		await page.locator('[data-home-view] article').first().waitFor();
+
+		// The profile's address with a search (a reload, a link) opens on Saved with it.
+		await visit(page, '/profile/me.test?q=keeping');
+		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
+		assert.equal(await page.getByRole('combobox').inputValue(), 'keeping');
+		await page.locator('article').getByText('A post worth keeping for later.').waitFor();
+		// Another tab has no search in its address; back on Saved, the search is as it was.
+		await page.getByRole('tab', { name: 'Likes' }).click();
+		await page.waitForURL(ownProfile(''));
+		await page.getByRole('tab', { name: 'Saved' }).click();
+		await page.waitForURL(ownProfile('?q=keeping'));
+		assert.equal(await page.getByRole('combobox').inputValue(), 'keeping');
+		await page.getByRole('combobox').fill('');
+		await page.waitForURL(ownProfile(''));
+		await page.getByRole('link', { name: 'Home', exact: true }).click();
+		await page.locator('[data-home-view] article').first().waitFor();
 
 		// From the profile: next to Likes, remembered, searched on this device.
 		await page.getByRole('link', { name: 'Profile', exact: true }).click();
@@ -447,6 +482,7 @@ test('Saved is a tab of the reader’s own profile, and /saved leads there', asy
 		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
 		await page.getByRole('combobox').fill('nothing like this');
 		await page.getByText('No posts found').waitFor();
+		await page.waitForURL(ownProfile('?q=nothing+like+this'));
 		// A search can look through the reader's likes, posts and reposts too.
 		assert.deepEqual(
 			await page
@@ -455,9 +491,15 @@ test('Saved is a tab of the reader’s own profile, and /saved leads there', asy
 				.evaluateAll((all) => all.map((item) => item.textContent.trim())),
 			['Saved', 'Likes', 'Posts', 'Reposts']
 		);
+		await page
+			.getByRole('group', { name: 'Search in' })
+			.getByRole('radio', { name: 'Likes' })
+			.click();
+		await page.waitForURL(ownProfile('?q=nothing+like+this&in=likes'));
 		await page.getByRole('combobox').fill('');
 		await page.locator('article').getByText('A post worth keeping for later.').waitFor();
 		await page.getByRole('group', { name: 'Search in' }).waitFor({ state: 'detached' });
+		await page.waitForURL(ownProfile(''));
 
 		// Someone else's profile has no such tab.
 		await visit(page, `/profile/${maker.handle}`);
