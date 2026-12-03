@@ -15,10 +15,9 @@
 	} from '@sketchyicons/svelte';
 	import FollowButton from '#lib/components/FollowButton.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { postUi } from '#lib/moderation.js';
 	import type { NotificationItem } from '#lib/notifications/feed.svelte.js';
 	import { describe, type Kind } from '#lib/notifications/group.js';
-	import { preview } from '#lib/notifications/preview.js';
+	import { shownPreview } from '#lib/notifications/preview.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { filled } from '#lib/util/icons.js';
@@ -59,11 +58,7 @@
 		} ${said.action}`
 	);
 	let open = $state(false);
-	const shown = (post: NotificationItem['posts'][number]) => {
-		const p = preview(post);
-		const hidden = postUi(post, 'media', session.moderation).blurs.length > 0;
-		return { text: p.text, thumb: hidden ? undefined : p.thumb };
-	};
+	const shown = (post: NotificationItem['posts'][number]) => shownPreview(post, session.moderation);
 </script>
 
 <div
@@ -76,6 +71,7 @@
 	{#if href}<a {href} class="absolute inset-0" aria-label={label}></a>{/if}
 	<span class="flex w-[42px] shrink-0 justify-end pt-1 {item.unread ? 'action' : 'muted'}">
 		<Icon img={icons[item.kind] ?? Bell} size={21} />
+		{#if item.unread}<span class="sr-only">New</span>{/if}
 	</span>
 	<div class="min-w-0 flex-1">
 		<div class="flex items-center gap-1">
