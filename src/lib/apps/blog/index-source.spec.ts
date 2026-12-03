@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+	Busy,
 	arrivedWithin,
 	countRecommends,
+	createAtmoBlogIndex,
+	createBlogIndex,
 	order,
 	parseIndexPage,
+	retryAfter,
+	type IndexPage,
 	type IndexedPost
 } from './index-source.js';
 
@@ -148,5 +153,201 @@ describe('a list that does not wait for the slowest server', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe('atmo.blog’s index as it answers', () => {
+	const did = 'did:plc:alice';
+	// A listing: records carry no `content` and no `textContent`.
+	const listing = (rkeys: string[], cursor?: string) => ({
+		records: rkeys.map((rkey) => ({
+			uri: `at://${did}/site.standard.document/${rkey}`,
+			cid: 'bafy',
+			did,
+			collection: 'site.standard.document',
+			rkey,
+			time_us: 1,
+			value: {
+				$type: 'site.standard.document',
+				site: `at://${did}/site.standard.publication/3pub`,
+				path: `/article/${rkey}`,
+				title: rkey,
+				publishedAt: '2026-12-01T10:00:00.000Z'
+			},
+			publication: {
+				did,
+				rkey: '3pub',
+				value: { name: 'Alice', url: `https://atmo.blog/profile/${did}/publication/3pub` }
+			}
+		})),
+		profiles: [{ did, handle: 'alice.test' }],
+		...(cursor ? { cursor } : {})
+	});
+	const answer = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+		new Response(JSON.stringify(body), { status, headers });
+
+	it('lists posts without their content, to be read from the author’s server', () => {
+		const page = parseIndexPage(listing(['3one']));
+		expect(page.items[0].post).toMatchObject({
+			rkey: '3one',
+			readable: true,
+			elsewhere: false,
+			url: `https://atmo.blog/profile/${did}/publication/3pub/article/3one`
+		});
+	});
+
+	it('goes on after a short or empty page, and stops only without a cursor', () => {
+		expect(parseIndexPage(listing([], '40'))).toEqual({ items: [], cursor: '40' });
+		expect(parseIndexPage(listing(['3one'], '41')).cursor).toBe('41');
+		expect(parseIndexPage(listing(['3one'])).cursor).toBeUndefined();
+	});
+
+	it('reads Retry-After as seconds or a date, within reason', () => {
+		const now = Date.parse('2026-12-03T00:00:00Z');
+		expect(retryAfter('30', now)).toBe(30);
+		expect(retryAfter('Thu, 03 Dec 2026 00:00:20 GMT', now)).toBe(20);
+		expect(retryAfter(null, now)).toBe(60);
+		expect(retryAfter('soon', now)).toBe(60);
+		expect(retryAfter('0', now)).toBe(1);
+		expect(retryAfter('99999', now)).toBe(600);
+	});
+
+	const harness = (answers: (() => Response)[]) => {
+		const state = { now: 1_000_000, asked: [] as string[], slept: [] as number[] };
+		const index = createAtmoBlogIndex({
+			fetch: async (url) => {
+				state.asked.push(url);
+				return answers[Math.min(state.asked.length, answers.length) - 1]();
+			},
+			now: () => state.now,
+			sleep: async (ms) => {
+				state.slept.push(ms);
+				state.now += ms;
+			}
+		});
+		return { state, index };
+	};
+
+	it('asks for a page with the publication and the authors', async () => {
+		const { state, index } = harness([() => answer(listing(['3one'], '30'))]);
+		const page = await index('popular', '25');
+		expect(page.items).toHaveLength(1);
+		const url = new URL(state.asked[0]);
+		expect(url.origin + url.pathname).toBe(
+			'https://atmo.blog/xrpc/blog.atmo.index.document.listHot'
+		);
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			limit: '30',
+			hydratePublication: 'true',
+			profiles: 'true',
+			cursor: '25'
+		});
+		await index('recent');
+		expect(new URL(state.asked[1]).pathname).toBe('/xrpc/blog.atmo.index.document.listDiscover');
+	});
+
+	it('sits out a short wait once, and asks again only after it', async () => {
+		const { state, index } = harness([
+			() => answer({}, 429, { 'retry-after': '2' }),
+			() => answer(listing(['3one']))
+		]);
+		expect((await index('recent')).items).toHaveLength(1);
+		expect(state.slept).toEqual([2000]);
+		expect(state.asked).toHaveLength(2);
+	});
+
+	it('tells the reader of a long wait, and asks nothing until it is over', async () => {
+		const { state, index } = harness([
+			() => answer({}, 429, { 'retry-after': '45' }),
+			() => answer(listing(['3one']))
+		]);
+		await expect(index('recent')).rejects.toBeInstanceOf(Busy);
+		expect(state.slept).toEqual([]);
+		// Asked again too early: no request leaves.
+		state.now += 44_000;
+		await expect(index('popular')).rejects.toBeInstanceOf(Busy);
+		expect(state.asked).toHaveLength(1);
+		state.now += 1_000;
+		expect((await index('popular')).items).toHaveLength(1);
+		expect(state.asked).toHaveLength(2);
+	});
+
+	it('does not sit out a second 429 in a row', async () => {
+		const { state, index } = harness([() => answer({}, 429, { 'retry-after': '1' })]);
+		await expect(index('recent')).rejects.toBeInstanceOf(Busy);
+		expect(state.asked).toHaveLength(2);
+	});
+
+	it('fails on an error answer', async () => {
+		const { index } = harness([() => answer({}, 500)]);
+		await expect(index('recent')).rejects.toThrow('Index unavailable');
+	});
+});
+
+describe('which source the Blog page reads', () => {
+	const page = (name: string, cursor?: string): IndexPage => ({
+		items: [item(name, 1)],
+		...(cursor ? { cursor } : {})
+	});
+	const sources = (index: () => Promise<IndexPage>) => {
+		const calls: string[] = [];
+		let now = 0;
+		const source = createBlogIndex(
+			async (list, cursor) => {
+				calls.push(`index:${list}:${cursor ?? ''}`);
+				return index();
+			},
+			async (list, cursor) => {
+				calls.push(`sample:${list}:${cursor ?? ''}`);
+				return page('sampled', cursor ? undefined : 'ufos:late');
+			},
+			() => now
+		);
+		return { calls, source, wait: (ms: number) => (now += ms) };
+	};
+
+	it('is the index while it answers, also with an empty page that has more after it', async () => {
+		const { calls, source } = sources(async () => ({ items: [], cursor: '30' }));
+		expect(await source('recent')).toEqual({ items: [], cursor: '30' });
+		expect(calls).toEqual(['index:recent:']);
+	});
+
+	it('never falls back when the index asks to wait', async () => {
+		const { calls, source } = sources(async () => {
+			throw new Busy(60_000);
+		});
+		await expect(source('recent')).rejects.toBeInstanceOf(Busy);
+		await expect(source('popular')).rejects.toBeInstanceOf(Busy);
+		expect(calls).toEqual(['index:recent:', 'index:popular:']);
+	});
+
+	it('falls back on a hard failure, for a while, then asks the index again', async () => {
+		let fail = true;
+		const { calls, source, wait } = sources(async () => {
+			if (fail) throw new Error('Index unavailable');
+			return page('indexed');
+		});
+		expect(keys((await source('recent')).items)).toEqual(['sampled']);
+		// The sample's own second page goes to the sample.
+		await source('recent', 'ufos:late');
+		// Meanwhile the index is left alone.
+		await source('popular');
+		expect(calls).toEqual([
+			'index:recent:',
+			'sample:recent:',
+			'sample:recent:ufos:late',
+			'sample:popular:'
+		]);
+		fail = false;
+		wait(5 * 60_000);
+		expect(keys((await source('recent')).items)).toEqual(['indexed']);
+	});
+
+	it('does not answer a later page of the index from the sample', async () => {
+		const { calls, source } = sources(async () => {
+			throw new Error('Index unavailable');
+		});
+		await expect(source('recent', '30')).rejects.toThrow('Index unavailable');
+		expect(calls).toEqual(['index:recent:30']);
 	});
 });

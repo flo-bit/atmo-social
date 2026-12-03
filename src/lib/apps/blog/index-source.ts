@@ -2,20 +2,21 @@ import { loadPost } from './api.js';
 import {
 	HOT_DAYS,
 	blogPost,
-	labelGate,
 	hotScore,
 	publicationKey,
 	publicationOf,
+	unlisted,
 	type BlogPost,
 	type Inline
 } from './records.js';
 
 // Where the Blog page's lists come from. One interface, two sources:
 //
-// 1. atmo.blog's index, once it answers browsers: public, read-only XRPC with
-//    `access-control-allow-origin: *` (see README, "Blog").
-// 2. Until then, what other people recently recommended, read from microcosm's public sample
-//    of the newest records of a collection. A few dozen posts, no paging.
+// 1. atmo.blog's index: public, read-only XRPC, readable from any origin. It is a listing: its
+//    records carry no content, so a post's text is always read from its author's own server.
+//    At most 60 requests a minute per address; beyond that it answers 429 with `Retry-After`.
+// 2. When that fails outright, what other people recently recommended, read from microcosm's
+//    public sample of the newest records of a collection. A few dozen posts, no paging.
 //
 // The method names and the shape live here and nowhere else.
 
@@ -47,7 +48,10 @@ type IndexResponse = {
 	cursor?: unknown;
 };
 
-/** A page of atmo.blog's index as posts. Records that are not posts in a publication drop out. */
+/**
+ * A page of atmo.blog's index as posts. Records that are not posts in a publication drop out.
+ * A page may hold fewer posts than asked for, or none: the list ends only without a cursor.
+ */
 export function parseIndexPage(body: IndexResponse): IndexPage {
 	const handles = new Map(
 		(body.profiles ?? []).flatMap((profile) =>
@@ -63,7 +67,8 @@ export function parseIndexPage(body: IndexResponse): IndexPage {
 		const source = record.publication;
 		if (!key || source?.did !== did || source.rkey !== key) return [];
 		const publication = publicationOf(did, key, source.value);
-		const post = publication && blogPost(did, rkey, value, publication, source.value);
+		const post =
+			publication && blogPost(did, rkey, value, publication, source.value, { listing: true });
 		if (!post) return [];
 		const recommends = record.recommendsCount;
 		return [
@@ -80,19 +85,60 @@ export function parseIndexPage(body: IndexResponse): IndexPage {
 	};
 }
 
-export const atmoBlogIndex: IndexSource = async (list, cursor) => {
-	const search = new URLSearchParams({
-		limit: String(PAGE),
-		hydratePublication: 'true',
-		profiles: 'true'
-	});
-	if (cursor) search.set('cursor', cursor);
-	const response = await fetch(`${ATMO_BLOG}/xrpc/${METHODS[list]}?${search}`, {
-		signal: AbortSignal.timeout(8000)
-	});
-	if (!response.ok) throw new Error('Index unavailable');
-	return parseIndexPage((await response.json()) as IndexResponse);
+/** The index asked to wait. Not a failure of the index: the other source is not used for it. */
+export class Busy extends Error {
+	constructor(public until: number) {
+		super('Too many requests. Try again in a moment.');
+	}
+}
+
+/** Seconds a `Retry-After` header asks for: a number or a date. A minute when it says nothing. */
+export function retryAfter(header: string | null, now = Date.now()): number {
+	const value = header?.trim() ?? '';
+	const seconds = /^\d+$/.test(value) ? Number(value) : (Date.parse(value) - now) / 1000;
+	return Number.isFinite(seconds) ? Math.min(Math.max(Math.ceil(seconds), 1), 600) : 60;
+}
+
+type Clock = {
+	fetch: (url: string, init?: RequestInit) => Promise<Response>;
+	now: () => number;
+	sleep: (ms: number) => Promise<unknown>;
 };
+const clock: Clock = {
+	fetch: (url, init) => fetch(url, init),
+	now: () => Date.now(),
+	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+};
+/** A wait this short is sat out, once; a longer one is told to the reader. */
+const SHORT_WAIT = 5;
+
+export function createAtmoBlogIndex({ fetch, now, sleep }: Clock = clock): IndexSource {
+	let busyUntil = 0;
+	return async (list, cursor) => {
+		const search = new URLSearchParams({
+			limit: String(PAGE),
+			hydratePublication: 'true',
+			profiles: 'true'
+		});
+		if (cursor) search.set('cursor', cursor);
+		const url = `${ATMO_BLOG}/xrpc/${METHODS[list]}?${search}`;
+		for (let attempt = 0; ; attempt++) {
+			// Nothing is asked again before the time the index named.
+			if (now() < busyUntil) throw new Busy(busyUntil);
+			const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+			if (response.status === 429) {
+				const seconds = retryAfter(response.headers.get('retry-after'), now());
+				busyUntil = now() + seconds * 1000;
+				if (attempt > 0 || seconds > SHORT_WAIT) throw new Busy(busyUntil);
+				await sleep(seconds * 1000);
+				continue;
+			}
+			if (!response.ok) throw new Error('Index unavailable');
+			return parseIndexPage((await response.json()) as IndexResponse);
+		}
+	};
+}
+export const atmoBlogIndex = createAtmoBlogIndex();
 
 const UFOS = 'https://ufos-api.microcosm.blue';
 const RECOMMEND = 'site.standard.graph.recommend';
@@ -155,7 +201,7 @@ const FIRST = 2500;
 /** How long it waits for the rest before going on without the posts still out. */
 const PATIENCE = 12_000;
 /** The cursor of a first page shown before every post was in: the rest follow. */
-const LATE = 'late';
+const LATE = 'ufos:late';
 
 async function sampledPost(entry: {
 	did: string;
@@ -167,8 +213,8 @@ async function sampledPost(entry: {
 	const prefs = (found?.publicationValue as { preferences?: { showInDiscover?: unknown } })
 		?.preferences;
 	if (!found || prefs?.showInDiscover === false) return [];
-	// Nor does a post its author put a warning on belong in a list for everyone.
-	if (labelGate(found.post.labels).action !== 'allow') return [];
+	// Nor does a post whose author or publication carries a label atmo.blog lists nothing under.
+	if (unlisted(found.post.labels)) return [];
 	return [
 		{
 			post: found.post,
@@ -230,21 +276,33 @@ export const recommendedSample: IndexSource = async (list, cursor) => {
 	return { items: order(items, list), cursor: pending ? LATE : undefined };
 };
 
-/** atmo.blog's index when it answers; otherwise, for the rest of the session, the sample. */
-let unavailable = false;
-export const blogIndex: IndexSource = async (list, cursor) => {
-	if (!unavailable) {
-		try {
-			const page = await atmoBlogIndex(list, cursor);
-			// A page may be short or empty and still have more after it; only an answer with
-			// neither posts nor a cursor is not one to show.
-			if (cursor || page.items.length || page.cursor) return page;
-			unavailable = true;
-		} catch {
-			// A cursor of the index means nothing to the sample: the list ends there.
-			if (cursor) throw new Error('Could not load more posts');
-			unavailable = true;
+/** How long the other source stands in after the index failed, before the index is asked again. */
+const STAND_IN = 5 * 60_000;
+
+/**
+ * atmo.blog's index; the sample only when the index fails outright (unreachable, an error
+ * answer), and then for a few minutes. Being asked to wait is not a failure: the reader is
+ * told, and the list can be tried again.
+ */
+export function createBlogIndex(
+	index: IndexSource,
+	fallback: IndexSource,
+	now: () => number = Date.now
+): IndexSource {
+	let downUntil = 0;
+	return async (list, cursor) => {
+		if (cursor === LATE) return fallback(list, cursor);
+		// A cursor of the index means nothing to the sample: a failure there is the list's error.
+		if (cursor) return index(list, cursor);
+		if (now() >= downUntil) {
+			try {
+				return await index(list);
+			} catch (error) {
+				if (error instanceof Busy) throw error;
+				downUntil = now() + STAND_IN;
+			}
 		}
-	}
-	return recommendedSample(list, cursor);
-};
+		return fallback(list);
+	};
+}
+export const blogIndex = createBlogIndex(atmoBlogIndex, recommendedSample);
