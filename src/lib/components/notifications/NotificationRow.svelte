@@ -49,7 +49,9 @@
 	let href = $derived(
 		item.posts.length === 1
 			? postHref(item.posts[0])
-			: (item.target?.href ??
+			: item.uri
+				? postHref({ uri: item.uri })
+				: (item.target?.href ??
 					(item.authors.length === 1 && !several ? profileHref(first) : undefined))
 	);
 	let label = $derived(

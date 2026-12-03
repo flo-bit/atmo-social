@@ -48,15 +48,19 @@ const texts = {
 };
 const texted = (id) =>
 	texts[id] ??
-	(id.startsWith('reply')
-		? 'That corner gets the most sun in the afternoon. Good choice, mine did best there too.'
-		: id.startsWith('mention')
-			? 'The person to ask about this is @me.test, who did the same thing last spring.'
-			: id.startsWith('quote')
-				? 'This is the best explanation of raised beds I have read.'
-				: id.startsWith('alert')
-					? `A new post from an account with alerts on (${id}).`
-					: `An earlier post (${id}).`);
+	(id === 'warned' || id === 'adult'
+		? 'Words that a feed keeps covered'
+		: id.startsWith('spoiler')
+			? 'Big spoilers for the finale'
+			: id.startsWith('reply')
+				? 'That corner gets the most sun in the afternoon. Good choice, mine did best there too.'
+				: id.startsWith('mention')
+					? 'The person to ask about this is @me.test, who did the same thing last spring.'
+					: id.startsWith('quote')
+						? 'This is the best explanation of raised beds I have read.'
+						: id.startsWith('alert')
+							? `A new post from an account with alerts on (${id}).`
+							: `An earlier post (${id}).`);
 
 /** Any post the list asks for, made from its address. */
 export function post(uri, at = '2026-11-30T09:00:00.000Z') {
@@ -78,6 +82,16 @@ export function post(uri, at = '2026-11-30T09:00:00.000Z') {
 			$type: 'app.bsky.embed.images#view',
 			images: [{ thumb: picture, fullsize: picture, alt: 'A harbour' }]
 		};
+	// Posts a feed covers: by a moderator's warning, and as adult content.
+	const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+	const cover = { warned: '!warn', adult: 'porn' }[id];
+	if (cover) {
+		view.labels = [{ src: LABELER, uri, val: cover, cts: at }];
+		view.embed = {
+			$type: 'app.bsky.embed.images#view',
+			images: [{ thumb: picture, fullsize: picture, alt: 'Covered' }]
+		};
+	}
 	if (id.startsWith('reply'))
 		view.record.reply = {
 			parent: { uri: mine('garden'), cid: 'bafyreidummy' },
@@ -197,7 +211,14 @@ export const defaults = () => {
 };
 
 /** A browser page signed in as the fixture account, on Home. */
-export async function open({ mobile = false, scheme = 'dark' } = {}) {
+export async function open({
+	mobile = false,
+	scheme = 'dark',
+	/** Changes to what the service has, made before the app starts. */
+	setup,
+	/** The account's saved preferences, beyond its feeds. */
+	prefs = []
+} = {}) {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({
 		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
@@ -221,8 +242,15 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 		subscriptionWrites: [],
 		declaration: null,
 		writes: [],
-		failPreferences: false
+		failPreferences: false,
+		/** The service cannot be read: posts, the preferences, the declaration record. */
+		failPosts: false,
+		failPreferencesRead: false,
+		failDeclaration: false,
+		/** Post alerts: page after page with nothing in it, as for something rare. */
+		sparse: false
 	};
+	setup?.(state);
 	const json = (route, body, status = 200) =>
 		route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 	await page.route(/https:\/\/(public\.api\.bsky\.app|fixture\.invalid)\/xrpc\//, async (route) => {
@@ -233,6 +261,11 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 		if (nsid === 'app.bsky.notification.listNotifications') {
 			state.requests.push(url.search);
 			const reasons = url.searchParams.getAll('reasons');
+			if (state.sparse && reasons.includes('subscribed-post'))
+				return json(route, {
+					notifications: [],
+					cursor: String(Number(url.searchParams.get('cursor') ?? 0) + 1)
+				});
 			const all = state.list.filter((n) => !reasons.length || reasons.includes(n.reason));
 			const offset = Number(url.searchParams.get('cursor') ?? 0);
 			const limit = Number(url.searchParams.get('limit') ?? 50);
@@ -249,7 +282,9 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 			return json(route, {});
 		}
 		if (nsid === 'app.bsky.notification.getPreferences')
-			return json(route, { preferences: state.preferences });
+			return state.failPreferencesRead
+				? json(route, { error: 'InternalServerError', message: 'Temporary failure' }, 500)
+				: json(route, { preferences: state.preferences });
 		if (nsid === 'app.bsky.notification.putPreferencesV2') {
 			if (state.failPreferences)
 				return json(route, { error: 'InternalServerError', message: 'Temporary failure' }, 500);
@@ -263,6 +298,8 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 			state.subscriptionWrites.push(input());
 			return json(route, input());
 		}
+		if (nsid === 'app.bsky.feed.getPosts' && state.failPosts)
+			return json(route, { error: 'InternalServerError', message: 'Temporary failure' }, 500);
 		if (nsid === 'app.bsky.feed.getPosts')
 			return json(route, {
 				posts: url.searchParams
@@ -270,6 +307,8 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 					.map((uri) => post(uri, state.list.find((n) => n.uri === uri)?.indexedAt))
 			});
 		if (nsid === 'com.atproto.repo.getRecord') {
+			if (state.failDeclaration)
+				return json(route, { error: 'InternalServerError', message: 'Temporary failure' }, 500);
 			if (url.searchParams.get('collection') === 'app.bsky.notification.declaration')
 				return state.declaration
 					? json(route, { uri: 'at://x/y/self', cid: 'bafyreidecl', value: state.declaration })
@@ -298,37 +337,41 @@ export async function open({ mobile = false, scheme = 'dark' } = {}) {
 	});
 	await page.goto(`${base}/settings`);
 	await page.waitForFunction(() => document.querySelector('main')?.textContent.trim());
-	await page.evaluate(async (me) => {
-		const load = (path) =>
-			import(
-				performance
-					.getEntriesByType('resource')
-					.map((r) => r.name)
-					.find((url) => new URL(url).pathname === path)
+	await page.evaluate(
+		async ([me, prefs]) => {
+			const load = (path) =>
+				import(
+					performance
+						.getEntriesByType('resource')
+						.map((r) => r.name)
+						.find((url) => new URL(url).pathname === path)
+				);
+			const { auth } = await load('/src/lib/atproto.ts');
+			await auth.init();
+			const { session } = await load('/src/lib/state/session.svelte.ts');
+			const { parsePrefs } = await load('/src/lib/state/prefs.ts');
+			const { setHandler, settleAuth } = await load('/src/lib/api.ts');
+			setHandler(
+				{ handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init) },
+				me.did
 			);
-		const { auth } = await load('/src/lib/atproto.ts');
-		await auth.init();
-		const { session } = await load('/src/lib/state/session.svelte.ts');
-		const { parsePrefs } = await load('/src/lib/state/prefs.ts');
-		const { setHandler, settleAuth } = await load('/src/lib/api.ts');
-		setHandler(
-			{ handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init) },
-			me.did
-		);
-		settleAuth();
-		session.did = me.did;
-		session.profile = me;
-		session.prefs = parsePrefs([
-			{
-				$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
-				items: [{ id: 'timeline', type: 'timeline', value: 'following', pinned: true }]
-			}
-		]);
-		session.ready = session.prefsReady = true;
-		// The app asks for the unread counts on a timer; tests ask when they need to.
-		window.poll = () => session.pollUnread();
-		await session.pollUnread();
-	}, me);
+			settleAuth();
+			session.did = me.did;
+			session.profile = me;
+			session.prefs = parsePrefs([
+				{
+					$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+					items: [{ id: 'timeline', type: 'timeline', value: 'following', pinned: true }]
+				},
+				...prefs
+			]);
+			session.ready = session.prefsReady = true;
+			// The app asks for the unread counts on a timer; tests ask when they need to.
+			window.poll = () => session.pollUnread();
+			await session.pollUnread();
+		},
+		[me, prefs]
+	);
 	await page.getByRole('link', { name: 'Home', exact: true }).click();
 	await page.locator('[data-home-view] article').first().waitFor();
 	const goto = async (name) => {

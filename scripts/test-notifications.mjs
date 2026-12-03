@@ -2,9 +2,28 @@
 // mocked network (see fixtures/notifications.mjs). No real account or remote writes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { open, people } from './fixtures/notifications.mjs';
+import { me, mine, open, people } from './fixtures/notifications.mjs';
 
 const rows = (page, kind) => page.locator(`[data-notification${kind ? `="${kind}"` : ''}]`);
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+let serial = 0;
+/** A notification as the service lists it, `minutes` old. */
+const notification = (reason, author, minutes, extra = {}) => {
+	const indexedAt = new Date(Date.now() - minutes * 60_000).toISOString();
+	return {
+		uri: extra.uri ?? `at://${author.did}/app.bsky.feed.like/added${serial++}`,
+		cid: 'bafyreidummy',
+		author,
+		reason,
+		reasonSubject: extra.subject,
+		record: { createdAt: indexedAt, ...extra.record },
+		isRead: true,
+		indexedAt
+	};
+};
+const likeOf = (uri, author, minutes) =>
+	notification('like', author, minutes, { subject: uri, record: { subject: { uri } } });
+const listRequests = (state) => state.requests.length;
 const toList = async (page) => {
 	await page.locator('a[href="/notifications"]').first().click();
 	await rows(page).first().waitFor();
@@ -273,6 +292,262 @@ test('the bell on a profile turns post alerts on', async () => {
 			activitySubscription: { post: true, reply: true }
 		});
 		await page.getByRole('button', { name: 'Post notifications on' }).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a row covers a post that a feed covers: warnings, adult content, muted words', async () => {
+	const theirs = `at://${people[5].did}/app.bsky.feed.post/adult`;
+	const repost = `at://${me.did}/app.bsky.feed.repost/r9`;
+	const alert = (id, person, minutes) =>
+		notification('subscribed-post', people[person], minutes, {
+			uri: `at://${people[person].did}/app.bsky.feed.post/${id}`
+		});
+	const { browser, page, errors } = await open({
+		prefs: [
+			{
+				$type: 'app.bsky.actor.defs#mutedWordsPref',
+				items: [{ id: '1', value: 'spoilers', targets: ['content'] }]
+			}
+		],
+		setup: (state) => {
+			state.list = [
+				likeOf(mine('warned'), people[6], 1),
+				notification('like-via-repost', people[7], 2, {
+					subject: repost,
+					record: { subject: { uri: theirs }, via: { uri: repost } }
+				}),
+				// Dana and Ada are followed, as accounts with alerts on are.
+				alert('spoiler1', 3, 3),
+				alert('alert-fine', 3, 4),
+				alert('spoiler2', 3, 5),
+				alert('spoiler3', 0, 6),
+				// A followed account that moderators have hidden.
+				notification(
+					'follow',
+					{
+						did: 'did:plc:hidden',
+						handle: 'hidden.test',
+						displayName: 'Hidden Person',
+						viewer: { following: `at://${me.did}/app.bsky.graph.follow/h` },
+						labels: [
+							{ src: LABELER, uri: 'did:plc:hidden', val: '!hide', cts: '2026-01-01T00:00:00Z' }
+						]
+					},
+					7
+				),
+				likeOf(mine('photo'), people[8], 8)
+			];
+		}
+	});
+	try {
+		await toList(page);
+		const text = await page.locator('main').innerText();
+
+		// A post under a moderator's warning: the row says so, without its words or picture.
+		const warned = rows(page, 'like').first();
+		assert.match(await warned.innerText(), /Gus Hartley\s+liked your post/);
+		assert.match(await warned.innerText(), /Content warning/);
+		assert.equal(await warned.locator('img[class*="size-11"]').count(), 0);
+		// Someone else's adult post, liked through a repost.
+		const adult = rows(page, 'like-via-repost').first();
+		assert.match(await adult.innerText(), /Hana Sato\s+liked your repost/);
+		assert.equal(await adult.locator('img[class*="size-11"]').count(), 0);
+		assert.doesNotMatch(text, /Words that a feed keeps covered/);
+
+		// Post alerts with a muted word are left out, though the accounts are followed.
+		assert.doesNotMatch(text, /spoilers/i);
+		assert.equal(await rows(page, 'subscribed-post').count(), 1);
+		assert.match(await rows(page, 'subscribed-post').innerText(), /alert-fine/);
+		assert.doesNotMatch(text, /Hidden Person/);
+
+		// An ordinary post still shows its words and its picture.
+		const plain = rows(page, 'like').nth(1);
+		assert.match(await plain.innerText(), /Morning light over the harbour/);
+		assert.equal(await plain.locator('img[class*="size-11"]').count(), 1);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('posts that fail to load keep their rows, and nothing is marked as seen', async () => {
+	const { browser, page, state, errors } = await open({
+		setup: (state) => (state.failPosts = true)
+	});
+	try {
+		await toList(page);
+		// The reply is there as a plain row that leads to the post.
+		const reply = rows(page, 'reply').first();
+		assert.match(await reply.innerText(), /Bo Lindqvist\s+replied to you/);
+		assert.equal(await reply.getAttribute('data-unread'), 'true');
+		assert.match(await reply.locator('a').first().getAttribute('href'), /\/post\/reply1$/);
+		await page.getByText('Some posts could not be loaded').waitFor();
+		await page.waitForTimeout(1200);
+		assert.equal(state.seenAt, null, 'what was not shown is not marked as seen');
+		const badge = page.locator('a[href="/notifications"]').first();
+		assert.match(await badge.getAttribute('aria-label'), /6 unread/);
+
+		// Once the posts can be had, the rows fill in and the list counts as seen.
+		state.failPosts = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await until(
+			async () => /most sun in the afternoon/.test(await rows(page, 'reply').first().innerText()),
+			'the reply shows its post'
+		);
+		await until(() => state.seenAt, 'the list is marked as seen');
+		assert.equal(await page.getByText('Some posts could not be loaded').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('coming back to the list later keeps the place, and asks for nothing', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await toList(page);
+		await until(() => state.seenAt, 'the list is marked as seen');
+		assert.ok((await page.locator('[data-unread]').count()) > 0);
+		await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+		await until(() => listRequests(state) >= 3, 'further pages are loaded');
+		await page.waitForTimeout(500);
+		await page.evaluate(() => scrollTo(0, 5000));
+		await page.waitForTimeout(300);
+		const before = await page.evaluate(() => scrollY);
+		assert.ok(before > 3000, `scrolled to ${before}`);
+		const requests = listRequests(state);
+
+		// Open a profile from a row in view, stay a while, and go back.
+		await page.evaluate(() => {
+			const link = [
+				...document.querySelectorAll('[data-notification] p a[href^="/profile/"]')
+			].find(
+				(a) => a.getBoundingClientRect().top > 120 && a.getBoundingClientRect().top < innerHeight
+			);
+			link.click();
+		});
+		await page.waitForURL(/\/profile\//);
+		await page.waitForTimeout(16_000);
+		await page.goBack();
+		await rows(page).first().waitFor();
+		await page.waitForTimeout(800);
+		const after = await page.evaluate(() => scrollY);
+		assert.ok(Math.abs(after - before) < 3, `scroll ${before} -> ${after}`);
+		assert.equal(listRequests(state), requests, 'no list request on return');
+		// What was new before has been seen: the mark is gone, without a request.
+		assert.equal(await page.locator('[data-unread]').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a filtered tab does not refetch for a notification that arrives further down', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await toList(page);
+		await until(() => state.seenAt, 'the list is marked as seen');
+		await page.getByRole('tab', { name: 'Follows' }).click();
+		await rows(page, 'follow').first().waitFor();
+		await page.evaluate(() => scrollTo(0, 900));
+		await page.waitForTimeout(400);
+		const requests = listRequests(state);
+		const count = await rows(page).count();
+		const seenAt = state.seenAt;
+
+		state.list.unshift({ ...likeOf(mine('garden'), people[9], 0), isRead: false });
+		await page.evaluate(() => window.poll());
+		await page.getByRole('button', { name: 'New notifications' }).waitFor();
+		await page.waitForTimeout(500);
+		assert.equal(listRequests(state), requests, 'nothing is fetched');
+		assert.equal(await rows(page).count(), count);
+		assert.equal(await page.evaluate(() => scrollY), 900);
+		assert.equal(state.seenAt, seenAt, 'a filtered tab marks nothing as seen');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a tab with nothing in it stops paging after three empty pages and offers more', async () => {
+	const { browser, page, state, errors } = await open({
+		setup: (state) => (state.sparse = true)
+	});
+	try {
+		await toList(page);
+		const alerts = () =>
+			state.requests.filter((search) => search.includes('reasons=subscribed-post')).length;
+		await page.getByRole('tab', { name: 'Post alerts' }).click();
+		const more = page.getByRole('button', { name: 'Load more' });
+		await more.waitFor();
+		await page.getByText('Use the bell on a profile to get its posts here').waitFor();
+		await page.waitForTimeout(800);
+		assert.equal(alerts(), 3);
+		// Asking goes on from where it stopped, for three pages more.
+		await more.click();
+		await until(() => alerts() === 6, 'three more pages');
+		await more.waitFor();
+		await page.waitForTimeout(800);
+		assert.equal(alerts(), 6);
+		assert.match(state.requests.at(-1), /cursor=5/);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('settings that could not be read are not shown as set, and cannot be saved over', async () => {
+	const { browser, page, state, errors } = await open({
+		setup: (state) => {
+			state.failDeclaration = true;
+			state.failPreferencesRead = true;
+		}
+	});
+	try {
+		await toList(page);
+		await page.getByRole('link', { name: 'Notification settings' }).click();
+		// The preferences failed too; the rest of the page is still there.
+		await page.getByText('Temporary failure').waitFor();
+		await page.getByRole('link', { name: 'Accounts with post alerts' }).waitFor();
+		const who = page.getByRole('combobox', { name: /Who can get alerts for my posts/ });
+		await page.getByText('Could not be loaded').waitFor();
+		assert.equal(await who.isDisabled(), true);
+		assert.equal(await who.inputValue(), '');
+		assert.equal(state.writes.length, 0);
+
+		// Read again once the service answers: the default, now known, can be changed.
+		state.failDeclaration = state.failPreferencesRead = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByRole('checkbox', { name: 'Likes as push' }).waitFor();
+		await until(async () => !(await who.isDisabled()), 'the setting is known');
+		assert.equal(await who.inputValue(), 'followers');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('two quick changes to one setting are saved in order, each on the last answer', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await toList(page);
+		await page.getByRole('link', { name: 'Notification settings' }).click();
+		const push = page.getByRole('checkbox', { name: 'Likes as push' });
+		const list = page.getByRole('checkbox', { name: 'Likes in app' });
+		await push.waitFor();
+		// The first fails, the second is saved: the service must not get the first with it.
+		state.failPreferences = true;
+		await push.uncheck();
+		state.failPreferences = false;
+		await list.uncheck();
+		await until(() => state.saved.length === 1, 'the second change is saved');
+		assert.deepEqual(state.saved[0], { like: { include: 'all', list: false, push: true } });
+		await until(async () => await push.isChecked(), 'the failed change is taken back');
+		assert.equal(await list.isChecked(), false);
+		assert.deepEqual(state.preferences.like, { include: 'all', list: false, push: true });
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

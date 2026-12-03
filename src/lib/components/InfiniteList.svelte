@@ -11,7 +11,9 @@
 		key,
 		empty = 'Nothing here yet',
 		end = false,
-		active = true
+		active = true,
+		held = false,
+		onmore
 	}: {
 		pager: Pager<T>;
 		/** Hidden retained feeds must not paginate against a zero-height layout. */
@@ -22,6 +24,9 @@
 		empty?: string;
 		/** Show an end marker after the last page. */
 		end?: boolean;
+		/** Stop loading further pages on its own, and offer a button for the next one. */
+		held?: boolean;
+		onmore?: () => void;
 	} = $props();
 
 	let sentinel = $state<HTMLElement>();
@@ -39,7 +44,7 @@
 	$effect(() => {
 		const node = sentinel;
 		const current = pager;
-		if (!active || !node) return;
+		if (!active || held || !node) return;
 		const observer = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting) && !current.error) void current.more();
@@ -53,7 +58,8 @@
 	$effect(() => {
 		void pager.items;
 		const node = sentinel;
-		if (!active || !node || pager.loading || pager.done || pager.error || !pager.loaded) return;
+		if (!active || held || !node || pager.loading || pager.done || pager.error || !pager.loaded)
+			return;
 		if (node.getBoundingClientRect().top < innerHeight + AHEAD) void pager.more();
 	});
 </script>
@@ -71,6 +77,13 @@
 	</div>
 {:else if pager.empty && pager.done && empty}
 	<p class="px-6 py-14 text-center text-sm muted">{empty}</p>
+{:else if held && !pager.done && !pager.loading}
+	{#if !pager.items.length && empty}
+		<p class="px-6 pt-14 text-center text-sm muted">{empty}</p>
+	{/if}
+	<div class="flex justify-center py-8">
+		<Button variant="secondary" size="sm" onclick={() => onmore?.()}>Load more</Button>
+	</div>
 {:else if !pager.done}
 	<div bind:this={sentinel}><Spinner /></div>
 {:else if end && pager.items.length}

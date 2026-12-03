@@ -1,10 +1,11 @@
 import { get, post as call } from '../api.js';
-import { leftOut, profileUi } from '../moderation.js';
 import { Pager, pager, type Page } from '../state/pager.svelte.js';
 import { session } from '../state/session.svelte.js';
 import type { PostView } from '../types.js';
-import { recordHref } from '../util/uri.js';
-import { group, wanted, POST_KINDS, type Group, type Raw } from './group.js';
+import { group, wanted, type Raw } from './group.js';
+import { assemble, visible, type NotificationItem } from './hydrate.js';
+
+export type { NotificationItem };
 import { seenUpTo, type Top } from './unread.js';
 
 export type Tab = 'all' | 'mentions' | 'follows' | 'alerts';
@@ -38,34 +39,46 @@ export const TABS: readonly {
 	}
 ];
 
-export type NotificationItem = Omit<Group, 'posts' | 'target'> & {
-	/** Changes when the row does. */
-	id: string;
-	/** How many posts the row is about, loaded or not. */
-	postCount: number;
-	posts: PostView[];
-	target?: { name?: string; href?: string };
-};
-
 /** The first page of the full list as last loaded, and whose it is, for marking it as seen. */
 export const top = $state<{ current: (Top & { did: string | null }) | null }>({ current: null });
 let marked: Top | null = null;
+/** Tabs showing a page with a post that could not be loaded. */
+const partial = $state<Partial<Record<Tab, boolean>>>({});
+export const isPartial = (tab: Tab) => !!partial[tab];
+/** How many pages in a row gave a tab no rows. */
+const empties = $state<Partial<Record<Tab, number>>>({});
+/**
+ * After this many pages without a row the list stops loading on its own: a tab for something
+ * rare would otherwise read the account's whole history looking for it.
+ */
+export const EMPTY_PAGES = 3;
+export const isHeld = (tab: Tab) => (empties[tab] ?? 0) >= EMPTY_PAGES;
+export function resume(tab: Tab) {
+	empties[tab] = 0;
+}
 
 const chunks = <T>(items: T[], size: number) =>
 	Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
 		items.slice(i * size, (i + 1) * size)
 	);
 
-async function posts(uris: string[]): Promise<Map<string, PostView>> {
-	const pages = await Promise.all(
+/** The posts asked for, and which of them could not be asked for successfully. */
+async function posts(uris: string[]) {
+	const found = new Map<string, PostView>();
+	const failed = new Set<string>();
+	await Promise.all(
 		chunks(uris, 25).map((part) =>
 			get('app.bsky.feed.getPosts', { uris: part }).then(
-				(r) => r.posts,
-				() => []
+				(r) => {
+					for (const post of r.posts) found.set(post.uri, post);
+				},
+				() => {
+					for (const uri of part) failed.add(uri);
+				}
 			)
 		)
 	);
-	return new Map(pages.flat().map((post) => [post.uri, post]));
+	return { found, failed };
 }
 
 /** Names of the starter packs and feeds rows are about. */
@@ -90,41 +103,18 @@ async function targets(uris: string[]): Promise<Map<string, string>> {
 	return new Map([...a, ...b]);
 }
 
-/** Someone not followed whose account is hidden here does not get a row. */
-const shown = (n: Raw) =>
-	!!n.author.viewer?.following || !profileUi(n.author, 'list', session.moderation).filters.length;
-
 /** Group a page and load what its rows show. */
-export async function hydrate(
-	notifications: readonly Raw[],
-	together = true
-): Promise<NotificationItem[]> {
-	const rows = group(notifications.filter(shown), { together });
-	const [byUri, names] = await Promise.all([
+export async function hydrate(notifications: readonly Raw[], together = true) {
+	const options = session.moderation;
+	const rows = group(
+		notifications.filter((n) => visible(n, options)),
+		{ together }
+	);
+	const [{ found, failed }, names] = await Promise.all([
 		posts(wanted(rows)),
 		targets([...new Set(rows.flatMap((row) => row.target ?? []))])
 	]);
-	return rows.flatMap((row) => {
-		const theirs = POST_KINDS.includes(row.kind);
-		const followed = !!row.authors[0].viewer?.following;
-		const found = row.posts
-			.flatMap((uri) => byUri.get(uri) ?? [])
-			// A stranger's post that the reader's settings hide, by a muted word for one.
-			.filter((post) => !theirs || followed || !leftOut(post, session.moderation));
-		// A reply that has been deleted since has nothing to show.
-		if (theirs && !found.length) return [];
-		return [
-			{
-				...row,
-				id: `${row.key}|${row.authors.length}|${row.posts.length}|${row.unread}`,
-				postCount: theirs ? found.length : row.posts.length,
-				posts: found,
-				target: row.target
-					? { name: names.get(row.target) || undefined, href: recordHref(row.target) }
-					: undefined
-			}
-		];
-	});
+	return assemble(rows, { posts: found, failed, names }, options);
 }
 
 export function notificationPager(tab: Tab = 'all'): Pager<NotificationItem> {
@@ -140,8 +130,12 @@ export function notificationPager(tab: Tab = 'all'): Pager<NotificationItem> {
 						limit: 50,
 						reasons
 					});
-					const items = await hydrate(r.notifications, !separate);
-					if (!cursor && tab === 'all') {
+					const { items, complete } = await hydrate(r.notifications, !separate);
+					empties[tab] = items.length ? 0 : (cursor ? (empties[tab] ?? 0) : 0) + 1;
+					if (!complete) partial[tab] = true;
+					else if (!cursor) partial[tab] = false;
+					// A page with a post that failed to load is not one the reader has seen.
+					if (!cursor && tab === 'all' && complete) {
 						const newest = r.notifications[0] && Date.parse(r.notifications[0].indexedAt);
 						top.current = { requestedAt, newestAt: newest || undefined, did: session.did };
 					}
@@ -151,6 +145,9 @@ export function notificationPager(tab: Tab = 'all'): Pager<NotificationItem> {
 			)
 	);
 }
+
+/** Whether the full list as loaded has been marked as seen. */
+export const isSeen = () => !!top.current && top.current === marked;
 
 /**
  * Tell the service that the loaded first page of the full list has been seen. The other tabs
