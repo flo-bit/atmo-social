@@ -20,7 +20,9 @@
 	let near = $state(false);
 	// Undefined while looked up, null when that failed: the lookups a mini-app card makes,
 	// gathered with the others that come near and paced.
-	let author = $derived(near ? accountOf(app.pointer.did) : undefined);
+	// Not before the reader's label preferences are in: until then the app view is asked
+	// without the labelers they subscribe to, and its answer would be kept for the session.
+	let author = $derived(near && session.prefsReady ? accountOf(app.pointer.did) : undefined);
 	let entry = $derived(
 		storeEntry(app, {
 			author: author ? currentAuthor(author) : undefined,
@@ -48,9 +50,9 @@
 					<TileIcon src={entry.icon ?? entry.screenshot} size={52} />
 					<span class="min-w-0">
 						<span class="block truncate font-medium">{entry.name}</span>
-						<span class="flex text-sm muted">
+						<span class="flex gap-1 text-sm muted">
 							<span class="truncate">{entry.author}</span>
-							<span class="shrink-0 whitespace-pre">{' · '}{installs}</span>
+							<span class="shrink-0">· {installs}</span>
 						</span>
 					</span>
 				</a>
