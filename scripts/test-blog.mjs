@@ -132,6 +132,35 @@ const indexed = (who, own = false) => ({
 	}
 });
 
+const post = (author, rkey, embed) => ({
+	$type: 'app.bsky.feed.defs#postView',
+	uri: `at://${author.did}/app.bsky.feed.post/${rkey}`,
+	cid: 'bafyreidummy',
+	author: { ...author, labels: [], viewer: {} },
+	record: { $type: 'app.bsky.feed.post', text: `Post ${rkey}`, createdAt: date },
+	...(embed ? { embed } : {}),
+	labels: [],
+	indexedAt: date
+});
+/** A link card that names `who`'s post, as Bluesky attaches a page's records to it. */
+const cardFor = (who) => ({
+	$type: 'app.bsky.embed.external#view',
+	external: {
+		uri: `https://${who.handle.split('.')[0]}.example/a-post`,
+		title: `${who.displayName} writes`,
+		description: '',
+		thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${poster.did}/cardthumb`,
+		associatedRefs: [
+			{
+				$type: 'com.atproto.repo.strongRef',
+				cid: 'bafy',
+				uri: `at://${who.did}/site.standard.document/${RKEY}`
+			},
+			{ $type: 'com.atproto.repo.strongRef', cid: 'bafy', uri: publicationUri(who) }
+		]
+	}
+});
+
 const ADULT_ON = [
 	{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
 	{
@@ -621,5 +650,82 @@ test('a busy index is waited for; only a failed one is replaced by the sample', 
 		assert.deepEqual(down.errors, []);
 	} finally {
 		await down.browser.close();
+	}
+});
+
+test('a card for a post follows the post’s author, not only the account that shared it', async () => {
+	const { browser, page, state, errors } = await open({
+		posts: {
+			clean: post(poster, 'clean', cardFor(clean)),
+			hidden: post(poster, 'hidden', cardFor(hidden)),
+			gone: post(poster, 'gone', cardFor(gone)),
+			broken: post(poster, 'broken', cardFor(broken)),
+			adult: post(poster, 'adult', cardFor(adult))
+		},
+		signedIn: true,
+		prefs: ADULT_ON
+	});
+	const card = page.locator('[data-blog-link]');
+	try {
+		await page.goto(`${base}/profile/poster.test/post/clean`);
+		await page.locator('[data-blog-embed="card"]').waitFor();
+		assert.equal(await card.locator('a').getAttribute('href'), `/profile/clean.test/blog/${RKEY}`);
+		assert.ok(
+			picturesOf(state, clean).some((path) => path.includes(ICON)),
+			'no icon'
+		);
+
+		// Hidden, taken down, or not looked up: the ordinary link card, and nothing of theirs.
+		for (const who of [hidden, gone, broken]) {
+			await page.goto(`${base}/profile/poster.test/post/${who.handle.split('.')[0]}`);
+			await page.locator('[data-blog-embed="link"]').waitFor();
+			await settle(page);
+			assert.equal(await card.locator('a[href^="/profile/"]').count(), 0, who.handle);
+			assert.deepEqual(picturesOf(state, who), [], who.handle);
+		}
+		// Media covered behind a click the card does not have: the card without their pictures.
+		await page.goto(`${base}/profile/poster.test/post/adult`);
+		await page.locator('[data-blog-embed="plain"]').waitFor();
+		await settle(page);
+		assert.equal(await card.locator('img').count(), 0);
+		assert.deepEqual(picturesOf(state, adult), []);
+		await shot(page, 'card-without-pictures');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a card asks nothing until it is near the screen, and nothing again when seen again', async () => {
+	const feed = [
+		...Array.from({ length: 30 }, (_, index) => post(poster, `plain${index}`)),
+		post(poster, 'linked', cardFor(clean))
+	];
+	const { browser, page, state, errors } = await open({ feed, posts: { linked: feed.at(-1) } });
+	const reads = () => state.records.filter((read) => read.startsWith('clean.test:'));
+	try {
+		await page.goto(`${base}/profile/poster.test`);
+		await page.getByText('Post plain0').waitFor();
+		// The card is in the page, far below.
+		await page.locator('[data-blog-link]').waitFor({ state: 'attached' });
+		await page.waitForTimeout(1500);
+		assert.deepEqual(reads(), [], 'the author’s server was asked before the card was near');
+		assert.ok(!state.hosts.includes('slingshot.microcosm.blue'), 'the account was looked up early');
+
+		await page.locator('[data-blog-link]').scrollIntoViewIfNeeded();
+		await page.locator('[data-blog-embed="card"]').waitFor();
+		const first = reads().length;
+		assert.ok(first > 0);
+
+		// Seen again on another page of the app (the post's own): the post found is kept for the
+		// session, so the author's server is not asked a second time.
+		await page.getByText('Post linked').click();
+		await page.waitForURL(/\/post\/linked$/);
+		await page.locator('[data-blog-embed="card"]').waitFor();
+		await page.waitForTimeout(500);
+		assert.equal(reads().length, first, 'the author’s server was asked again');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
 	}
 });

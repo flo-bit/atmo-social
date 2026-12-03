@@ -189,7 +189,7 @@ type Linking = { linking_records?: { did?: string; rkey?: string }[] };
  * publication is whichever record gives that address as its own; when accounts disagree about
  * whose it is, nobody is believed and the link stays a link.
  */
-export async function findPost(link: BlogLink): Promise<LoadedPost | null> {
+async function lookUp(link: BlogLink): Promise<LoadedPost | null> {
 	if (link.actor !== undefined) return loadPost(link.actor, link.rkey);
 	const search = new URLSearchParams({
 		target: link.site,
@@ -218,6 +218,21 @@ export async function findPost(link: BlogLink): Promise<LoadedPost | null> {
 		if (!cursor) break;
 	}
 	return null;
+}
+
+const found = new Map<string, Promise<LoadedPost | null>>();
+/** `findPost`, once a session for each link: a card scrolled past again asks nothing. */
+export function findPost(link: BlogLink): Promise<LoadedPost | null> {
+	const key = link.site ? `${link.site}${link.path}` : `${link.actor}/${link.rkey}`;
+	let hit = found.get(key);
+	if (!hit) {
+		if (found.size > 500) found.clear();
+		hit = lookUp(link);
+		// A failure is asked about again; an answer, also "not a post", is kept.
+		hit.catch(() => found.get(key) === hit && found.delete(key));
+		found.set(key, hit);
+	}
+	return hit;
 }
 
 const pathOf = (post: LoadedPost) => (post.value as { path?: unknown } | null)?.path;
