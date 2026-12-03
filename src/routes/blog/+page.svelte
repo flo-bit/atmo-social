@@ -4,8 +4,8 @@
 	import PostRow from '#lib/apps/blog/PostRow.svelte';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { get } from '#lib/api.js';
-	import { profileUi } from '#lib/moderation.js';
+	import { loadAuthors } from '#lib/apps/blog/author.js';
+	import { listedPosts } from '#lib/apps/blog/moderation.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 
@@ -17,34 +17,18 @@
 
 	type Row = IndexedPost & { author?: string };
 
-	// The authors as the reader's account sees them: named, and left out when muted, blocked
-	// or labeled so. Without an answer the posts are listed as they came.
+	// Only posts whose author the app view answers for are listed, named as it names them.
+	// When it cannot be asked the list fails, with Try again: nothing is listed unchecked.
 	async function withAuthors(items: IndexedPost[]): Promise<Row[]> {
-		const dids = [...new Set(items.map((item) => item.post.did))];
-		const batches = Array.from({ length: Math.ceil(dids.length / 25) }, (_, index) =>
-			dids.slice(index * 25, index * 25 + 25)
-		);
-		const found = await Promise.all(
-			batches.map((actors) =>
-				get('app.bsky.actor.getProfiles', { actors }).then(
-					(result) => result.profiles,
-					() => []
-				)
-			)
-		);
-		const profiles = new Map(found.flat().map((profile) => [profile.did as string, profile]));
-		return items.flatMap((item) => {
-			const profile = profiles.get(item.post.did);
-			if (!profile) return [item];
-			if (profileUi(profile, 'list', session.moderation).filters.length) return [];
-			if (profile.viewer?.blocking || profile.viewer?.blockedBy) return [];
-			return [{ ...item, handle: profile.handle, author: profile.displayName || profile.handle }];
-		});
+		if (!items.length) return [];
+		const authors = await loadAuthors(items.map((item) => item.post.did));
+		return listedPosts(items, authors, session.moderation);
 	}
 
 	const list = (name: IndexList) =>
 		pager(
-			`blog:index:${name}`,
+			// Per reader: who is left out depends on whose moderation it is.
+			`blog:index:${session.did ?? ''}:${name}`,
 			() =>
 				new Pager<Row>(
 					async (cursor) => {

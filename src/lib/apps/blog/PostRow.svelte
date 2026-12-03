@@ -11,7 +11,8 @@
 		actor = post.did,
 		author,
 		publication = true,
-		inline
+		inline,
+		covered = false
 	}: {
 		post: BlogPost;
 		/** The author's handle, for a readable address. */
@@ -22,6 +23,8 @@
 		publication?: boolean;
 		/** The author's say over where their posts are shown, where the list knows it. */
 		inline?: Inline;
+		/** The author's pictures are covered: no cover. */
+		covered?: boolean;
 	} = $props();
 
 	let gate = $derived(labelGate(post.labels));
@@ -52,7 +55,7 @@
 				{#if publication}
 					<span class="min-w-0 truncate"
 						>{author && author !== post.publicationName
-							? `${author} in ${post.publicationName}`
+							? `${author} · ${post.publicationName}`
 							: post.publicationName}</span
 					>
 					<span aria-hidden="true">·</span>
@@ -64,7 +67,7 @@
 				{/if}
 			</span>
 		</span>
-		{#if post.cover && gate.action === 'allow'}
+		{#if post.cover && gate.action === 'allow' && !covered}
 			<img
 				src={imageUrl(post.did, post.cover, 'thumbnail')}
 				alt=""

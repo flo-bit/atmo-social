@@ -151,14 +151,11 @@ export async function loadPost(
 }
 
 /**
- * A post for the reader: with its cover's size, when the record holds a cover, so that the
- * title under it does not move when the image arrives. Waits a moment for that, not long.
+ * The size of a post's cover, so that the title under it does not move when the image
+ * arrives. Asked for only once the post may be shown: measuring loads the picture.
  */
-export async function loadReaderPost(actor: string, rkey: string) {
-	const loaded = await loadPost(actor, rkey);
-	if (!loaded?.post.cover) return loaded && { ...loaded, coverSize: undefined };
-	const sizes = await measureImages(loaded.post.did, [loaded.post.cover], 800);
-	return { ...loaded, coverSize: sizes[loaded.post.cover] as Dimensions | undefined };
+export async function coverSize(did: string, cid: string): Promise<Dimensions | null> {
+	return (await measureImages(did, [cid], 800))[cid] ?? null;
 }
 
 export type PostBody = { body: Body; sizes: Record<string, Dimensions> };

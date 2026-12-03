@@ -1,0 +1,625 @@
+// The blog app in a real browser against pnpm dev. Every request is mocked: authors' servers,
+// the app view, atmo.blog's index and the sample it falls back to. No real account or post is
+// read, and nothing is written.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
+/** With SCREENSHOTS=<folder>, the states the tests reach are saved there. */
+const shot = (page, name) =>
+	process.env.SCREENSHOTS
+		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
+		: undefined;
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const date = '2026-11-18T12:00:00.000Z';
+const person = (name, extra = {}) => ({
+	did: `did:plc:${name}`,
+	handle: `${name}.test`,
+	displayName: name[0].toUpperCase() + name.slice(1),
+	...extra
+});
+const alice = person('alice');
+const poster = person('poster');
+const clean = person('clean');
+const hidden = person('hidden');
+const noauth = person('noauth');
+const adult = person('adult');
+const muted = person('muted');
+const gone = person('gone');
+const broken = person('broken');
+const bridged = person('bridged', { handle: 'example.com.web.brid.gy' });
+const mirror = person('mirror');
+const people = [alice, poster, clean, hidden, noauth, adult, muted, gone, broken, bridged, mirror];
+const label = (who, val, src = LABELER) => ({ src, uri: who.did, val, cts: date });
+const labels = {
+	[hidden.did]: [label(hidden, '!hide')],
+	[noauth.did]: [label(noauth, '!no-unauthenticated', noauth.did)],
+	[adult.did]: [label(adult, 'porn')]
+};
+const viewers = { [muted.did]: { muted: true } };
+const find = (id) => people.find((who) => who.did === id || who.handle === id);
+const profileOf = (id) => {
+	const who = find(id);
+	return who && { ...who, labels: labels[who.did] ?? [], viewer: viewers[who.did] ?? {} };
+};
+
+const COVER = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
+const INSIDE = 'bafkreibmowpffr6mk4p5r7nsnalpafawjig4aqe3wmhqiiyvthub3whruq';
+const ICON = 'bafkreiefnl6obbto2bm3ucu3tujf77bs6yej43p5756qgawaeismht7l4i';
+const blob = (cid) => ({ $type: 'blob', ref: { $link: cid }, mimeType: 'image/png', size: 10 });
+const RKEY = '3kdocaaaaaaaa';
+const OWN = '3kownaaaaaaaa';
+const site = (who) => `https://${who.handle.split('.')[0]}.leaflet.pub`;
+const publicationUri = (who, rkey = '3pub') => `at://${who.did}/site.standard.publication/${rkey}`;
+const leafletBlock = (block) => ({ $type: 'pub.leaflet.pages.linearDocument#block', block });
+const body = (who) => `Body text of ${who.displayName}`;
+/** A Leaflet post with a cover and a picture in its text. */
+const document = (who, { content = true } = {}) => ({
+	$type: 'site.standard.document',
+	site: publicationUri(who),
+	path: `/${RKEY}`,
+	title: `${who.displayName} writes`,
+	description: `Opening of ${who.displayName}`,
+	publishedAt: date,
+	coverImage: blob(COVER),
+	...(content
+		? {
+				textContent: body(who),
+				content: {
+					$type: 'pub.leaflet.content',
+					pages: [
+						{
+							$type: 'pub.leaflet.pages.linearDocument',
+							blocks: [
+								leafletBlock({
+									$type: 'pub.leaflet.blocks.text',
+									plaintext: body(who),
+									facets: []
+								}),
+								leafletBlock({
+									$type: 'pub.leaflet.blocks.image',
+									image: blob(INSIDE),
+									aspectRatio: { width: 1600, height: 900 },
+									alt: ''
+								})
+							]
+						}
+					]
+				}
+			}
+		: {})
+});
+const publication = (who) => ({
+	$type: 'site.standard.publication',
+	name: `${who.displayName}'s notes`,
+	url: site(who),
+	icon: blob(ICON)
+});
+/** One written on atmo.blog, in the account's second publication. */
+const ownUrl = (who) => `https://atmo.blog/profile/${who.did}/publication/3own`;
+const ownPublication = (who) => ({
+	$type: 'site.standard.publication',
+	name: `${who.displayName} on atmo.blog`,
+	url: ownUrl(who)
+});
+const ownDocument = (who, { content = true } = {}) => ({
+	$type: 'site.standard.document',
+	site: publicationUri(who, '3own'),
+	path: `/article/${OWN}`,
+	title: `${who.displayName} in Markdown`,
+	publishedAt: date,
+	...(content
+		? { content: { $type: 'blog.atmo.content.markdown', text: `Markdown of ${who.displayName}` } }
+		: {})
+});
+/** As atmo.blog's index lists it: no content, with its publication. */
+const indexed = (who, own = false) => ({
+	uri: `at://${who.did}/site.standard.document/${own ? OWN : RKEY}`,
+	cid: 'bafyreidummy',
+	did: who.did,
+	collection: 'site.standard.document',
+	rkey: own ? OWN : RKEY,
+	time_us: 1,
+	value: own ? ownDocument(who, { content: false }) : document(who, { content: false }),
+	recommendsCount: 3,
+	publication: {
+		did: who.did,
+		collection: 'site.standard.publication',
+		rkey: own ? '3own' : '3pub',
+		time_us: 1,
+		value: own ? ownPublication(who) : publication(who)
+	}
+});
+
+const ADULT_ON = [
+	{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
+	{
+		$type: 'app.bsky.actor.defs#contentLabelPref',
+		label: 'porn',
+		visibility: 'warn',
+		labelerDid: LABELER
+	}
+];
+const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
+
+async function login() {
+	const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+		'sign',
+		'verify'
+	]);
+	return {
+		value: {
+			dpopKey: { ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), alg: 'ES256' },
+			info: {
+				sub: alice.did,
+				aud: 'https://alice.pds.fixture.invalid',
+				server: {
+					issuer: 'https://as.fixture.invalid',
+					authorization_endpoint: 'https://as.fixture.invalid/authorize',
+					pushed_authorization_request_endpoint: 'https://as.fixture.invalid/par',
+					revocation_endpoint: 'https://as.fixture.invalid/revoke',
+					token_endpoint: 'https://as.fixture.invalid/token'
+				}
+			},
+			token: {
+				scope: 'atproto transition:generic transition:chat.bsky',
+				type: 'DPoP',
+				access: 'TEST-ONLY-access-alice',
+				refresh: 'TEST-ONLY-refresh-alice',
+				expires_at: Date.now() + 3600_000
+			}
+		},
+		expiresAt: null,
+		revision: 1
+	};
+}
+
+/**
+ * A browser with everything mocked. `state` can be changed while it runs:
+ * `failProfile` (DIDs whose lookup answers 500), `failProfiles` (the batch lookup),
+ * `index` ('ok', 'busy' or 'down'), `listed` (who atmo.blog's index lists).
+ */
+async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...initial } = {}) {
+	const browser = await chromium.launch();
+	const context = await browser.newContext({
+		viewport: { width: 1200, height: 900 },
+		serviceWorkers: 'block'
+	});
+	const state = {
+		failProfile: [broken.did],
+		failProfiles: false,
+		index: 'ok',
+		listed: [clean],
+		sample: [],
+		/** Requests: pictures on Bluesky's CDN, record reads from authors' servers, and the rest by host. */
+		images: [],
+		records: [],
+		hosts: [],
+		...initial
+	};
+	const json = (route, value, status = 200, headers = {}) =>
+		route.fulfill({
+			status,
+			contentType: 'application/json',
+			headers: {
+				'access-control-allow-origin': '*',
+				'access-control-expose-headers': '*',
+				...headers
+			},
+			body: JSON.stringify(value)
+		});
+	await context.route(/^https:\/\//, async (route) => {
+		const url = new URL(route.request().url());
+		const nsid = url.pathname.split('/').at(-1);
+		state.hosts.push(url.hostname);
+		if (url.hostname === 'cdn.bsky.app') {
+			state.images.push(decodeURIComponent(url.pathname));
+			return route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
+		}
+		if (url.hostname === 'atmo.blog') {
+			if (state.index === 'busy')
+				return json(route, { error: 'RateLimitExceeded' }, 429, { 'retry-after': '30' });
+			if (state.index === 'down') return json(route, { error: 'InternalServerError' }, 500);
+			const records = state.listed.flatMap((who) =>
+				who === clean ? [indexed(who), indexed(who, true)] : [indexed(who)]
+			);
+			return json(route, {
+				records,
+				profiles: state.listed.map((who) => ({ did: who.did, handle: who.handle }))
+			});
+		}
+		if (url.hostname === 'ufos-api.microcosm.blue')
+			return json(
+				route,
+				state.sample.map((who) => ({
+					did: alice.did,
+					collection: 'site.standard.graph.recommend',
+					rkey: '3rec',
+					record: { document: `at://${who.did}/site.standard.document/${RKEY}` }
+				}))
+			);
+		if (nsid === 'com.bad-example.identity.resolveMiniDoc') {
+			const who = find(url.searchParams.get('identifier'));
+			if (!who) return json(route, { error: 'NotFound' }, 404);
+			return json(route, {
+				did: who.did,
+				handle: who.handle,
+				pds: who === bridged ? 'https://atproto.brid.gy' : 'https://pds.fixture.invalid'
+			});
+		}
+		if (nsid === 'com.atproto.repo.getRecord') {
+			const who = find(url.searchParams.get('repo'));
+			const collection = url.searchParams.get('collection');
+			const rkey = url.searchParams.get('rkey');
+			state.records.push(`${who?.handle}:${collection}`);
+			const value =
+				collection === 'site.standard.document'
+					? rkey === OWN
+						? ownDocument(who)
+						: document(who)
+					: collection === 'site.standard.publication'
+						? rkey === '3own'
+							? ownPublication(who)
+							: publication(who)
+						: undefined;
+			if (!who || !value) return json(route, { error: 'RecordNotFound' }, 400);
+			return json(route, { uri: `at://${who.did}/${collection}/${rkey}`, cid: 'bafy', value });
+		}
+		if (nsid === 'com.atproto.repo.listRecords') {
+			const who = find(url.searchParams.get('repo'));
+			const collection = url.searchParams.get('collection');
+			state.records.push(`${who?.handle}:list:${collection}`);
+			const record = (rkey, value) => ({
+				uri: `at://${who.did}/${collection}/${rkey}`,
+				cid: 'bafy',
+				value
+			});
+			if (collection === 'site.standard.publication' && who !== mirror)
+				return json(route, { records: [record('3pub', publication(who))] });
+			if (collection === 'site.standard.document')
+				return json(route, { records: [record(RKEY, document(who))] });
+			return json(route, { records: [] });
+		}
+		if (nsid === 'com.atproto.repo.describeRepo') {
+			const who = find(url.searchParams.get('repo'));
+			return json(route, {
+				collections: [
+					'app.bsky.feed.post',
+					'site.standard.document',
+					...(who === mirror ? [] : ['site.standard.publication'])
+				]
+			});
+		}
+		if (url.hostname === 'plc.directory')
+			return json(route, {
+				service: [{ id: '#atproto_pds', serviceEndpoint: 'https://pds.fixture.invalid' }]
+			});
+		if (nsid === 'app.bsky.actor.getProfile') {
+			const who = find(url.searchParams.get('actor'));
+			if (who === gone)
+				return json(
+					route,
+					{ error: 'AccountTakedown', message: 'Account has been taken down' },
+					400
+				);
+			if (who && state.failProfile.includes(who.did))
+				return json(route, { error: 'InternalServerError', message: 'Internal Server Error' }, 500);
+			return json(route, profileOf(who?.did) ?? poster);
+		}
+		if (nsid === 'app.bsky.actor.getProfiles') {
+			if (state.failProfiles) return json(route, { error: 'InternalServerError' }, 500);
+			// As the app view does: accounts it has taken down are simply not in the answer.
+			const profiles = url.searchParams
+				.getAll('actors')
+				.filter((did) => did !== gone.did)
+				.map(profileOf)
+				.filter(Boolean);
+			return json(route, { profiles });
+		}
+		if (nsid === 'app.bsky.feed.getPostThread') {
+			const rkey = url.searchParams.get('uri').split('/').at(-1);
+			return json(route, {
+				thread: { $type: 'app.bsky.feed.defs#threadViewPost', post: posts[rkey], replies: [] }
+			});
+		}
+		if (nsid === 'app.bsky.feed.getAuthorFeed')
+			return json(route, { feed: feed.map((entry) => ({ post: entry })) });
+		if (nsid === 'com.atproto.identity.resolveHandle')
+			return json(route, { did: find(url.searchParams.get('handle'))?.did ?? poster.did });
+		if (nsid === 'app.bsky.actor.getPreferences') return json(route, { preferences: prefs });
+		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
+		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
+		if (nsid === 'chat.bsky.convo.getUnreadCounts') return json(route, { unreadAcceptedConvos: 0 });
+		return json(route, {});
+	});
+	const errors = [];
+	const page = await context.newPage();
+	page.on('pageerror', (error) => errors.push(String(error)));
+	await page.goto(`${base}/favicon.svg`);
+	const stored = signedIn ? await login() : null;
+	await page.evaluate((stored) => {
+		if (!stored) return;
+		localStorage.setItem('atcute-oauth:version', '2');
+		localStorage.setItem(`atcute-oauth:sessions:did:plc:alice`, JSON.stringify(stored));
+		localStorage.setItem('atproto-current-login', 'did:plc:alice');
+	}, stored);
+	return { browser, page, state, errors };
+}
+
+const reader = (who, rkey = RKEY) => `${base}/profile/${who.handle}/blog/${rkey}`;
+/** Pictures of `who` asked of the CDN: cover, pictures in the text, icon. */
+const picturesOf = (state, who) =>
+	state.images.filter((path) => path.includes(who.did) && !path.includes('cardthumb'));
+const settle = (page) => page.waitForTimeout(700);
+/** Nothing of the post is on the page: no text, no title, no picture, no way to show it. */
+async function nothingShown(page, state, who) {
+	await settle(page);
+	const text = await page.locator('main').innerText();
+	assert.ok(!text.includes(body(who)), 'the text is shown');
+	assert.ok(!text.includes(`Opening of ${who.displayName}`), 'the opening is shown');
+	assert.equal(await page.locator('main article').count(), 0, 'the article is drawn');
+	assert.deepEqual(picturesOf(state, who), [], 'pictures were asked for');
+	assert.equal(
+		await page.getByRole('button', { name: /^Show/ }).count(),
+		0,
+		'there is a Show button'
+	);
+}
+
+test('the reader shows a post once its author is known, with its pictures and its own address', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(reader(clean));
+		await page.getByText(body(clean)).waitFor();
+		assert.equal(await page.locator('[data-blog-post]').getAttribute('data-blog-post'), 'shown');
+		assert.match(await page.locator('article h1').innerText(), /Clean writes/);
+		assert.ok(
+			picturesOf(state, clean).some((path) => path.includes(COVER)),
+			'no cover'
+		);
+		assert.ok(
+			picturesOf(state, clean).some((path) => path.includes(INSIDE)),
+			'no picture in the text'
+		);
+		assert.equal(
+			await page.getByRole('link', { name: /Read on clean\.leaflet\.pub/ }).getAttribute('href'),
+			`${site(clean)}/${RKEY}`
+		);
+		// One written on atmo.blog: its address is its publication's plus the document's path.
+		await page.goto(reader(clean, OWN));
+		await page.getByText('Markdown of Clean').waitFor();
+		assert.equal(
+			await page.getByRole('link', { name: /Read on atmo\.blog/ }).getAttribute('href'),
+			`${ownUrl(clean)}/article/${OWN}`
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the reader has no way past !hide, or past !no-unauthenticated when signed out', async () => {
+	for (const signedIn of [false, true]) {
+		const { browser, page, state, errors } = await open({ signedIn });
+		try {
+			await page.goto(reader(hidden));
+			await page.getByText('Hidden by moderators').waitFor();
+			await nothingShown(page, state, hidden);
+			await shot(page, 'reader-hidden');
+
+			await page.goto(reader(noauth));
+			if (signedIn) {
+				// Signed in, that label asks for nothing.
+				await page.getByText(body(noauth)).waitFor();
+			} else {
+				await page.getByText('Sign-in required').waitFor();
+				await nothingShown(page, state, noauth);
+			}
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+});
+
+test('a taken-down author, or one who cannot be looked up, shows nothing', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(reader(gone));
+		await page.getByText('This post is not available').waitFor();
+		await nothingShown(page, state, gone);
+
+		// The lookup fails: an error and Try again, nothing of the post.
+		await page.goto(reader(broken));
+		await page.getByRole('button', { name: 'Try again' }).waitFor();
+		assert.equal(await page.locator('[data-blog-post]').getAttribute('data-blog-post'), 'unknown');
+		await settle(page);
+		assert.ok(!(await page.locator('main').innerText()).includes(body(broken)));
+		assert.equal(await page.locator('main article').count(), 0);
+		assert.deepEqual(picturesOf(state, broken), []);
+		await shot(page, 'reader-author-unknown');
+
+		// Once it answers, the post is shown.
+		state.failProfile = [];
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByText(body(broken)).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('an adult-labelled author’s pictures are never loaded uncovered', async () => {
+	// Signed out, and signed in with adult content off: those pictures have no Show.
+	for (const signedIn of [false, true]) {
+		const { browser, page, state, errors } = await open({ signedIn });
+		try {
+			await page.goto(reader(adult));
+			await page.getByText('Adult content').waitFor();
+			await nothingShown(page, state, adult);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+	// Adult content on: one Show, and nothing is asked for before it.
+	const { browser, page, state, errors } = await open({ signedIn: true, prefs: ADULT_ON });
+	try {
+		await page.goto(reader(adult));
+		const show = page.getByRole('button', { name: 'Show' });
+		await show.waitFor();
+		await page.getByText('Adult content').waitFor();
+		await settle(page);
+		assert.deepEqual(picturesOf(state, adult), []);
+		assert.equal(await page.locator('main article').count(), 0);
+		await shot(page, 'reader-show');
+		await show.click();
+		await page.getByText(body(adult)).waitFor();
+		assert.ok(picturesOf(state, adult).some((path) => path.includes(COVER)));
+
+		// A muted author: behind a click that names the mute.
+		await page.goto(reader(muted));
+		await page.getByText('Muted account').waitFor();
+		await settle(page);
+		assert.deepEqual(picturesOf(state, muted), []);
+		await page.getByRole('button', { name: 'Show' }).click();
+		await page.getByText(body(muted)).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the profile section follows the account’s moderation, and needs a publication', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		// A clean account: its posts, with covers.
+		await page.goto(`${base}/profile/clean.test`);
+		await page.getByRole('radio', { name: 'Blog' }).click();
+		await page.getByText('Clean writes').waitFor();
+		await settle(page);
+		assert.ok(picturesOf(state, clean).some((path) => path.includes(COVER)));
+
+		// Adult-labelled, signed out: a notice, and nothing read from their server.
+		await page.goto(`${base}/profile/adult.test`);
+		await page.getByRole('radio', { name: 'Blog' }).click();
+		await page.locator('[data-blog-gate="hidden"]').waitFor();
+		await settle(page);
+		assert.equal(await page.getByText('Adult writes').count(), 0);
+		assert.deepEqual(picturesOf(state, adult), []);
+		assert.deepEqual(
+			state.records.filter((read) => read.startsWith('adult.test:')),
+			[]
+		);
+
+		// Only mirrored documents, no publication: Blog is not offered.
+		await page.goto(`${base}/profile/mirror.test`);
+		await page.getByText('@mirror.test').first().waitFor();
+		await page.waitForTimeout(1500);
+		assert.equal(await page.getByRole('radio', { name: 'Blog' }).count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+	// Adult content on: the posts are listed, without their covers or the publication's icon.
+	const second = await open({ signedIn: true, prefs: ADULT_ON });
+	try {
+		await second.page.goto(`${base}/profile/adult.test`);
+		await second.page.getByRole('radio', { name: 'Blog' }).click();
+		await second.page.getByText('Adult writes').waitFor();
+		await second.page.getByRole('tab', { name: 'Publications' }).click();
+		await second.page.getByText("Adult's notes").waitFor();
+		await settle(second.page);
+		await shot(second.page, 'profile-covered-publications');
+		assert.deepEqual(picturesOf(second.state, adult), []);
+		assert.deepEqual(second.errors, []);
+	} finally {
+		await second.browser.close();
+	}
+});
+
+test('the Blog page lists only authors the app view answered for', async () => {
+	const { browser, page, state, errors } = await open({
+		listed: [clean, gone, hidden, muted, adult, bridged]
+	});
+	const rows = page.locator('a.group\\/post');
+	try {
+		await page.goto(`${base}/blog`);
+		await rows.first().waitFor();
+		await settle(page);
+		const titles = await rows.locator('span.font-semibold').allInnerTexts();
+		assert.deepEqual(titles.sort(), ['Clean in Markdown', 'Clean writes']);
+		await shot(page, 'blog-page-listed');
+		for (const who of [gone, hidden, muted, adult, bridged])
+			assert.deepEqual(picturesOf(state, who), [], `${who.handle}: pictures asked for`);
+		// A row leads to the reader, which reads the text from the author's own server: the
+		// listing carries none.
+		const hrefs = await rows.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+		assert.ok(hrefs.includes(`/profile/clean.test/blog/${OWN}`), hrefs.join(' '));
+		await page.locator(`a[href="/profile/clean.test/blog/${OWN}"]`).click();
+		await page.getByText('Markdown of Clean').waitFor();
+		assert.ok(state.records.includes('clean.test:site.standard.document'));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the Blog page lists nothing when authors cannot be looked up', async () => {
+	const { browser, page, state, errors } = await open({
+		listed: [clean, hidden],
+		failProfiles: true
+	});
+	try {
+		await page.goto(`${base}/blog`);
+		await page.getByRole('button', { name: 'Try again' }).waitFor();
+		await settle(page);
+		assert.equal(await page.locator('a.group\\/post').count(), 0);
+		assert.deepEqual(picturesOf(state, clean), []);
+		state.failProfiles = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByText('Clean writes').waitFor();
+		assert.equal(await page.getByText('Hidden writes').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a busy index is waited for; only a failed one is replaced by the sample', async () => {
+	const busy = await open({ index: 'busy', sample: [clean] });
+	try {
+		await busy.page.goto(`${base}/blog`);
+		await busy.page.getByText('Too many requests').waitFor();
+		await busy.page.getByRole('button', { name: 'Try again' }).waitFor();
+		await settle(busy.page);
+		assert.ok(!busy.state.hosts.includes('ufos-api.microcosm.blue'), 'the sample was asked');
+		await shot(busy.page, 'blog-index-busy');
+		// Trying again before the time it named sends nothing.
+		const asked = busy.state.hosts.filter((host) => host === 'atmo.blog').length;
+		await busy.page.getByRole('button', { name: 'Try again' }).click();
+		await settle(busy.page);
+		assert.equal(busy.state.hosts.filter((host) => host === 'atmo.blog').length, asked);
+		assert.deepEqual(busy.errors, []);
+	} finally {
+		await busy.browser.close();
+	}
+	// Down: the sample stands in, filtered the same way, bridged accounts refused.
+	const down = await open({ index: 'down', sample: [clean, hidden, gone, bridged] });
+	try {
+		await down.page.goto(`${base}/blog`);
+		await down.page.getByText('Clean writes').waitFor();
+		await settle(down.page);
+		assert.deepEqual(await down.page.locator('a.group\\/post span.font-semibold').allInnerTexts(), [
+			'Clean writes'
+		]);
+		assert.deepEqual(
+			down.state.records.filter((read) => read.startsWith('example.com.web.brid.gy:')),
+			[]
+		);
+		assert.deepEqual(down.errors, []);
+	} finally {
+		await down.browser.close();
+	}
+});

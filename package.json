@@ -32,6 +32,7 @@
 		"oauth:registry": "node scripts/local-dep.mjs oauth registry",
 		"test:accounts": "node --test scripts/test-accounts.mjs",
 		"test:streamplace": "node --test scripts/test-streamplace.mjs",
+		"test:blog": "node --test scripts/test-blog.mjs",
 		"test:pwa": "node --test scripts/test-pwa.mjs"
 	},
 	"devDependencies": {

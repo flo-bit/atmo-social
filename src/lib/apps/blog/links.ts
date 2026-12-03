@@ -127,3 +127,18 @@ export function resolveExternalHref(
 		return undefined;
 	}
 }
+
+/**
+ * The in-app path for a link to bsky.app, whose profile and post paths are this app's too.
+ * Nothing else there has a page here (its settings, its feeds index, …).
+ */
+export function staysHere(href: string): string | undefined {
+	try {
+		const url = new URL(href);
+		return url.origin === 'https://bsky.app' && /^\/profile\/[^/]+/.test(url.pathname)
+			? url.pathname + url.search
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}

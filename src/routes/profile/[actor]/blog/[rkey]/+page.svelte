@@ -2,57 +2,61 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Avatar, Button, defaultLinkEmbeds } from '@atmo-dev/kit';
-	import { ArticleView, PublicationIcon, imageCid } from '@atmo-dev/kit/articles';
+	import { ArticleView, PublicationIcon, imageCid, publicationUrl } from '@atmo-dev/kit/articles';
 	import { linkEmbeds } from '#lib/apps/index.js';
-	import { loadBody, loadReaderPost } from '#lib/apps/blog/api.js';
+	import { coverSize, loadBody, loadPost } from '#lib/apps/blog/api.js';
+	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
 	import { COVER_SIZES, blobImage, firstImage, imageUrl } from '#lib/apps/blog/images.js';
-	import { hostOf } from '#lib/apps/blog/links.js';
-	import { labelGate, showsText } from '#lib/apps/blog/records.js';
+	import { hostOf, staysHere } from '#lib/apps/blog/links.js';
+	import { blogVerdict, revealed } from '#lib/apps/blog/moderation.js';
+	import { showsText } from '#lib/apps/blog/records.js';
 	import MathStyles from '#lib/apps/blog/MathStyles.svelte';
 	import StandardBody from '#lib/apps/blog/StandardBody.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
-	import { profileUi } from '#lib/moderation.js';
-	import { profileQuery } from '#lib/prefetch.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { postHref, profileHref } from '#lib/util/uri.js';
 
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
-	let loaded = $derived(query(`blog:post:${actor}/${rkey}`, () => loadReaderPost(actor, rkey)));
+	let loaded = $derived(query(`blog:post:${actor}/${rkey}`, () => loadPost(actor, rkey)));
 	let data = $derived(loaded.data);
 	let post = $derived(data?.post);
 	let publication = $derived(data?.publication);
 	let site = $derived(post ? hostOf(post.url) : '');
+
+	// The author as the app view answers for this reader. Nothing of the post is shown, and
+	// none of its pictures asked for, before that is known; a lookup that failed is not known.
+	let lookup = $derived(data ? query(...authorQuery(data.post.did)) : undefined);
+	let author = $derived(lookup?.data ?? undefined);
+	let verdict = $derived(
+		blogVerdict(lookup ? authorOf(lookup) : undefined, session.moderation, post?.labels, post?.did)
+	);
+	let clicked = $derived.by(() => (void rkey, false));
+	let open = $derived(revealed(verdict, clicked));
+	let handle = $derived(author?.handle ?? data?.account.handle ?? post?.did ?? actor);
+
 	// The author's opt-out and the format decide whether the text is shown at all.
 	let shown = $derived(!!data && showsText(data.post, data.inline));
 	let text = $derived(
-		data && shown ? query(`blog:body:${data.post.did}/${rkey}`, () => loadBody(data)) : undefined
+		data && open && shown
+			? query(`blog:body:${data.post.did}/${rkey}`, () => loadBody(data))
+			: undefined
 	);
 	let body = $derived(text?.data?.body);
 	let sizes = $derived(text?.data?.sizes ?? {});
-
-	let profile = $derived(data ? query(...profileQuery(data.post.did)) : undefined);
-	let author = $derived(profile?.data);
-	let handle = $derived(author?.handle ?? data?.account.handle ?? post?.did ?? actor);
-	let blocked = $derived(!!author?.viewer?.blocking || !!author?.viewer?.blockedBy);
-
-	// What the author declared about the post, and what the reader's moderation says of them.
-	let gate = $derived.by(() => {
-		const own = labelGate(post?.labels ?? []);
-		if (own.action !== 'allow' || !author) return own;
-		const ui = profileUi(author, 'view', session.moderation);
-		return ui.blurs.length || ui.alerts.length
-			? { action: 'warn' as const, reasons: ['This account is labeled'] }
-			: own;
-	});
-	let revealed = $derived.by(() => (void rkey, false));
+	// Measuring the cover loads it, so that waits for the verdict too.
+	let measured = $derived(
+		post?.cover && open
+			? query(`blog:cover:${post.did}/${post.cover}`, () => coverSize(post.did, post.cover!))
+			: undefined
+	);
 
 	// The cover is what is seen first: it loads first.
 	let cover = $derived(
-		post?.cover
-			? blobImage(post.did, post.cover, data?.coverSize, {
+		post?.cover && open && measured?.data !== undefined
+			? blobImage(post.did, post.cover, measured.data ?? undefined, {
 					sizes: COVER_SIZES,
 					loading: 'eager',
 					fetchpriority: 'high'
@@ -75,27 +79,40 @@
 	// Links on their own line as what they point to: this app's, then the kit's.
 	const embeds = [...linkEmbeds, ...defaultLinkEmbeds];
 
-	// Mentions and embedded posts link to bsky.app, whose paths are this app's too.
+	// Mentions and embedded posts link to bsky.app, whose profile paths are this app's too.
 	function stay(event: MouseEvent) {
 		const link = (event.target as Element | null)?.closest?.('a[href^="https://bsky.app/"]');
 		if (!(link instanceof HTMLAnchorElement) || event.metaKey || event.ctrlKey || event.shiftKey)
 			return;
+		const here = staysHere(link.href);
+		if (!here) return;
 		event.preventDefault();
-		const url = new URL(link.href);
-		void goto(url.pathname + url.search);
+		void goto(here);
 	}
 </script>
 
-<PageHeader title={post?.publicationName ?? 'Blog'} />
+<PageHeader title={(open && post?.publicationName) || 'Blog'} />
 
 {#if data && post && publication}
-	<div class="mx-auto w-full max-w-2xl px-5 pt-8 pb-24 sm:px-6 sm:pt-12">
-		{#if gate.action === 'hide' || blocked}
-			<p class="py-16 text-center text-sm muted">This post is not available.</p>
-		{:else if gate.action === 'warn' && !revealed}
-			<h1 class="text-2xl font-semibold tracking-tight text-balance">{post.title}</h1>
-			<p class="mt-2 muted">{gate.reasons.join(', ')}</p>
-			<Button class="mt-5" onclick={() => (revealed = true)}>Show post</Button>
+	<div
+		class="mx-auto w-full max-w-2xl px-5 pt-8 pb-24 sm:px-6 sm:pt-12"
+		data-blog-post={verdict.state}
+	>
+		{#if verdict.state === 'pending'}
+			<Spinner class="pt-16" />
+		{:else if verdict.state === 'unknown'}
+			<!-- Without the author's moderation nothing is shown. -->
+			<div class="flex flex-col items-center gap-4 py-16 text-center">
+				<p class="text-sm muted">Could not load this post</p>
+				<Button variant="secondary" onclick={() => lookup?.reload()}>Try again</Button>
+			</div>
+		{:else if verdict.state === 'hidden'}
+			<p class="py-16 text-center text-sm muted">{verdict.reason}</p>
+		{:else if !open}
+			<div class="flex flex-col items-center gap-3 py-16 text-center">
+				<p class="text-sm muted">{verdict.warning}</p>
+				<Button variant="secondary" size="sm" onclick={() => (clicked = true)}>Show</Button>
+			</div>
 		{:else}
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div onclick={stay}>
@@ -112,7 +129,7 @@
 					{#snippet byline()}
 						<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
 							<a
-								href={publication.url ?? post.url}
+								href={publication.url ?? publicationUrl(post.did, publication.rkey)}
 								target="_blank"
 								rel="noopener noreferrer"
 								class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
