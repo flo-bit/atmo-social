@@ -32,11 +32,58 @@ export const installs = new TileInstalls({
 	notify: toast
 });
 
+/**
+ * Authors asked for at about the same time, as the icons of a library come near together:
+ * one `getProfiles` for every 25 of them rather than a request each. An account the app view
+ * does not return is a failed lookup, as `getProfile` would have answered, and stays covered.
+ */
+type Waiting = { resolve: (profile: Profile) => void; reject: (error: unknown) => void };
+let batch: { account: string | null; asked: Map<string, Waiting[]> } | null = null;
+function lookUp(did: string): Promise<Profile> {
+	if (!batch) {
+		const next = (batch = { account: session.did, asked: new Map() });
+		setTimeout(() => {
+			batch = null;
+			void askFor(next);
+		});
+	}
+	const { asked } = batch;
+	return new Promise((resolve, reject) =>
+		asked.set(did, [...(asked.get(did) ?? []), { resolve, reject }])
+	);
+}
+async function askFor({ account, asked }: NonNullable<typeof batch>) {
+	const all = [...asked];
+	const parts = Array.from({ length: Math.ceil(all.length / 25) }, (_, index) =>
+		all.slice(index * 25, index * 25 + 25)
+	);
+	await Promise.all(
+		parts.map(async (part) => {
+			const settle = (found: Map<string, Profile> | null, error?: unknown) => {
+				for (const [did, waiting] of part)
+					for (const one of waiting) {
+						const profile = found?.get(did);
+						if (profile) one.resolve(profile);
+						else one.reject(error ?? new Error('The author’s account is unavailable.'));
+					}
+			};
+			// Answered for the reader who asked, or not at all.
+			if (session.did !== account) return settle(null, new Error('Signed in as someone else'));
+			try {
+				const { profiles } = await get('app.bsky.actor.getProfiles', {
+					actors: part.map(([did]) => did as `did:${string}:${string}`)
+				});
+				settle(new Map(profiles.map((profile) => [profile.did, profile])));
+			} catch (error) {
+				settle(null, error);
+			}
+		})
+	);
+}
+
 /** A mini-app's author as the app view answers for this reader: the lookup a tile card makes. */
 export const authorQuery = (did: string) =>
-	query(`tile-author:${session.did ?? ''}:${did}`, () =>
-		get('app.bsky.actor.getProfile', { actor: did })
-	);
+	query(`tile-author:${session.did ?? ''}:${did}`, () => lookUp(did));
 
 /** Whether an author's mini-app may run. A block or mute made in this session counts at once. */
 export function authorVerdict(data: Profile | undefined): TileVerdict {
@@ -136,8 +183,9 @@ export class TileView {
 		this.#again++;
 	}
 	get #pictures() {
-		// Under a warning there is no cover to click through here, so there is no picture.
-		return !this.verdict.warning && tilePicture(this.verdict, true);
+		// Under a warning there is no cover to click through here, so there is no picture; and
+		// none before the reader's own label preferences are in.
+		return session.prefsReady && !this.verdict.warning && tilePicture(this.verdict, true);
 	}
 	get icon() {
 		const { info } = this;
@@ -158,13 +206,21 @@ export class TileView {
 /**
  * The mini-app the reader has just opened from their library: its page starts it, once. Any
  * other way of arriving there (a link, a reload, Back) shows its card with Play.
+ *
+ * The press is taken by the page it leads to as that page opens (`takeOpened`), and forgotten
+ * when the library is left for anywhere else (`forgetOpened`): a press whose page never came
+ * does not start the mini-app when it is reached some other way later.
  */
-const opened = { uri: '', at: 0 };
-export function openTile(uri: string) {
-	Object.assign(opened, { uri, at: Date.now() });
+let opened: { uri: string; rkey: string; at: number } | undefined;
+export function openTile(pointer: TilePointer) {
+	opened = { uri: pointer.uri, rkey: pointer.rkey, at: Date.now() };
 }
-export function takeOpened(uri: string) {
-	const mine = opened.uri === uri && Date.now() - opened.at < 10_000;
-	opened.uri = '';
-	return mine;
+/** On opening the page of the mini-app with this key: the one opened from the library, if any. */
+export function takeOpened(rkey: string): string | undefined {
+	const uri = opened?.rkey === rkey && Date.now() - opened.at < 10_000 ? opened.uri : undefined;
+	opened = undefined;
+	return uri;
+}
+export function forgetOpened() {
+	opened = undefined;
 }

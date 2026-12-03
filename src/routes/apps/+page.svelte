@@ -1,15 +1,20 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { Button } from '@atmo-dev/kit';
 	import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 	import LibraryTile from '#lib/apps/tiles/LibraryTile.svelte';
-	import { installs } from '#lib/apps/tiles/library.svelte.js';
+	import { forgetOpened, installs } from '#lib/apps/tiles/library.svelte.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SignedOut from '#lib/components/SignedOut.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { session } from '#lib/state/session.svelte.js';
 	import { onPullRefresh } from '#lib/state/ui.svelte.js';
 
+	// A mini-app pressed here starts on its page; leaving for anywhere else forgets the press.
+	beforeNavigate(({ to }) => {
+		if (to?.route.id !== '/profile/[actor]/app/[rkey]') forgetOpened();
+	});
 	// The mini-apps the account has installed, here or on mu: the same records.
 	$effect(() => {
 		if (!session.did) return;

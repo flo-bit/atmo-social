@@ -86,6 +86,25 @@
 	// nor with the Mini-apps app switched off, when there is no library to find it in.
 	let installable = $derived(install && verdict.playable && isAppOn(settings.appsOff, tiles));
 	let running = $state(false);
+	// The button sits on the line that names the author, wherever that is in the card: Kit
+	// may add a line under it (why the mini-app could not start). At the card's foot if the line
+	// cannot be found. Centred on the line's text, which ends the line: 7px above its bottom.
+	let frame = $state<HTMLElement>();
+	let top = $state<number>();
+	$effect(() => {
+		const node = frame;
+		if (!node || !installable || running) return;
+		const place = () => {
+			const credit = node.querySelector<HTMLElement>('[data-tile] span.border-t');
+			top = credit
+				? credit.getBoundingClientRect().bottom - node.getBoundingClientRect().top - 7 - 16
+				: undefined;
+		};
+		const observer = new ResizeObserver(place);
+		observer.observe(node);
+		place();
+		return () => observer.disconnect();
+	});
 	const small = new MediaQuery('(width < 40rem)', false);
 	// The bar of a running mini-app stops under the page's own top bar, while that is shown.
 	let header = $state(0);
@@ -102,6 +121,7 @@
 
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
 <div
+	bind:this={frame}
 	data-slow-nav
 	class="relative"
 	class:holding
@@ -132,7 +152,11 @@
 		host={tileHost}
 	/>
 	{#if installable}
-		<div class={running ? 'mt-1 flex justify-end' : 'absolute right-2 bottom-1'}>
+		<div
+			class={running ? 'mt-1 flex justify-end' : 'absolute right-2'}
+			style:top={running || top === undefined ? undefined : `${top}px`}
+			style:bottom={running || top !== undefined ? undefined : '0.25rem'}
+		>
 			<TileInstallButton {pointer} />
 		</div>
 	{/if}
@@ -144,8 +168,9 @@
 		height: auto;
 		aspect-ratio: 1.91 / 1;
 	}
-	/* The card's last line ends before the install button. */
-	.installable :global([data-tile] > div > div:last-child > span:last-child) {
+	/* The card's line that names the author ends before the install button; a line Kit adds
+	   under it (why a mini-app cannot run) is below the button. */
+	.installable :global([data-tile] > div > div:last-child > span.border-t) {
 		padding-right: 2.25rem;
 	}
 </style>

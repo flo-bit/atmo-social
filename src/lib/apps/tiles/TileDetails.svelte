@@ -85,7 +85,7 @@
 					data-slow-nav
 					onclick={() => {
 						open = false;
-						openTile(pointer.uri);
+						openTile(pointer);
 					}}>Open</Button
 				>
 			{/if}

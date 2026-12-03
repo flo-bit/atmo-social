@@ -479,30 +479,40 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
   read once (`listRecords` on its own server, at most 500), when the first install button or
   the library is shown to a signed-in reader, and again for another account. Every button and
   the library read that list; installing and uninstalling edit it in place at once and take
-  the edit back, with a notice, if the server refuses. A record that does not point at a tile
+  the edit back, with a notice, if the server refuses. A list that could not be read is asked
+  for again by whatever needs it next, but not before a pause (10 seconds, doubling with each
+  failure, at most five minutes), however many buttons come on screen meanwhile; opening the
+  library, its Try again, a pull down and a press of a button ask at once. A record that does not point at a tile
   by DID is ignored; a tile installed from two devices is listed once and uninstalling deletes
   every record of it. A second press while one is being written does nothing.
 - **The install button** (`TileInstallButton.svelte`, which takes a tile pointer) is a download
   icon, and a check in the accent colour once installed; pressing it again uninstalls. It is on
   the card in a post, on the card of a mini-app named by a line of a blog post, on each card of a profile's Mini-apps grid, and in the top bar of a
-  mini-app's own page. Kit's player has no place for a button of the app's: a mini-app running
-  in place has the button under it, and one over the page has it again once closed. Signed out,
+  mini-app's own page. Kit's player has no place for a button of the app's: on a card the button
+  is placed over the line that names the author (found by its top border; at the card's foot if
+  it cannot be found), a mini-app running in place has it under it, and one over the page has it
+  again once closed. Signed out,
   it opens sign-in. It is left out for a mini-app that may not run, and while the Mini-apps app
   is switched off.
 - **Uninstalling asks nothing.** The notice that follows offers **Undo**, which writes the same
-  record again under its own key.
+  record again under its own key, in the repository of the account it was uninstalled from and
+  only while that account is signed in. The notice goes when the account changes or signs out.
 - **The library** (`/apps`, "Mini-apps" in the navigation) shows the installed mini-apps as
   apps on a phone: icons four across (five where there is room) with the name under each (the
   manifest's `short_name`, else its `name`), latest installed first. The icon is the biggest
   bitmap the manifest declares, a monochrome mask only when there is nothing else, through the
   image CDN. Pressing one opens it; the badge on its corner opens its details: name,
-  screenshot, description, author, and Uninstall and Open.
+  screenshot, description, author, and Uninstall and Open. The author is named, with their
+  picture, only when a list of accounts would show them (as a profile card in a post does):
+  nothing of a blocked, muted, hidden or labelled one.
 - **A mini-app's own page** (`/profile/<actor>/app/<rkey>`) is the same card and player with no
   post around it, on a wide page, with the install button in its top bar. Opened from the
   library it starts at once (in Firefox and Safari after the note, the first time); reached any
-  other way it waits for Play. It works for any mini-app, installed or not.
+  other way it waits for Play. The press in the library is taken by the page as it opens, and
+  forgotten when the library is left for anywhere else. It works for any mini-app, installed or not.
 - **In this order** (`TileView`), for each installed mini-app, and only once its icon is near
-  the screen: the author, as the app view answers for this reader; then, only if their
+  the screen: the author, as the app view answers for this reader (the authors of the icons
+  that come near together in one `getProfiles`, 25 a request); then, only if their
   mini-app may run, its record from the author's own server (found through the DID directory);
   then its icon. A blocked, muted, hidden or labelled author's server is not asked and none of
   their pictures is, nor those of an author who could not be looked up. Such a mini-app shows

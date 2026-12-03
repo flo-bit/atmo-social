@@ -32,11 +32,15 @@
 		!!pointer && (!!view.info || (!!session.did && !!installs.installed(pointer.uri)))
 	);
 
-	/** Opened from the library: it starts, as an app does. Arrived at any other way, it waits for Play. */
+	// Opened from the library: it starts, as an app does. Arrived at any other way, it waits for
+	// Play. Taken as the page opens, however long the mini-app then takes to be read.
+	let opened = takeOpened(page.params.rkey!);
 	function start(node: HTMLElement) {
 		// Once, whatever is read again meanwhile.
 		untrack(() => {
-			if (!pointer || !takeOpened(pointer.uri)) return;
+			const uri = opened;
+			opened = undefined;
+			if (!pointer || pointer.uri !== uri) return;
 			requestAnimationFrame(() =>
 				node
 					.querySelector<HTMLButtonElement>('button[aria-label^="Play mini-app"]:enabled')

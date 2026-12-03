@@ -124,6 +124,75 @@ test('a mini-app is installed from a post, shows in the library, opens and is un
 	}
 });
 
+test('a mini-app starts on its page only on the press in the library that led there', async () => {
+	const { browser, page, errors } = await open({ installs: [install('3aaa', pong)] });
+	const started = () => page.locator('[data-tile-page]').getByRole('alert');
+	try {
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
+		// A press whose page never came: its navigation is called off.
+		await page.evaluate(() =>
+			addEventListener('click', (event) => event.preventDefault(), { capture: true, once: true })
+		);
+		await page.getByRole('link', { name: 'Open Pong' }).click();
+		await wait(300);
+		assert.equal(new URL(page.url()).pathname, '/apps');
+		// The library is left for elsewhere; the mini-app reached later by a link waits for Play.
+		await page.getByRole('link', { name: 'Home', exact: true }).click();
+		await page.locator('[data-home-view] article').first().waitFor();
+		await page
+			.locator(`[data-post-uri="${tilePost.uri}"]`)
+			.getByRole('button', { name: /^Play mini-app/ })
+			.waitFor();
+		await visit(page, '/profile/tiles.test/app/pong');
+		await page
+			.locator('[data-tile-page]')
+			.getByRole('button', { name: /^Play mini-app/ })
+			.waitFor();
+		await wait(600);
+		assert.equal(await started().count(), 0);
+
+		// The press that leads there does start it.
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.getByRole('link', { name: 'Open Pong' }).click();
+		await page.waitForURL('**/profile/tiles.test/app/pong');
+		await started().waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the install button stays on the line that names the author when the card says more', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		const row = page.locator(`[data-post-uri="${tilePost.uri}"]`);
+		await button(row, false).waitFor();
+		const box = (locator) => locator.boundingBox();
+		const credit = row.locator('[data-tile] span.border-t');
+		const centre = async () => {
+			const found = await box(button(row, false));
+			return found.y + found.height / 2;
+		};
+		const on = async () => {
+			const line = await box(credit);
+			const at = await centre();
+			return at > line.y && at < line.y + line.height;
+		};
+		assert.ok(await on());
+		// The fixture is no mini-app that can run: Kit says so on a line of its own, under it.
+		await row.getByRole('button', { name: /^Play mini-app/ }).click();
+		const alert = row.locator('[data-tile] [role=alert]');
+		await alert.waitFor();
+		await wait(300);
+		assert.ok(await on());
+		assert.ok((await centre()) < (await box(alert)).y);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('the button shows the change at once and takes it back when the write fails', async () => {
 	const { browser, page, state, errors } = await open({ installs: [install('3aaa', chess)] });
 	try {
@@ -307,6 +376,15 @@ test('the library asks for no record or icon before the author is known, and non
 		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
 		await page.getByText('Unavailable').waitFor();
 		await wait(400);
+		// Both authors in one request, none asked for one by one.
+		assert.deepEqual(
+			state.profileBatches.map((actors) => [...actors].sort()),
+			[[maker.did, other.did].sort()]
+		);
+		assert.deepEqual(
+			state.profileReads.filter((actor) => actor !== me.did),
+			[]
+		);
 		assert.equal(records(state).length, 1);
 		assert.equal(icons(state).length, 1);
 		assert.ok(!state.pds.some((asked) => asked.includes(encodeURIComponent(other.did))));

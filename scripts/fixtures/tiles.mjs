@@ -167,6 +167,9 @@ export async function open({
 		/** Accounts whose profile cannot be read, and a gate their answers wait at. */
 		failProfiles: [],
 		profileGate: null,
+		/** The accounts asked for, one entry a request: by `getProfile`, and by `getProfiles`. */
+		profileReads: [],
+		profileBatches: [],
 		/** Requests to the image CDN, the makers' server and the loading server. */
 		pictures: [],
 		pds: [],
@@ -242,16 +245,26 @@ export async function open({
 				feed: posts.filter((post) => tilePosts || post !== tilePost).map((post) => ({ post }))
 			});
 		if (nsid === 'app.bsky.actor.getProfile') {
+			state.profileReads.push(url.searchParams.get('actor'));
 			const found = find(url.searchParams.get('actor'));
 			if (found && found.did !== me.did && state.profileGate) await state.profileGate.promise;
 			if (found && state.failProfiles.includes(found.did))
 				return json(route, { error: 'InternalServerError', message: 'Temporary failure' }, 500);
 			return found ? json(route, found) : json(route, { error: 'InvalidRequest' }, 400);
 		}
-		if (nsid === 'app.bsky.actor.getProfiles')
+		if (nsid === 'app.bsky.actor.getProfiles') {
+			const actors = url.searchParams.getAll('actors');
+			state.profileBatches.push(actors);
+			if (state.profileGate && actors.some((actor) => actor !== me.did))
+				await state.profileGate.promise;
+			// One that cannot be read is left out, as the app view leaves out what it cannot show.
 			return json(route, {
-				profiles: url.searchParams.getAll('actors').flatMap((actor) => find(actor) ?? [])
+				profiles: actors.flatMap((actor) => {
+					const found = find(actor);
+					return found && !state.failProfiles.includes(found.did) ? [found] : [];
+				})
 			});
+		}
 		if (nsid === 'com.atproto.identity.resolveHandle') {
 			const found = find(url.searchParams.get('handle'));
 			return found ? json(route, { did: found.did }) : json(route, { error: 'NotFound' }, 400);

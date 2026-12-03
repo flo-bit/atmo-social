@@ -50,7 +50,7 @@
 			class="{cell} focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300"
 			aria-label="Open {name}"
 			onclick={(event) => {
-				if (!event.metaKey && !event.ctrlKey && !event.shiftKey) openTile(pointer.uri);
+				if (!event.metaKey && !event.ctrlKey && !event.shiftKey) openTile(pointer);
 			}}
 		>
 			<TileIcon src={view.icon} />
