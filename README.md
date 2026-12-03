@@ -97,6 +97,7 @@ pnpm test:interactions # mocked browser tests against pnpm dev; BASE_URL overrid
 pnpm test:notifications # the notifications screens, same way, with a busy fixture account
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
+pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
@@ -414,16 +415,37 @@ Blog posts in the open standard.site format (`site.standard.publication`,
 app is `src/lib/apps/blog/`.
 
 - **Reader**: `/profile/{actor}/blog/{rkey}` shows one post with Kit's `ArticleView`: title,
-  publication and author, date, cover, text, and a link to the post on its own site. Posts
-  written on atmo.blog are Markdown, parsed by Kit; posts from other apps are drawn by the
-  `@standard-reader` renderers in the same typography (`StandardBody.svelte`, from atmo.blog).
-  Blocks that only work on the post's site (polls, raw HTML) are left out, and the page says
-  so. Code is highlighted and formulas rendered in the browser, loaded only by posts that have
-  them. Images keep their space: sizes come from the record, and uploaded images without one
-  are measured as they start loading (`measureImages`).
+  publication and author, date, cover, text, and a link to the post on its own site. The post
+  is always read from its author's own server. Posts written on atmo.blog are Markdown, parsed
+  by Kit; posts from other apps are drawn by the `@standard-reader` renderers in the same
+  typography (`StandardBody.svelte`, from atmo.blog). Blocks that only work on the post's site
+  (polls, raw HTML, embedded HTML) are drawn as nothing, explicitly (`left-out.ts`), and the
+  page says so. Code is highlighted and formulas rendered in the browser, loaded only by posts
+  that have them. Images keep their space: sizes come from the record, and uploaded images
+  without one are measured as they start loading (`measureImages`).
+- **Moderation**: nothing of a post (text, cover, pictures, its publication's icon) is shown,
+  and none of its pictures are requested, before its author's moderation is known; a lookup
+  that failed counts as not known. The verdict on the account is the one streams use
+  (`streamVerdict`), read through `blogVerdict` in `moderation.ts`:
+  - blocked or blocking accounts, accounts hidden by moderators, accounts that ask for sign-in
+    when signed out, and accounts whose pictures are covered with no way to show them (adult
+    content while that is off): a notice, with no Show;
+  - an account the app view does not have (taken down, deactivated): "This post is not
+    available";
+  - a lookup that failed: the error and Try again;
+  - muted accounts, and labels that can be clicked through: the reason and one Show for the
+    whole post.
+
+  On a profile, the Blog section follows the same verdict and lists a covered account's posts
+  without their covers. A card in a post is the ordinary link card until the linked post's
+  author is known and whenever they are hidden, muted or cannot be looked up; with covered
+  media (the author's, or the sharing post's own) it has no picture and no icon.
+
 - **Where a post opens**: **Settings → Content and media → Read blog posts here**, kept on this
-  device and on by default. This app is a reader, not a site: nothing is published or indexed
-  under its address, and the post's own site is one click away. Off, posts open on their site.
+  device and on by default (`DEFAULT_OPEN` in `settings.svelte.ts`). This app is a reader, not
+  a site: nothing is published or indexed under its address, and the post's own site is one
+  click away. Off, posts open on their site. An atmo.blog post's address is its publication's
+  plus the document's path (`…/publication/{rkey}/article/{rkey}`).
 - **Authors decide first**: an author who chose "Never" on atmo.blog (`inline: 'here'` in
   their `blog.atmo.settings` record) is not shown here: cards and lists lead to their site, and
   the reader shows the title and the link only. The same when the setting cannot be read. The
@@ -432,21 +454,41 @@ app is `src/lib/apps/blog/`.
 - **Link cards**: a Bluesky link card that names a post is shown as a blog card. Bluesky
   attaches the records a page declares to its card (`associatedRefs`); a document together
   with its publication, both of one account, is a post, on whatever domain (`documentRef`).
-  Links without that are matched by address: atmo.blog articles, Leaflet and Offprint posts
-  (their key is in the path), and pckt posts, whose path is looked up in the publication that
-  claims the address (`matchBlogLink`, `findPost`). Web pages mirrored as documents without a
-  publication stay ordinary link cards.
+  Links without that are matched by address: atmo.blog articles (under either of their
+  addresses), Leaflet and Offprint posts (their key is in the path), and pckt posts, whose
+  path is looked up in the publication that claims the address (`matchBlogLink`, `findPost`).
+  Web pages mirrored as documents without a publication stay ordinary link cards. A card asks
+  nothing of anyone until it is near the screen, and a post once found is kept for the session.
 - **Blog page**: `/blog` lists Popular and Recent posts through one interface
-  (`index-source.ts`). It asks atmo.blog's index first (`blog.atmo.index.document.listHot` and
-  `listDiscover`, public and readable from any origin). Until that answers, it falls back to
-  the newest recommendations (`site.standard.graph.recommend`) in microcosm's public sample of
-  recent records, ranked as atmo.blog ranks them: a few dozen posts, no paging; the list shows what has arrived after a moment and adds posts from slower servers below. Muted, blocked
-  and labeled authors are left out, as are posts whose author put a warning on them.
-- **Profiles**: Posts and Publications, read from the account's own repository.
+  (`index-source.ts`). It reads atmo.blog's public index (`blog.atmo.index.document.listHot`
+  and `listDiscover`), a listing without the posts' text; a page can be short, and the list
+  ends only when no cursor comes back. When the index asks to wait (429 with `Retry-After`)
+  the page waits a few seconds once or says so, and asks nothing again before that time. Only
+  when the index fails outright does it fall back, for five minutes, to the newest
+  recommendations (`site.standard.graph.recommend`) in microcosm's public sample of recent
+  records, ranked as atmo.blog ranks them: a few dozen posts, no paging; the list shows what
+  has arrived after a moment and adds posts from slower servers below. From either source, a
+  post is listed only when the app view answers for its author and nothing stands against
+  them: muted, blocked, hidden and labelled authors are left out, as are authors it does not
+  return, and posts or accounts under a label atmo.blog keeps out of its own lists. If authors
+  cannot be looked up, nothing is listed and the page offers Try again.
+- **Profiles**: Posts and Publications, read from the account's own repository, for accounts
+  with a publication. Bridged accounts (Bridgy Fed) are not blogs here, anywhere.
 
-Reads go to the author's own server, Slingshot (identity) and Constellation (which publication
-claims an address). Nothing is written. Not included: recommending, subscribing, comments
-under the post (a link leads to the Bluesky post), and a publication's page.
+**What is requested, and from whom.** Reads go to the author's own server (a host their
+account names), Slingshot (identity), Constellation (which publication claims an address),
+the Bluesky app view (the author's moderation) and, on `/blog`, atmo.blog or microcosm's UFOs.
+Opening a post in the reader also loads its pictures: uploaded ones from Bluesky's image CDN,
+and any picture the post links to from whatever host the author chose, without a referrer.
+Those hosts learn the reader's address and that the picture was shown; pictures outside the
+CDN have no size limit and no reserved space. Nothing is written.
+
+Not included: recommending, subscribing, comments under the post (a link leads to the Bluesky
+post), and a publication's page.
+
+`pnpm test:blog` runs the app in a browser against `pnpm dev` with every request mocked: the
+moderation gates of the reader, the profile section, cards and `/blog`, a busy and a failed
+index, and that a card asks nothing before it is near the screen.
 
 ## Structure
 
