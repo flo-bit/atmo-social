@@ -38,6 +38,13 @@
 	// picture under a warning. Here the whole card is covered, and nothing of it asked for, until
 	// Show; then it is the card, uncovered.
 	let revealed = $state(false);
+	// Another mini-app in the same place starts covered again.
+	let revealedFor = $state<string>();
+	$effect.pre(() => {
+		const uri = props.ref.pointer.uri;
+		if (revealedFor !== undefined && revealedFor !== uri) revealed = false;
+		revealedFor = uri;
+	});
 	// Past the warning, the keyboard goes on to the card's Play button once it is there.
 	let focusPlay = false;
 	let warning = $derived.by(() => {
@@ -108,7 +115,7 @@
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
 <div
 	bind:this={frame}
-	{@attach whenNear(() => (near = true))}
+	{@attach !compact && whenNear(() => (near = true))}
 	data-tile-line={props.ref.pointer.uri}
 	data-slow-nav
 	class="relative"

@@ -30,7 +30,7 @@ function workerRoutes(): Plugin {
 					const response: Response = await worker.fetch(request, {}, { waitUntil: () => {} });
 					res.statusCode = response.status;
 					response.headers.forEach((value, name) => res.setHeader(name, value));
-					res.end(Buffer.from(await response.arrayBuffer()));
+					res.end(req.method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer()));
 				} catch (error) {
 					next(error);
 				}
@@ -81,6 +81,16 @@ export default defineConfig({
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+				}
+			},
+			{
+				// Runes and their subscriptions as in a browser (Svelte's client runtime), no DOM.
+				extends: './vite.config.ts',
+				resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
+				test: {
+					name: 'client',
+					environment: './scripts/vitest/client-environment.ts',
+					include: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			}
 		]

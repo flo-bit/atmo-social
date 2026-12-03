@@ -174,7 +174,11 @@
 			<div class="min-w-0 flex-1">
 				{#if record?.title}
 					<!-- A div: a mini-app named in the title is a card, which a heading cannot hold. -->
-					<div role="heading" aria-level="2" class="text-[15px] leading-snug font-semibold">
+					<div
+						role="heading"
+						aria-level="2"
+						class="text-[15px] leading-snug font-semibold [&_[data-link-embed]]:font-normal"
+					>
 						<RichText
 							text={record.title}
 							detectLinks

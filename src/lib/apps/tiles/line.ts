@@ -60,7 +60,7 @@ const looked: Writers = (did) => standing(accountOf(did));
 export const tileCardVerdict =
 	(writers: Writers = looked) =>
 	(pointer: TilePointer, _card: unknown, { by }: TileVerdictContext) =>
-		cardVerdict(!by || by === session.did ? {} : writers(by), looked(pointer.did));
+		cardVerdict(by === undefined || by === session.did ? {} : writers(by), looked(pointer.did));
 
 // One function for every such embed, so that the component is loaded once (Kit keeps loaded
 // components by `load`). Kit's own card is put inside the app's frame (`TileLink.svelte`).
@@ -70,6 +70,11 @@ const load = () =>
 		([own, kit]) => {
 			own.kit.Card = kit.default;
 			return own;
+		},
+		// A chunk that did not arrive is asked for again by the next card.
+		(error) => {
+			loading = undefined;
+			throw error;
 		}
 	));
 

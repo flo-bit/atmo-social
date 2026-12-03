@@ -137,6 +137,13 @@ describe('tileCardVerdict', () => {
 		expect(lookUp).not.toHaveBeenCalled();
 	});
 
+	it('does not take an empty writer for no writer', () => {
+		const author = 'did:plc:authoronlyauthoronlyauth';
+		rememberAccount(profile(author));
+		const tile = { uri: `at://${author}/ing.dasl.masl/x`, did: author, rkey: 'x' };
+		expect(verdict(tile, undefined, { by: '' })).not.toEqual({});
+	});
+
 	it('leaves the link as written for a hidden writer or author, and covers a warned one', () => {
 		const clean = 'did:plc:cleancleancleancleanclea';
 		const hidden = 'did:plc:hiddenhiddenhiddenhidden';

@@ -1,6 +1,7 @@
 import type { AppBskyActorDefs } from '@atcute/bluesky';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, createSubscriber } from 'svelte/reactivity';
 import type { TileVerdict as CardVerdict } from '@atmo-dev/kit/tiles';
+import { onAccountChange } from '#lib/state/account-change.js';
 import { session } from '#lib/state/session.svelte.js';
 import { currentAuthor } from '#lib/state/shadow.svelte.js';
 import { lookUp } from './authors.js';
@@ -21,6 +22,8 @@ type Profile = AppBskyActorDefs.ProfileViewDetailed;
 const known = new SvelteMap<string, Profile | null>();
 const asking = new Set<string>();
 const failed = new Map<string, number>();
+/** How many accounts are kept; past it, the ones longest unread go first. */
+export const KEEP = 1000;
 /** How long a failed lookup stands before a card that reads it asks again. */
 export const RETRY_AFTER = 30_000;
 
@@ -30,23 +33,70 @@ function ask(key: string, did: string) {
 	if (asking.has(key)) return;
 	asking.add(key);
 	// Outside the computation that read it.
-	queueMicrotask(() => {
-		if (known.size > 1000) known.clear();
-		return lookUp(did)
+	queueMicrotask(() =>
+		lookUp(did)
 			.then(
-				(profile) => known.set(key, profile),
+				(profile) => {
+					if (key === keyOf(did)) store(key, profile);
+				},
 				() => {
+					if (key !== keyOf(did)) return;
 					failed.set(key, Date.now());
-					known.set(key, null);
+					store(key, null);
 				}
 			)
-			.finally(() => asking.delete(key));
-	});
+			.finally(() => asking.delete(key))
+	);
 }
+
+/**
+ * The accounts a card on screen is reading now (and a mini-app running from it), counted by
+ * Svelte's own subscriptions: these are never let go, however many others come.
+ */
+const watched = new Map<string, { subscribe: () => void; readers: number }>();
+function watch(key: string) {
+	let entry = watched.get(key);
+	if (!entry) {
+		const made = { readers: 0, subscribe: () => {} };
+		made.subscribe = createSubscriber(() => {
+			made.readers++;
+			return () => made.readers--;
+		});
+		watched.set(key, (entry = made));
+	}
+	entry.subscribe();
+}
+
+/**
+ * Keeps an answer. Past `KEEP`, the oldest answers no card is reading go first; never a
+ * wholesale clear, which would turn every card on screen back to "not known" and stop a mini-app
+ * running from one.
+ */
+function store(key: string, value: Profile | null) {
+	known.delete(key);
+	known.set(key, value);
+	if (value) failed.delete(key);
+	if (known.size <= KEEP) return;
+	for (const old of known.keys()) {
+		if (known.size <= KEEP) break;
+		if (old === key || (watched.get(old)?.readers ?? 0) > 0) continue;
+		known.delete(old);
+		failed.delete(old);
+		watched.delete(old);
+	}
+}
+
+// Nothing of one account's view of others is kept for the next (a switch, a sign-out).
+onAccountChange(() => {
+	known.clear();
+	failed.clear();
+	asking.clear();
+});
 
 /** An account as the app view has it for this reader; undefined while it is looked up. */
 export function accountOf(did: string): Profile | null | undefined {
 	const key = keyOf(did);
+	watch(key);
 	const hit = known.get(key);
 	if (hit === undefined || (hit === null && Date.now() - (failed.get(key) ?? 0) > RETRY_AFTER))
 		ask(key, did);
@@ -56,7 +106,7 @@ export function accountOf(did: string): Profile | null | undefined {
 /** An account the app has read anyway (a chat sender), so that a card does not ask again. */
 export function rememberAccount(profile: Profile) {
 	const key = keyOf(profile.did);
-	if (known.get(key) !== profile) known.set(key, profile);
+	if (known.get(key) !== profile) store(key, profile);
 }
 
 /** What an account's moderation does to a mini-app card it is part of. */
