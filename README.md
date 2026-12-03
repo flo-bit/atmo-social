@@ -98,7 +98,8 @@ pnpm test:notifications # the notifications screens, same way, with a busy fixtu
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
-pnpm test:chat     # chat against pnpm dev and a pretend chat service; no real account
+pnpm test:chat     # chat against pnpm dev and a pretend chat service that checks every request
+                   # against the lexicons; no real account. About five minutes.
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
@@ -250,7 +251,7 @@ Screens render from cache first and refresh in the background.
   the chat API does not provide a client-controlled idempotency key.
 
 Pending/failed sends are **memory-only**. They survive in-app navigation but not a reload,
-tab closure or sign-out. Without a connection a message waits and goes out when it is back. The browser warns before leaving
+tab closure or sign-out. Without a connection a message waits; see [Chat](#chat). The browser warns before leaving
 with unconfirmed sends where supported. There are no automatic retries, new credentials,
 server bindings or shared caches for this work.
 
@@ -266,20 +267,39 @@ or real-PDS write verification.
 Chat is Bluesky's (`chat.bsky.*`). `src/lib/chat/` holds it; `src/lib/chat.ts` is what the rest
 of the app imports.
 
-- **One poller** (`store.svelte.ts`, `poller.ts`) reads `chat.bsky.convo.getLog` from its cursor:
-  every 3 s with a conversation open, 5 s on the list, 30 s elsewhere, not at all in a hidden
-  tab or offline, at once on focus, on return and on reconnect, and more slowly after each
-  failure in a row (doubling, up to a minute). After two minutes without a poll the lists and
-  the open conversation are also read afresh.
+- **One poller** (`store.svelte.ts`, `poller.ts`, `feed.ts`) reads `chat.bsky.convo.getLog` from
+  its cursor, one request per poll, at the official app's pace: every 4 s with a conversation
+  open, 30 s on the list, 60 s elsewhere. Not at all in a hidden tab or offline; at once on
+  return and on reconnect, with window focus counting at most once in two seconds. After a
+  failure it waits twice as long each time, up to a minute, and after a 429 for as long as
+  `Retry-After` says.
+- **One tab reads the log** (`tabs.ts`): the showing tabs of an account share a Web Lock, the
+  holder polls at the pace of the most demanding of them and passes what it finds to the others
+  over a `BroadcastChannel`. A hidden tab gives the lock up. Without Web Locks each showing tab
+  polls for itself.
+- **The cursor** is never sent empty. If the service names none, the place is taken from the
+  newest event or conversation seen. If it refuses one (a 4xx), the place is found again and
+  everything on screen is read afresh.
+- **Resync.** The lists and the open conversation are read afresh every five minutes while
+  showing, after two minutes without a poll, and whenever the place in the log was lost. A
+  fetched list is taken as the server gives it, so this also repairs anything the log left out
+  or that was ordered wrongly.
 - **`log.ts`** is the pure part: what each event does to the two conversation lists and to a
-  conversation's messages. Lists are also filled by whole pages; revisions order the two, so
-  an event already contained in a fetched conversation is not counted twice and a slow
-  response does not undo a newer event.
-- **Unread.** Opening a conversation marks it read here at once (row and navigation count) and
-  tells the server, again with every poll until it has taken it. Messages that arrive while it
-  is open in a visible tab are read as they come. The navigation counts conversations, not
-  messages: accepted, not muted, with something unread. It moves with each event and is
-  replaced by the server's own count shortly after.
+  conversation's messages. An event no newer than the conversation it concerns is already part
+  of it and is skipped.
+- **Unread.** A conversation is marked read, here at once and on the server (again with every
+  poll until it has taken it), only while it is looked at: open, scrolled to its newest
+  message, in a window that has focus. Otherwise new messages are announced by a button and
+  read when you get to them. The navigation count has one source: the loaded list of chats,
+  counting those not muted or locked with something unread. The server's own count is asked
+  for once, for the moment before that list has loaded.
+- **Sending.** Messages written offline wait and go out on reconnect, unless they waited more
+  than ten minutes: then they need a tap. A send whose answer was lost shows "Delivery
+  unconfirmed"; if the message turns up in the conversation it counts as sent, and Retry looks
+  there first, so it is not sent twice.
+- **Blocks and invites.** In a group, messages and quoted messages from accounts you block, or
+  that block you, are replaced by a line saying so. An invite card asks before joining, with
+  the group's name and size, and has no button inside a message request.
 - **Reactions** (`reactions.svelte.ts`) show at once and roll back with a notice if saving
   fails. An account can put five on a message. The quick row opens from the button beside a
   message, from its menu, or by pressing and holding the bubble; the full picker is behind

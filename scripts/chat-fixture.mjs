@@ -1,6 +1,8 @@
 // A pretend chat service for browser tests: conversations, messages and the event log are
 // kept here, in Node, and every request the app makes is answered from them. No real
 // account, credentials or remote writes are used.
+import * as lexicons from '@atcute/bluesky';
+import { safeParse } from '@atcute/lexicons/validations';
 import { chromium } from 'playwright';
 
 export const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
@@ -9,9 +11,85 @@ export const ada = { did: 'did:plc:ada', handle: 'ada.test', displayName: 'Ada' 
 export const ben = { did: 'did:plc:ben', handle: 'ben.test', displayName: 'Ben' };
 export const cleo = { did: 'did:plc:cleo', handle: 'cleo.test', displayName: 'Cleo' };
 export const dan = { did: 'did:plc:dan', handle: 'dan.test', displayName: 'Dan' };
-export const people = [me, ada, ben, cleo, dan];
+/** Blocked by the fixture account, and one who blocks it. */
+export const eve = {
+	did: 'did:plc:eve',
+	handle: 'eve.test',
+	displayName: 'Eve',
+	viewer: { blocking: 'at://did:plc:me/app.bsky.graph.block/eve' }
+};
+export const fay = {
+	did: 'did:plc:fay',
+	handle: 'fay.test',
+	displayName: 'Fay',
+	viewer: { blockedBy: true }
+};
+export const people = [me, ada, ben, cleo, dan, eve, fay];
 
 const T = 'chat.bsky.convo.defs#';
+
+/** `chat.bsky.convo.getLog` → the lexicon's schema, as `@atcute/bluesky` exports it. */
+const schemaOf = (nsid) =>
+	lexicons[
+		nsid
+			.split('.')
+			.map((part) => part[0].toUpperCase() + part.slice(1))
+			.join('')
+	]?.mainSchema;
+const unwrap = (schema) => (schema?.type === 'optional' ? schema.wrapped : schema);
+const describe = (result) => {
+	try {
+		return result.message ?? JSON.stringify(result.issues ?? result);
+	} catch {
+		return 'invalid';
+	}
+};
+
+/**
+ * What the lexicon says about a request, as a real service would check it: the method
+ * exists and is called the right way, query parameters have the right names and types, and
+ * the body has the right shape. Returns what is wrong, or nothing.
+ */
+export function checkRequest(nsid, method, params, input) {
+	const schema = schemaOf(nsid);
+	if (!schema) return `${nsid}: no such method in the lexicons`;
+	const wanted = schema.type === 'xrpc_query' ? 'GET' : 'POST';
+	if (method && method !== wanted) return `${nsid}: ${method}, expected ${wanted}`;
+	const shape = schema.params?.shape ?? {};
+	const values = {};
+	for (const key of new Set(params.keys())) {
+		const field = unwrap(shape[key]);
+		if (!field) return `${nsid}: unknown parameter "${key}"`;
+		const all = params.getAll(key);
+		if (field.type === 'array') values[key] = all;
+		else if (all.length > 1) return `${nsid}: "${key}" given ${all.length} times`;
+		else if (field.type === 'integer')
+			values[key] = /^-?\d+$/.test(all[0]) ? Number(all[0]) : all[0];
+		else if (field.type === 'boolean')
+			values[key] = all[0] === 'true' ? true : all[0] === 'false' ? false : all[0];
+		else values[key] = all[0];
+	}
+	if (schema.params) {
+		const result = safeParse(schema.params, values);
+		if (!result.ok) return `${nsid}: parameters ${describe(result)}`;
+	}
+	if (wanted === 'GET') return input === undefined ? undefined : `${nsid}: a query with a body`;
+	const body = schema.input?.schema;
+	if (!body) return;
+	if (input === null || typeof input !== 'object') return `${nsid}: no JSON body`;
+	const known = body.shape ?? {};
+	for (const key of Object.keys(input))
+		if (!(key in known)) return `${nsid}: unknown field "${key}"`;
+	const result = safeParse(body, input);
+	if (!result.ok) return `${nsid}: body ${describe(result)}`;
+}
+/** Whether an answer has the shape the lexicon promises. */
+export function checkResponse(nsid, body) {
+	const output = schemaOf(nsid)?.output?.schema;
+	if (!output) return;
+	const result = safeParse(output, body);
+	if (!result.ok) return `${nsid}: response ${describe(result)}`;
+}
 const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
 
 export class FakeChat {
@@ -23,10 +101,41 @@ export class FakeChat {
 	log = [];
 	/** Every request, as `nsid` strings, in order. */
 	calls = [];
+	/** The same with parameters and time. */
+	requests = [];
 	/** Procedures named here answer with a server error. */
 	failing = new Set();
 	/** Every request fails, as when the network is down. */
 	down = false;
+	/** Procedures named here are carried out, but their answer never arrives. */
+	lost = new Set();
+	/** Requests that do not follow the lexicons, and answers that would not. */
+	invalid = [];
+	/** `getLog` without a cursor names no place in the log, as an older service might. */
+	noCursor = false;
+	/** Cursors older than this revision are refused, as expired ones would be. */
+	expired = '';
+	/** How many events one `getLog` answer holds. */
+	logPage = 50;
+	/** Until this moment (ms), methods named here answer 429 with a Retry-After. */
+	limited = { until: 0, methods: new Set(), retryAfter: 0 };
+	/** The service's own unread count also counts muted chats, unlike the app's. */
+	countsMuted = false;
+	/** Leave `kind.role` out of members, as the conversation views may. */
+	noRoles = false;
+
+	/** Refuse the next `seconds` of requests to these methods. */
+	limit(seconds, ...methods) {
+		this.limited = {
+			until: Date.now() + seconds * 1000,
+			methods: new Set(methods),
+			retryAfter: seconds
+		};
+	}
+	/** Every cursor handed out so far stops being accepted. */
+	expire() {
+		this.expired = this.rev();
+	}
 
 	rev() {
 		// Fixed width, so revisions compare as strings.
@@ -60,8 +169,9 @@ export class FakeChat {
 		this.convos.set(id, {
 			id,
 			rev: this.rev(),
-			// As the service does: only a few members come with the conversation.
-			members: all.slice(0, 3),
+			// As the service does: only a few members come with the conversation. Whether they
+			// carry their role there is not known; `noRoles` leaves it to the member list.
+			members: all.slice(0, 3).map((m) => (this.noRoles ? { ...m, kind: undefined } : m)),
 			kind: {
 				$type: `${T}groupConvo`,
 				name,
@@ -146,6 +256,27 @@ export class FakeChat {
 		return message;
 	}
 
+	/** A message carrying an invitation to another group. */
+	invite(id, from, { name = 'Climbing', requireApproval = false, memberCount = 12 } = {}) {
+		return this.say(id, from, 'Join us', {
+			quiet: true,
+			embed: {
+				$type: 'chat.bsky.embed.joinLink#view',
+				joinLinkPreview: {
+					$type: 'chat.bsky.group.defs#joinLinkPreviewView',
+					code: 'climb1',
+					convoId: 'climbing',
+					joinRule: 'anyone',
+					memberCount,
+					memberLimit: 100,
+					name,
+					owner: from,
+					requireApproval
+				}
+			}
+		});
+	}
+
 	/** A line such as "Ada added Dan". */
 	system(id, kind, data, related = []) {
 		const convo = this.convos.get(id);
@@ -212,15 +343,37 @@ export class FakeChat {
 			[...this.convos.values()].filter(
 				(c) =>
 					c.status === status &&
-					!c.muted &&
+					(this.countsMuted || !c.muted) &&
 					(c.unreadCount > 0 || (c.kind.unreadJoinRequestCount ?? 0) > 0)
 			).length;
 		return { unreadAcceptedConvos: unread('accepted'), unreadRequestConvos: unread('request') };
 	}
 
-	/** Answer one request: `[body, status]`. */
-	handle(nsid, params, input) {
+	/** Answer one request: `[body, status, headers]`, checked against the lexicons both ways. */
+	handle(nsid, params, input, method) {
 		this.calls.push(nsid);
+		this.requests.push({ nsid, params: params.toString(), at: Date.now() });
+		const wrong = checkRequest(nsid, method, params, input);
+		if (wrong) {
+			this.invalid.push(wrong);
+			return [{ error: 'InvalidRequest', message: wrong }, 400];
+		}
+		if (Date.now() < this.limited.until && this.limited.methods.has(nsid))
+			return [
+				{ error: 'RateLimitExceeded', message: 'Rate Limit Exceeded' },
+				429,
+				{ 'retry-after': String(this.limited.retryAfter) }
+			];
+		const answer = this.answer(nsid, params, input);
+		if ((answer[1] ?? 200) < 300) {
+			// Through JSON, as it travels: fields left undefined are not there.
+			const drift = checkResponse(nsid, JSON.parse(JSON.stringify(answer[0])));
+			if (drift) this.invalid.push(drift);
+		}
+		return answer;
+	}
+
+	answer(nsid, params, input) {
 		const error = (name, status = 400) => [{ error: name, message: name }, status];
 		if (this.down || this.failing.has(nsid)) return error('InternalServerError', 500);
 		const id = params.get('convoId') ?? input?.convoId;
@@ -273,9 +426,16 @@ export class FakeChat {
 			}
 			case 'chat.bsky.convo.getLog': {
 				const cursor = params.get('cursor');
-				const logs = cursor ? this.log.filter((entry) => entry.rev > cursor) : [];
 				const last = this.log.at(-1)?.rev ?? String(this.#rev).padStart(13, '0');
-				return [{ logs, cursor: logs.at(-1)?.rev ?? cursor ?? last }];
+				if (cursor === null) return [this.noCursor ? { logs: [] } : { logs: [], cursor: last }];
+				// An empty cursor is not a place in the log. Nothing should ever send one.
+				if (cursor === '') {
+					this.invalid.push('chat.bsky.convo.getLog: empty cursor');
+					return [{ logs: this.log.slice(0, this.logPage), cursor: last }];
+				}
+				if (cursor < this.expired) return error('InvalidRequest');
+				const logs = this.log.filter((entry) => entry.rev > cursor).slice(0, this.logPage);
+				return [{ logs, cursor: logs.at(-1)?.rev ?? cursor }];
 			}
 			case 'chat.bsky.convo.updateRead': {
 				if (!convo) return error('InvalidConvo');
@@ -406,6 +566,8 @@ export class FakeChat {
 					);
 				return [{ convo: this.convos.get(id) }];
 			}
+			case 'chat.bsky.group.requestJoin':
+				return [{ status: 'pending' }];
 			case 'chat.bsky.group.listJoinRequests':
 				return [{ requests: this.joinRequests.get(id) ?? [] }];
 			case 'chat.bsky.group.updateJoinRequestsRead': {
@@ -467,8 +629,17 @@ export class FakeChat {
 	}
 }
 
-/** The app, signed in as the fixture account, talking to `chat`. */
-export async function openChat(chat, { mobile = false, scheme = 'dark', touch = false } = {}) {
+/** Paces for tests, where waiting half a minute for the list would only cost time. */
+export const QUICK = { list: 3000, elsewhere: 3000 };
+
+/**
+ * The app, signed in as the fixture account, talking to `chat`. `pace` replaces some of the
+ * poller's paces (`{}` keeps the real ones); `resyncEvery` its periodic re-read.
+ */
+export async function openChat(
+	chat,
+	{ mobile = false, scheme = 'dark', touch = false, pace = QUICK, resyncEvery } = {}
+) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({
 		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
@@ -476,112 +647,163 @@ export async function openChat(chat, { mobile = false, scheme = 'dark', touch = 
 		colorScheme: scheme,
 		serviceWorkers: 'block'
 	});
-	const page = await context.newPage();
 	const errors = [];
-	page.on('pageerror', (error) => errors.push(String(error)));
 	const json = (route, body, status = 200) =>
 		route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-	await page.route(/https:\/\/(public\.api\.bsky\.app|fixture\.invalid)\/xrpc\//, async (route) => {
-		const request = route.request();
-		const url = new URL(request.url());
-		const nsid = url.pathname.split('/').at(-1);
-		if (nsid.startsWith('chat.bsky.')) {
-			if (chat.down) return route.abort('internetdisconnected');
-			let input;
-			try {
-				input = request.postDataJSON();
-			} catch {
-				/* no body */
-			}
-			const [body, status] = chat.handle(nsid, url.searchParams, input);
-			return json(route, body, status);
-		}
-		if (nsid === 'app.bsky.actor.getProfile')
-			return json(route, people.find((p) => p.did === url.searchParams.get('actor')) ?? people[1]);
-		if (nsid === 'app.bsky.actor.getPreferences') return json(route, { preferences: [] });
-		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
-		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
-		if (nsid.startsWith('app.bsky.actor.searchActors')) {
-			const q = (url.searchParams.get('q') ?? '').toLowerCase();
-			return json(route, {
-				actors: people.filter((p) => p !== me && p.handle.includes(q))
-			});
-		}
-		if (nsid === 'app.bsky.feed.getTimeline' || nsid === 'app.bsky.feed.getFeed')
-			return json(route, { feed: [] });
-		return json(route, {});
-	});
-	// Nothing else leaves the machine, but the emoji picker's public data file: the fixture
-	// account does not exist anywhere.
-	await page.route(
+	// Nothing leaves the machine but the emoji picker's public data file: the fixture account
+	// does not exist anywhere. (Registered first: later routes are asked first.)
+	await context.route(
 		/^https:\/\/(?!public\.api\.bsky\.app|fixture\.invalid|cdn\.jsdelivr\.net)/,
 		(route) => route.fulfill({ status: 404, body: '' })
 	);
-	await page.goto(`${base}/settings`);
-	await page.waitForFunction(() => document.querySelector('main')?.textContent.trim());
-	await page.evaluate(async (me) => {
-		const load = (path) => {
-			const url = performance
-				.getEntriesByType('resource')
-				.map((r) => r.name)
-				.find((url) => new URL(url).pathname === path);
-			return url ? import(/* @vite-ignore */ url) : undefined;
-		};
-		const { auth } = await load('/src/lib/atproto.ts');
-		await auth.init();
-		const { session } = await load('/src/lib/state/session.svelte.ts');
-		const { parsePrefs } = await load('/src/lib/state/prefs.ts');
-		const { setHandler, settleAuth } = await load('/src/lib/api.ts');
-		setHandler(
-			{ handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init) },
-			me.did
-		);
-		settleAuth();
-		session.did = me.did;
-		session.profile = me;
-		session.prefs = parsePrefs([
-			{
-				$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
-				items: [{ id: 'timeline', type: 'timeline', value: 'following', pinned: true }]
+	await context.route(
+		/https:\/\/(public\.api\.bsky\.app|fixture\.invalid)\/xrpc\//,
+		async (route) => {
+			const request = route.request();
+			const url = new URL(request.url());
+			const nsid = url.pathname.split('/').at(-1);
+			if (nsid.startsWith('chat.bsky.')) {
+				if (chat.down) return route.abort('internetdisconnected');
+				// Handled, and the answer lost on its way back.
+				if (chat.lost.has(nsid)) {
+					chat.handle(nsid, url.searchParams, request.postDataJSON(), request.method());
+					return route.abort('connectionreset');
+				}
+				let input;
+				try {
+					input = request.postDataJSON() ?? undefined;
+				} catch {
+					/* no body */
+				}
+				const [body, status, headers] = chat.handle(
+					nsid,
+					url.searchParams,
+					input,
+					request.method()
+				);
+				return route.fulfill({
+					status: status ?? 200,
+					contentType: 'application/json',
+					headers: {
+						...headers,
+						'access-control-allow-origin': '*',
+						// Readable across origins, as the service's are.
+						'access-control-expose-headers': 'retry-after, ratelimit-reset'
+					},
+					body: JSON.stringify(body)
+				});
 			}
-		]);
-		session.ready = session.prefsReady = true;
-		// What signing in does: unread counts, and the chat poller where there is one.
-		void session.pollUnread();
-		const store = await load('/src/lib/chat/store.svelte.ts');
-		store?.chat.start();
-	}, me);
-	// By address: an unread count is part of a link's name.
-	const nav = (name) =>
-		page.locator(`a[href="${name === 'Home' ? '/' : '/messages'}"]:visible`).first();
-	return {
-		browser,
-		page,
-		errors,
-		/** The conversation list, reached as a reader would. */
-		async list() {
-			await nav('Messages').click();
-			await page.getByRole('heading', { name: 'Messages' }).waitFor();
-		},
-		async convo(id) {
-			if (!new URL(page.url()).pathname.startsWith('/messages')) await nav('Messages').click();
-			await page.locator(`a[href="/messages/${id}"]`).click();
-			await page
-				.getByRole('textbox', { name: 'Message', exact: true })
-				.or(page.getByText('Accept'))
-				.first()
-				.waitFor();
-		},
-		home: () => nav('Home').click(),
-		badge: () =>
-			page.evaluate(async () => {
-				const url = performance
-					.getEntriesByType('resource')
-					.map((r) => r.name)
-					.find((url) => new URL(url).pathname === '/src/lib/state/session.svelte.ts');
-				return (await import(/* @vite-ignore */ url)).session.unreadMessages;
-			})
+			if (nsid === 'app.bsky.actor.getProfile')
+				return json(
+					route,
+					people.find((p) => p.did === url.searchParams.get('actor')) ?? people[1]
+				);
+			if (nsid === 'app.bsky.actor.getPreferences') return json(route, { preferences: [] });
+			if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
+			if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
+			if (nsid.startsWith('app.bsky.actor.searchActors')) {
+				const q = (url.searchParams.get('q') ?? '').toLowerCase();
+				return json(route, {
+					actors: people.filter((p) => p !== me && p.handle.includes(q))
+				});
+			}
+			if (nsid === 'app.bsky.feed.getTimeline' || nsid === 'app.bsky.feed.getFeed')
+				return json(route, { feed: [] });
+			return json(route, {});
+		}
+	);
+
+	/** One tab of the app. Tabs of one browser share storage, locks and channels. */
+	const tab = async () => {
+		const page = await context.newPage();
+		page.on('pageerror', (error) => errors.push(String(error)));
+		await page.goto(`${base}/settings`);
+		await page.waitForFunction(() => document.querySelector('main')?.textContent.trim());
+		await page.evaluate(
+			async ([me, pace, resyncEvery]) => {
+				const load = (path) => {
+					const url = performance
+						.getEntriesByType('resource')
+						.map((r) => r.name)
+						.find((url) => new URL(url).pathname === path);
+					return url ? import(/* @vite-ignore */ url) : undefined;
+				};
+				const { auth } = await load('/src/lib/atproto.ts');
+				await auth.init();
+				const { session } = await load('/src/lib/state/session.svelte.ts');
+				const { parsePrefs } = await load('/src/lib/state/prefs.ts');
+				const { setHandler, settleAuth } = await load('/src/lib/api.ts');
+				setHandler(
+					{
+						handle: (pathname, init) => fetch(new URL(pathname, 'https://fixture.invalid'), init)
+					},
+					me.did
+				);
+				settleAuth();
+				session.did = me.did;
+				session.profile = me;
+				session.prefs = parsePrefs([
+					{
+						$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+						items: [{ id: 'timeline', type: 'timeline', value: 'following', pinned: true }]
+					}
+				]);
+				session.ready = session.prefsReady = true;
+				// What signing in does: unread counts, and the chat poller where there is one.
+				void session.pollUnread();
+				const store = await load('/src/lib/chat/store.svelte.ts');
+				if (store?.chat.pace) Object.assign(store.chat.pace, pace);
+				if (store && resyncEvery) store.chat.resyncEvery = resyncEvery;
+				store?.chat.start();
+			},
+			[me, pace, resyncEvery]
+		);
+		// By address: an unread count is part of a link's name.
+		const nav = (name) =>
+			page.locator(`a[href="${name === 'Home' ? '/' : '/messages'}"]:visible`).first();
+		return {
+			page,
+			/** The conversation list, reached as a reader would. */
+			async list() {
+				await nav('Messages').click();
+				await page.getByRole('heading', { name: 'Messages' }).waitFor();
+			},
+			async convo(id) {
+				if (!new URL(page.url()).pathname.startsWith('/messages')) await nav('Messages').click();
+				await page.locator(`a[href="/messages/${id}"]`).click();
+				await page
+					.getByRole('textbox', { name: 'Message', exact: true })
+					.or(page.getByText('Accept'))
+					.first()
+					.waitFor();
+			},
+			home: () => nav('Home').click(),
+			badge: () =>
+				page.evaluate(async () => {
+					const url = performance
+						.getEntriesByType('resource')
+						.map((r) => r.name)
+						.find((url) => new URL(url).pathname === '/src/lib/state/session.svelte.ts');
+					return (await import(/* @vite-ignore */ url)).session.unreadMessages;
+				}),
+			/** As when the tab is put in the background, or brought back. */
+			hide: (hidden) =>
+				page.evaluate((hidden) => {
+					Object.defineProperty(document, 'visibilityState', {
+						configurable: true,
+						get: () => (hidden ? 'hidden' : 'visible')
+					});
+					document.dispatchEvent(new Event('visibilitychange'));
+				}, hidden),
+			/** As when another window takes the keyboard, or gives it back. */
+			focus: (focused) =>
+				page.evaluate((focused) => {
+					document.hasFocus = () => focused;
+					dispatchEvent(new Event(focused ? 'focus' : 'blur'));
+				}, focused)
+		};
 	};
+	return { browser, errors, tab, ...(await tab()) };
 }
 
 /** A small world: two direct chats, a group, a muted chat and a request. */

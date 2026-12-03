@@ -2,7 +2,7 @@
 // No real account, credentials or remote writes are used.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ada, ben, cleo, dan, me, openChat, world } from './chat-fixture.mjs';
+import { ada, ben, cleo, dan, eve, fay, me, openChat, world } from './chat-fixture.mjs';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const until = async (check, what, timeout = 8000) => {
@@ -14,13 +14,16 @@ const until = async (check, what, timeout = 8000) => {
 		await wait(100);
 	}
 };
-const run = (name, body, options) =>
+const run = (name, body, options = {}) =>
 	test(name, async () => {
 		const chat = world();
+		options.before?.(chat);
 		const app = await openChat(chat, options);
 		try {
 			await body({ chat, ...app });
 			assert.deepEqual(app.errors, []);
+			// Every request followed the lexicons, and so did every answer of the pretend service.
+			assert.deepEqual([...new Set(chat.invalid)], []);
 		} finally {
 			await app.browser.close();
 		}
@@ -153,24 +156,16 @@ run(
 
 run(
 	'one poller: a single log request per interval, paused when hidden, resumed at once',
-	async ({ chat, page, convo }) => {
+	async ({ chat, page, convo, hide }) => {
 		await convo('ada');
 		await wait(1000);
 		const before = calls(chat, 'getLog');
 		const messagesBefore = calls(chat, 'getMessages');
 		await wait(6500);
 		const polls = calls(chat, 'getLog') - before;
-		assert.ok(polls >= 2 && polls <= 3, `expected 2 to 3 polls in 6.5s, got ${polls}`);
+		assert.ok(polls >= 1 && polls <= 2, `expected 1 to 2 polls in 6.5s at 4s, got ${polls}`);
 		// The open conversation is fed by the log, not by fetching its messages again.
 		assert.equal(calls(chat, 'getMessages'), messagesBefore);
-		const hide = (hidden) =>
-			page.evaluate((hidden) => {
-				Object.defineProperty(document, 'visibilityState', {
-					configurable: true,
-					get: () => (hidden ? 'hidden' : 'visible')
-				});
-				document.dispatchEvent(new Event('visibilitychange'));
-			}, hidden);
 		await hide(true);
 		await wait(500);
 		const hiddenAt = calls(chat, 'getLog');
@@ -192,7 +187,7 @@ run(
 		const before = calls(chat, 'getLog');
 		await wait(9500);
 		const failed = calls(chat, 'getLog') - before;
-		// 3s pace doubled each time: about three attempts instead of three or more regular ones.
+		// The 4 s pace doubled each time, not kept.
 		assert.ok(failed >= 1 && failed <= 3, `expected backoff, got ${failed} attempts`);
 		chat.failing.clear();
 		chat.say('ada', ada, 'After the outage');
@@ -559,4 +554,362 @@ run(
 		await page.locator('a[href="/messages/request"]').waitFor();
 	},
 	{ mobile: true }
+);
+
+// ---- After review: the log's cursor, request volume, tabs, reading, blocks, invites ----
+
+const since = (chat, from, name) =>
+	chat.requests.filter((r) => r.at >= from && r.nsid.endsWith(name));
+
+run(
+	'S1: a log that names no cursor is never asked with an empty one, and chat still updates',
+	async ({ chat, page, convo }) => {
+		await convo('ada');
+		await wait(4500);
+		chat.say('ada', ada, 'Arrives without a cursor from the service');
+		await page.getByText('Arrives without a cursor from the service').waitFor({ timeout: 12000 });
+		const logs = chat.requests.filter((r) => r.nsid.endsWith('getLog'));
+		assert.ok(logs.length >= 2);
+		assert.ok(!logs.some((r) => /cursor=(&|$)/.test(r.params)), 'an empty cursor was sent');
+		// The place was taken from the newest conversation held, since the log gave none.
+		assert.ok(logs.some((r) => /cursor=\d+/.test(r.params)));
+	},
+	{ before: (chat) => (chat.noCursor = true) }
+);
+
+run(
+	'S2: a refused cursor resets and resyncs, and does not fail forever',
+	async ({ chat, page, convo }) => {
+		await convo('ada');
+		await until(
+			() => chat.requests.some((r) => r.nsid.endsWith('getLog') && r.params),
+			'reading from a cursor'
+		);
+		chat.expire();
+		// Not in the log from any cursor still valid: only a resync can show it.
+		chat.say('ada', ada, 'While the cursor was dead', { quiet: true });
+		const from = Date.now();
+		await page.getByText('While the cursor was dead').waitFor({ timeout: 12000 });
+		chat.say('ada', ada, 'And the log works again');
+		await page.getByText('And the log works again').waitFor({ timeout: 12000 });
+		// One refusal, then a fresh start: no backoff spiral.
+		assert.ok(Date.now() - from < 20000);
+		const after = chat.requests.filter((r) => r.at >= from && r.nsid.endsWith('getLog'));
+		assert.ok(
+			after.some((r) => r.params === ''),
+			'asked for the end of the log again'
+		);
+	}
+);
+
+run(
+	'S3: the real pace, one log request per poll and no count requests in a busy conversation',
+	async ({ chat, page, list, convo }) => {
+		await list();
+		await wait(2500);
+		let from = Date.now();
+		await wait(12000);
+		// 30 s on the list.
+		assert.ok(since(chat, from, 'getLog').length <= 1, 'the list polls every 30 s');
+		await convo('ada');
+		await wait(1500);
+		from = Date.now();
+		for (let i = 0; i < 8; i++) {
+			chat.say('ada', ada, `Busy ${i}`);
+			await wait(1000);
+		}
+		await page.getByText('Busy 7').waitFor({ timeout: 6000 });
+		const logs = since(chat, from, 'getLog').length;
+		assert.ok(logs >= 2 && logs <= 4, `about one getLog per 4 s, got ${logs} in 9 s`);
+		assert.equal(since(chat, from, 'getUnreadCounts').length, 0);
+		assert.ok(since(chat, from, 'updateRead').length <= logs, 'one read per poll at most');
+		assert.equal(since(chat, from, 'getMessages').length, 0);
+		// The server's count is only asked for before the list has loaded.
+		assert.ok(calls(chat, 'getUnreadCounts') <= 1);
+	},
+	{ pace: {} }
+);
+
+run('S3: a 429 is waited out for as long as Retry-After says', async ({ chat, page, convo }) => {
+	await convo('ada');
+	await wait(1000);
+	chat.limit(14, 'chat.bsky.convo.getLog');
+	await until(() => chat.requests.at(-1).nsid.endsWith('getLog'), 'the refused poll', 6000);
+	const from = Date.now() + 200;
+	// Kicks do not get through either.
+	await page.evaluate(() => dispatchEvent(new Event('focus')));
+	await wait(11000);
+	assert.equal(since(chat, from, 'getLog').length, 0, 'polled during Retry-After');
+	chat.say('ada', ada, 'After the rate limit');
+	await page.getByText('After the rate limit').waitFor({ timeout: 12000 });
+});
+
+run(
+	'S3: with two tabs showing, one reads the log and both stay current',
+	async ({ chat, page, convo, hide, tab }) => {
+		await convo('ada');
+		const second = await tab();
+		await second.convo('ada');
+		await wait(3000);
+		const from = Date.now();
+		chat.say('ada', ada, 'Seen in both tabs');
+		await page.getByText('Seen in both tabs').waitFor({ timeout: 8000 });
+		await second.page.getByText('Seen in both tabs').waitFor({ timeout: 8000 });
+		await wait(8000 - Math.min(8000, Date.now() - from));
+		const polls = since(chat, from, 'getLog').length;
+		assert.ok(polls >= 1 && polls <= 3, `one tab's worth of polls in 8 s, got ${polls}`);
+		// The reading tab goes to the background: the other takes over, and goes on from there.
+		await hide(true);
+		await wait(1000);
+		chat.say('ada', ada, 'After the first tab hid');
+		await second.page.getByText('After the first tab hid').waitFor({ timeout: 10000 });
+		const hiddenFrom = Date.now();
+		await wait(9000);
+		const later = since(chat, hiddenFrom, 'getLog').length;
+		assert.ok(later >= 1 && later <= 3, `still one tab's worth, got ${later}`);
+	}
+);
+
+run(
+	'S4: what the log leaves out still arrives, with the periodic resync',
+	async ({ chat, page, convo, list }) => {
+		await convo('ada');
+		await wait(1000);
+		// Never in the log: as if its revision had sorted before the cursor.
+		chat.say('ada', ada, 'The log never mentioned this', { quiet: true });
+		chat.say('ben', ben, 'Nor this one', { quiet: true });
+		await page.getByText('The log never mentioned this').waitFor({ timeout: 12000 });
+		await page.goBack();
+		await list();
+		await page.locator('a[href="/messages/ben"]').getByText('Nor this one').waitFor({
+			timeout: 12000
+		});
+		assert.equal(await unread(page, 'ben'), 1);
+	},
+	{ resyncEvery: 5000 }
+);
+
+run(
+	'S5: messages are marked read only at the bottom, in a focused window',
+	async ({ chat, page, convo, list, focus, badge }) => {
+		for (let i = 0; i < 60; i++)
+			chat.say('ben', ben, `Earlier ${i}`, { ago: 900 - i, quiet: true });
+		chat.convos.get('ben').unreadCount = 0;
+		await convo('ben');
+		await wait(800);
+		const reads = () => calls(chat, 'updateRead');
+		const start = reads();
+		// Reading further up: announced, not read.
+		await page.evaluate(() => scrollTo({ top: 200 }));
+		await wait(300);
+		chat.say('ben', ben, 'Arrives while scrolled up');
+		await page.getByRole('button', { name: 'New message' }).waitFor({ timeout: 8000 });
+		await wait(4500);
+		assert.equal(reads(), start);
+		assert.equal(chat.convos.get('ben').unreadCount, 1);
+		await until(async () => (await badge()) === 3, 'still counted in the navigation');
+		// Going to it reads it.
+		await page.getByRole('button', { name: 'New message' }).click();
+		await until(() => chat.convos.get('ben').unreadCount === 0, 'read at the bottom');
+		// At the bottom, but the window is not the one being used.
+		await focus(false);
+		chat.say('ben', ben, 'Arrives without focus');
+		await page.getByText('Arrives without focus').waitFor({ timeout: 8000 });
+		await wait(4500);
+		assert.equal(chat.convos.get('ben').unreadCount, 1);
+		await focus(true);
+		await until(() => chat.convos.get('ben').unreadCount === 0, 'read on focus');
+		// And the list agrees.
+		await page.goBack();
+		await list();
+		assert.equal(await unread(page, 'ben'), 0);
+	}
+);
+
+run(
+	'S6: in a group, messages and quoted messages of blocked accounts are placeholders',
+	async ({ chat, page, convo }) => {
+		await convo('crowd');
+		const log = page.getByRole('log');
+		await log.getByText('Visible to all').waitFor();
+		await log.getByText('Hidden: you block this account').first().waitFor();
+		await log.getByText('Hidden: this account blocks you').waitFor();
+		assert.equal(await page.getByText('Eve says something').count(), 0);
+		assert.equal(await page.getByText('Fay says something').count(), 0);
+		// Ada's answer shows, what it quotes does not.
+		await log.getByText('Answering Eve').waitFor();
+		assert.equal(await log.getByText('Hidden: you block this account').count(), 2);
+		// Nothing to react to or act on.
+		const hidden = page.locator('[data-message]').filter({ hasText: 'Hidden: you block' }).first();
+		assert.equal(await hidden.getByRole('button').count(), 0);
+		// One arriving live is hidden too.
+		chat.say('crowd', eve, 'Eve again');
+		await until(
+			async () => (await log.getByText('Hidden: you block this account').count()) === 3,
+			'live'
+		);
+		assert.equal(await page.getByText('Eve again').count(), 0);
+	},
+	{
+		before: (chat) => {
+			chat.group('crowd', 'Crowd', [ada, eve, fay]);
+			chat.say('crowd', ada, 'Visible to all', { ago: 9, quiet: true });
+			const hers = chat.say('crowd', eve, 'Eve says something', { ago: 8, quiet: true });
+			chat.say('crowd', fay, 'Fay says something', { ago: 7, quiet: true });
+			chat.say('crowd', ada, 'Answering Eve', { ago: 6, quiet: true, replyTo: { ...hers } });
+		}
+	}
+);
+
+run(
+	'S7: an invite never joins on one click, and cannot be joined from a message request',
+	async ({ chat, page, convo, list }) => {
+		await convo('ada');
+		const card = page
+			.getByRole('log')
+			.locator('div')
+			.filter({ hasText: /^Climbing/ })
+			.last();
+		await card.getByRole('button', { name: 'Join', exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('heading', { name: 'Join “Climbing”?' }).waitFor();
+		await dialog.getByText(/12 members/).waitFor();
+		assert.equal(calls(chat, 'requestJoin'), 0);
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await dialog.waitFor({ state: 'detached' });
+		assert.equal(calls(chat, 'requestJoin'), 0);
+		await card.getByRole('button', { name: 'Join', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+		await until(() => calls(chat, 'requestJoin') === 1, 'joined after confirming');
+		// From someone not accepted: the card, and nothing to press.
+		await page.goBack();
+		await list();
+		await page.getByRole('tab', { name: /Requests/ }).click();
+		await page.locator('a[href="/messages/request"]').click();
+		await page.getByText('Accept to reply.').waitFor();
+		await page.getByRole('log').getByText('Strangers', { exact: true }).waitFor();
+		assert.equal(await page.getByRole('log').getByRole('button', { name: /join/i }).count(), 0);
+	},
+	{
+		before: (chat) => {
+			chat.invite('ada', ada);
+			chat.invite('request', dan, { name: 'Strangers' });
+			chat.log.length = 0;
+		}
+	}
+);
+
+run('S8: a send whose answer was lost is not sent twice', async ({ chat, page, convo }) => {
+	await convo('ben');
+	const field = page.getByRole('textbox', { name: 'Message', exact: true });
+	// The log is down too, so only Retry can find out.
+	chat.failing.add('chat.bsky.convo.getLog');
+	chat.lost.add('chat.bsky.convo.sendMessage');
+	await field.fill('Did this arrive?');
+	await field.press('Enter');
+	await page.getByText('Delivery unconfirmed').waitFor();
+	assert.equal(chat.messages.get('ben').filter((m) => m.text === 'Did this arrive?').length, 1);
+	chat.lost.clear();
+	await page.getByRole('button', { name: 'Retry', exact: true }).click();
+	await page.getByText('Delivery unconfirmed').waitFor({ state: 'detached' });
+	assert.equal(calls(chat, 'sendMessage'), 1);
+	assert.equal(chat.messages.get('ben').filter((m) => m.text === 'Did this arrive?').length, 1);
+	assert.equal(await page.getByText('Did this arrive?', { exact: true }).count(), 1);
+	// With the log working, it is recognised without a tap.
+	chat.failing.clear();
+	chat.lost.add('chat.bsky.convo.sendMessage');
+	await field.fill('And this?');
+	await field.press('Enter');
+	await page.getByText('Delivery unconfirmed').waitFor();
+	await until(
+		async () =>
+			(await page.getByText('And this?', { exact: true }).count()) === 1 &&
+			(await page.getByText('Delivery unconfirmed').count()) === 0 &&
+			(await page.getByText('Sending…').count()) === 0,
+		'adopted from the log',
+		// The poller slowed down while the log was failing.
+		40000
+	);
+	assert.equal(chat.messages.get('ben').filter((m) => m.text === 'And this?').length, 1);
+});
+
+run(
+	'S9: the badge has one source and does not flip to the service’s own count',
+	async ({ chat, page, list, convo, badge }) => {
+		await list();
+		// The service would say 3 (it counts the muted chat); the loaded list says 2.
+		const seen = new Set();
+		for (let i = 0; i < 25; i++) {
+			seen.add(await badge());
+			await wait(200);
+		}
+		seen.delete(0);
+		assert.deepEqual([...seen], [2]);
+		chat.say('ben', ben, 'One more unread chat');
+		await until(async () => (await badge()) === 3, 'follows the log');
+		await convo('ben');
+		const after = new Set();
+		for (let i = 0; i < 25; i++) {
+			after.add(await badge());
+			await wait(200);
+		}
+		after.delete(3);
+		assert.deepEqual([...after], [2]);
+		assert.ok(calls(chat, 'getUnreadCounts') <= 1);
+		// The page's own label agrees with it.
+		await page.goBack();
+		await page.getByRole('tab', { name: 'Requests (1)' }).waitFor();
+	},
+	{ before: (chat) => (chat.countsMuted = true) }
+);
+
+run(
+	'N3, and roles only in the member list: join requests are fetched once per change',
+	async ({ chat, page, convo }) => {
+		await convo('trip');
+		await page.getByRole('button', { name: 'Members', exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		// The conversation itself did not say who the admin is; the member list does.
+		await dialog.getByText('@me.test · admin').waitFor();
+		await dialog.getByText('Asking to join').waitFor();
+		await dialog.getByRole('button', { name: 'Let Dan in' }).waitFor();
+		const before = calls(chat, 'listJoinRequests');
+		assert.equal(before, 1);
+		for (let i = 0; i < 3; i++) chat.say('trip', ada, `Chatter ${i}`);
+		await page.getByText('Chatter 2').waitFor({ timeout: 8000 });
+		await wait(1500);
+		assert.equal(calls(chat, 'listJoinRequests'), before);
+		assert.ok(calls(chat, 'updateJoinRequestsRead') <= 1);
+	},
+	{
+		before: (chat) => {
+			chat.noRoles = true;
+			chat.group('trip', 'Lake trip', [ada, ben, cleo]);
+			chat.say('trip', cleo, 'Who has the tent?', { ago: 5, quiet: true });
+			const convo = chat.convos.get('trip');
+			convo.kind = { ...convo.kind, joinRequestCount: 1, unreadJoinRequestCount: 1 };
+			chat.joinRequests.set('trip', [
+				{ convoId: 'trip', requestedAt: new Date().toISOString(), requestedBy: dan }
+			]);
+		}
+	}
+);
+
+run(
+	'a long absence is caught up over several log pages, one request each',
+	async ({ chat, page, convo, hide }) => {
+		await convo('ada');
+		await wait(1000);
+		await hide(true);
+		for (let i = 0; i < 12; i++) chat.say('ada', ada, `Missed ${i}`);
+		await page.evaluate(() => {
+			// As if two and a half minutes had passed in the background.
+			const real = Date.now.bind(Date);
+			Date.now = () => real() + 150_000;
+		});
+		await hide(false);
+		await page.getByText('Missed 11').waitFor({ timeout: 10000 });
+		await page.getByText('Missed 0', { exact: true }).waitFor();
+	},
+	{ before: (chat) => (chat.logPage = 5) }
 );

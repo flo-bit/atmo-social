@@ -436,6 +436,10 @@ test('messages appear before acknowledgment, allow continued typing, and retain 
 		state.failMessage = false;
 		await page.getByRole('button', { name: 'Retry', exact: true }).click();
 		await page.getByText('Delivery unconfirmed', { exact: true }).waitFor({ state: 'hidden' });
+		// Retry first looks whether the failed attempt arrived, then sends.
+		await page.waitForFunction(
+			() => !document.querySelector('main').textContent.includes('Sending…')
+		);
 		assert.equal(state.messages.length, 3);
 		await page.screenshot({ path: '/tmp/atmo-interactions-messages.png' });
 		assert.deepEqual(errors, []);
