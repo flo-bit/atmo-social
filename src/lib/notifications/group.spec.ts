@@ -96,12 +96,20 @@ suite('group', () => {
 		]);
 	});
 
-	it('groups followers, but shows someone following back alone', () => {
+	it('groups followers, whether or not the reader follows them now', () => {
+		// Following someone today does not say who followed first: an old follower whom the
+		// reader followed later is not "following back".
 		const rows = group([
 			n('follow', 'a', 1),
 			n('follow', 'b', 2, { following: true }),
 			n('follow', 'c', 3)
 		]);
+		expect(rows.map((r) => [r.kind, names(r)])).toEqual([['follow', ['a', 'b', 'c']]]);
+		expect(describe(rows[0]).action).toBe('followed you');
+	});
+
+	it('shows a follow back alone when the service says it is one', () => {
+		const rows = group([n('follow', 'a', 1), n('follow-back', 'b', 2), n('follow', 'c', 3)]);
 		expect(rows.map((r) => [r.kind, names(r)])).toEqual([
 			['follow', ['a', 'c']],
 			['follow-back', ['b']]
@@ -228,7 +236,8 @@ suite('kindOf', () => {
 	it('maps reasons to kinds', () => {
 		expect(kindOf(n('like', 'a', 1, { subject: post('p') }))).toBe('like');
 		expect(kindOf(n('follow', 'a', 1))).toBe('follow');
-		expect(kindOf(n('follow', 'a', 1, { following: true }))).toBe('follow-back');
+		expect(kindOf(n('follow', 'a', 1, { following: true }))).toBe('follow');
+		expect(kindOf(n('follow-back', 'a', 1))).toBe('follow-back');
 		expect(kindOf(n('repost-via-repost', 'a', 1))).toBe('repost-via-repost');
 		expect(kindOf(n('subscribed-post', 'a', 1))).toBe('subscribed-post');
 		expect(kindOf(n('toString', 'a', 1))).toBe('unknown');

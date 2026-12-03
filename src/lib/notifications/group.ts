@@ -53,6 +53,10 @@ const SHARED: readonly Kind[] = [
 /** Kinds where one person doing the same thing to several posts shares a row. */
 const REPEATED: readonly Kind[] = ['like', 'repost', 'like-via-repost', 'repost-via-repost'];
 const KNOWN: readonly string[] = [
+	'follow',
+	// Only the service can tell that a follow answers one: its list does not say so today, and
+	// following someone now says nothing about who followed first.
+	'follow-back',
 	'repost',
 	'like-via-repost',
 	'repost-via-repost',
@@ -71,7 +75,6 @@ export const WINDOW = 48 * 3600_000;
 export function kindOf(n: Raw): Kind {
 	if (n.reason === 'like')
 		return n.reasonSubject?.includes('/app.bsky.feed.generator/') ? 'feed-like' : 'like';
-	if (n.reason === 'follow') return n.author.viewer?.following ? 'follow-back' : 'follow';
 	return KNOWN.includes(n.reason) ? (n.reason as Kind) : 'unknown';
 }
 
@@ -91,7 +94,7 @@ const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <
  *   pack within two days of each other share a row.
  * - One person who liked or reposted several posts in that time shares a row too.
  * - Posts from an account with alerts on share a row per account.
- * - Replies, mentions and quotes stand alone, and so does someone following back.
+ * - Replies, mentions and quotes stand alone.
  *
  * With `together` off every notification is a row of its own, as in a list of new followers.
  */

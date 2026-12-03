@@ -33,15 +33,14 @@ test('rows are grouped, unread ones are marked, and opening the list marks it as
 		assert.match(await likes.innerText(), /Ada Wren\s+and 8 others\s+liked your post/);
 		assert.match(await likes.innerText(), /raised beds/);
 		assert.equal(await likes.getAttribute('data-unread'), 'true');
-		// Someone followed back stands alone, with the button to follow.
-		assert.match(
-			await rows(page, 'follow-back').first().innerText(),
-			/Cleo Marsh\s+followed you back/
-		);
+		// Cleo is followed by the reader, which does not make her follow a "follow back": the
+		// service's list does not say who followed first.
 		assert.match(
 			await rows(page, 'follow').first().innerText(),
-			/Fern Castell\s+and 2 others\s+followed you/
+			/Fern Castell\s+and 4 others\s+followed you/
 		);
+		assert.equal(await rows(page, 'follow-back').count(), 0);
+		assert.equal(await page.getByText('followed you back').count(), 0);
 		// One person, several posts.
 		assert.match(await page.getByText('liked 3 of your posts').innerText(), /3/);
 		// Newer reasons, and one this app has never heard of.
