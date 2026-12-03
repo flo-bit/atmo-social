@@ -60,7 +60,8 @@ const document = (who, { content = true } = {}) => ({
 	site: publicationUri(who),
 	path: `/${RKEY}`,
 	title: `${who.displayName} writes`,
-	description: `Opening of ${who.displayName}`,
+	// Long, as some are: a list shows two lines of it.
+	description: `Opening of ${who.displayName}. ${'More of the same sentence. '.repeat(40)}`,
 	publishedAt: date,
 	coverImage: blob(COVER),
 	...(content
@@ -579,6 +580,10 @@ test('the Blog page lists only authors the app view answered for', async () => {
 		await settle(page);
 		const titles = await rows.locator('span.font-semibold').allInnerTexts();
 		assert.deepEqual(titles.sort(), ['Clean in Markdown', 'Clean writes']);
+		// A long opening takes two lines, not the page.
+		const opening = rows.filter({ hasText: 'Clean writes' }).getByText(/^Opening of Clean/);
+		const height = await opening.evaluate((node) => node.getBoundingClientRect().height);
+		assert.ok(height > 0 && height < 50, `the opening is ${height}px tall`);
 		await shot(page, 'blog-page-listed');
 		for (const who of [gone, hidden, muted, adult, bridged])
 			assert.deepEqual(picturesOf(state, who), [], `${who.handle}: pictures asked for`);

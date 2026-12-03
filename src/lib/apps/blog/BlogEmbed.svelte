@@ -99,15 +99,13 @@
 					<span class="truncate">{post.publicationName}</span>
 				</span>
 				<span
-					class="mt-1 line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/post:action"
+					class="mt-1 line-clamp-2 text-[15px] leading-snug font-semibold group-hover/post:action"
 					>{post.title}</span
 				>
 				{#if verdict.state === 'shown' && verdict.warning}
 					<span class="mt-0.5 block text-sm muted">{verdict.warning}</span>
 				{:else if post.description}
-					<span class="mt-0.5 line-clamp-2 block text-sm leading-snug muted"
-						>{post.description}</span
-					>
+					<span class="mt-0.5 line-clamp-2 text-sm leading-snug muted">{post.description}</span>
 				{/if}
 				<span class="mt-1.5 flex items-center gap-x-1.5 text-xs muted">
 					<time datetime={post.publishedAt}>{formatArticleDate(post.publishedAt)}</time>

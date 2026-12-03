@@ -47,9 +47,7 @@
 			{#if gate.action === 'warn'}
 				<span class="mt-1 block text-sm muted">{gate.reasons.join(', ')}</span>
 			{:else if post.description}
-				<span class="mt-1 line-clamp-2 block text-[15px] leading-snug muted"
-					>{post.description}</span
-				>
+				<span class="mt-1 line-clamp-2 text-[15px] leading-snug muted">{post.description}</span>
 			{/if}
 			<span class="mt-2 flex items-center gap-x-1.5 text-[13px] whitespace-nowrap muted">
 				{#if publication}

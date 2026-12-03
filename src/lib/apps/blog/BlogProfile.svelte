@@ -73,9 +73,7 @@
 						>{publication.name}</span
 					>
 					{#if publication.description}
-						<span class="line-clamp-2 block text-sm leading-snug muted"
-							>{publication.description}</span
-						>
+						<span class="line-clamp-2 text-sm leading-snug muted">{publication.description}</span>
 					{/if}
 					<span class="mt-0.5 block truncate text-[13px] muted">{hostOf(url)} ↗</span>
 				</span>
