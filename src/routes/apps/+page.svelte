@@ -13,7 +13,8 @@
 	// The mini-apps the account has installed, here or on mu: the same records.
 	$effect(() => {
 		if (!session.did) return;
-		untrack(() => void installs.load());
+		// Opening the library asks, even shortly after a reading that failed.
+		untrack(() => void installs.load(true));
 		return onPullRefresh(() => installs.reload());
 	});
 	// An install always names a mini-app by DID (`parseTileInstall`).

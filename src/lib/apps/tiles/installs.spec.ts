@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TilePointer } from '@atmo-dev/kit/tiles-data';
 import { ownSavedTab, savedSearch, setSavedSearch } from '#lib/state/saved.svelte.js';
 import { profileTabs } from '#lib/state/view-tabs.svelte.js';
-import { TileInstalls, type InstallsBackend } from './installs.svelte.js';
+import {
+	RETRY_AFTER,
+	RETRY_AT_MOST,
+	TileInstalls,
+	type InstallsBackend
+} from './installs.svelte.js';
 import {
 	installRecord,
 	installedTiles,
@@ -262,11 +267,56 @@ describe('TileInstalls', () => {
 		expect(await installs.install(pointer('pong'))).toBe(false);
 		expect(installs.failed).toBe(true);
 		expect(state.created).toEqual([]);
-		// Asked again by whatever needs it next.
+		// A press asks again at once.
 		state.failList = false;
-		await installs.load();
+		expect(await installs.install(pointer('pong'))).toBe(true);
 		expect(installs.failed).toBe(false);
-		expect(installs.tiles).toEqual([]);
+	});
+
+	it('leaves a list that could not be read alone for a while, however many buttons ask', async () => {
+		vi.useFakeTimers({ now: 0 });
+		try {
+			const { state, installs } = world([record('3aaa', tileUri('pong'))]);
+			state.failList = true;
+			await installs.load();
+			expect(installs.failed).toBe(true);
+			// Every card that comes on screen asks; one reading failed, and no more are made.
+			for (let button = 0; button < 30; button++) await installs.load();
+			expect(state.listings).toBe(1);
+			// After the pause, one reading shared by all of them; then twice the pause.
+			vi.setSystemTime(RETRY_AFTER);
+			await Promise.all([installs.load(), installs.load(), installs.load()]);
+			expect(state.listings).toBe(2);
+			vi.setSystemTime(RETRY_AFTER * 2.9);
+			await installs.load();
+			expect(state.listings).toBe(2);
+			vi.setSystemTime(RETRY_AFTER * 3);
+			await installs.load();
+			expect(state.listings).toBe(3);
+			// The pause grows no longer than its most.
+			for (let failure = 0; failure < 12; failure++) await installs.reload();
+			const failed = state.listings;
+			vi.setSystemTime(Date.now() + RETRY_AT_MOST - 1);
+			await installs.load();
+			expect(state.listings).toBe(failed);
+			vi.setSystemTime(Date.now() + 1);
+			await installs.load();
+			expect(state.listings).toBe(failed + 1);
+			// The reader asking (the library, Try again, a pull down) does not wait.
+			state.failList = false;
+			await installs.reload();
+			expect(installs.failed).toBe(false);
+			expect(installs.installed(tileUri('pong'))).toBe(true);
+			// And a failure for one account does not hold back the next.
+			state.failList = true;
+			await installs.reload();
+			state.account = 'did:plc:other';
+			state.failList = false;
+			await installs.load();
+			expect(installs.tiles).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('undoes an uninstall only for the account it was made in', async () => {

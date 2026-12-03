@@ -21,6 +21,9 @@ export type InstallsBackend = {
 };
 
 const NOT_INSTALLED = 'Could not install. Try again.';
+/** How long a failed reading of the list is left alone, at first and at most. */
+export const RETRY_AFTER = 10_000;
+export const RETRY_AT_MOST = 5 * 60_000;
 
 /**
  * The mini-apps the signed-in account has installed. One list for the whole app: every
@@ -36,6 +39,9 @@ export class TileInstalls {
 	#records = $state.raw<TileInstall[] | undefined>();
 	#failed = $state(false);
 	#reading: Promise<void> | undefined;
+	/** After failed readings: how many in a row, and when the list may be asked for again. */
+	#failures = 0;
+	#retryAt = 0;
 	/** Counts accounts and fresh readings, so that a late answer for an earlier one is dropped. */
 	#turn = 0;
 	/** Tiles being installed or uninstalled: a second press meanwhile does nothing. */
@@ -66,8 +72,13 @@ export class TileInstalls {
 		return this.#mine?.some((install) => install.tile.uri === uri);
 	}
 
-	/** Reads the list unless it has been read for this account. Call it from an effect or a handler. */
-	load(): Promise<void> {
+	/**
+	 * Reads the list unless it has been read for this account. Call it from an effect or a
+	 * handler. After a failed reading it is not asked for again at once, however many buttons
+	 * come on screen: one reading, shared, after a pause that doubles with each failure
+	 * (`RETRY_AFTER`, at most `RETRY_AT_MOST`). `now` asks regardless: the reader pressed something.
+	 */
+	load(now = false): Promise<void> {
 		const did = this.#backend.account();
 		if (!did) return Promise.resolve();
 		if (did !== this.#did) {
@@ -75,7 +86,10 @@ export class TileInstalls {
 			this.#did = did;
 			this.#records = undefined;
 			this.#reading = undefined;
+			this.#failures = 0;
+			this.#retryAt = 0;
 		}
+		if (!this.#reading && !now && Date.now() < this.#retryAt) return Promise.resolve();
 		return (this.#reading ??= this.#read(did));
 	}
 
@@ -85,7 +99,7 @@ export class TileInstalls {
 		if (this.#busy.size) return this.load();
 		this.#turn++;
 		this.#reading = undefined;
-		return this.load();
+		return this.load(true);
 	}
 
 	async #read(did: string) {
@@ -95,11 +109,13 @@ export class TileInstalls {
 			const found = await listInstalls((cursor) => this.#backend.list(did, cursor));
 			if (turn !== this.#turn) return;
 			this.#records = found;
+			this.#failures = 0;
 		} catch {
 			if (turn !== this.#turn) return;
 			this.#failed = true;
-			// Asked for again by whatever needs it next.
+			// Asked for again by whatever needs it next, once the pause is over.
 			this.#reading = undefined;
+			this.#retryAt = Date.now() + Math.min(RETRY_AFTER * 2 ** this.#failures++, RETRY_AT_MOST);
 		}
 	}
 
@@ -113,7 +129,7 @@ export class TileInstalls {
 		if (!did || this.#busy.has(uri)) return false;
 		this.#busy.add(uri);
 		try {
-			await this.load();
+			await this.load(true);
 			if (did !== this.#backend.account()) return false;
 			return await run(did, this.#turn);
 		} finally {
