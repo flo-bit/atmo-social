@@ -191,6 +191,19 @@ describe('who can get alerts', () => {
 		expect(settings.allowed).toBeNull();
 	});
 
+	it('drops a value read earlier when a later read fails', async () => {
+		await load({ value: { allowSubscriptions: 'mutuals' } });
+		expect(settings.allowed).toBe('mutuals');
+		await load(new TypeError('Failed to fetch'));
+		expect(settings.allowed).toBeNull();
+		expect(settings.allowedError).toBe('Network error');
+		await settings.allow('none');
+		expect(putRecord).not.toHaveBeenCalled();
+		// Read again, it is known and can be changed.
+		await load({ value: { allowSubscriptions: 'mutuals' } });
+		expect(settings.allowed).toBe('mutuals');
+	});
+
 	it('goes back to what the account has when saving fails', async () => {
 		vi.mocked(putRecord).mockRejectedValueOnce(new Error('Lost'));
 		await settings.allow('none');

@@ -6,7 +6,7 @@ import { group, wanted, type Raw } from './group.js';
 import { assemble, visible, type NotificationItem } from './hydrate.js';
 
 export type { NotificationItem };
-import { seenUpTo, type Top } from './unread.js';
+import { seenUpTo, whenReady, type Top } from './unread.js';
 
 export type Tab = 'all' | 'mentions' | 'follows' | 'alerts';
 export const TABS: readonly {
@@ -124,6 +124,10 @@ export function notificationPager(tab: Tab = 'all'): Pager<NotificationItem> {
 		() =>
 			new Pager(
 				async (cursor): Promise<Page<NotificationItem>> => {
+					// Which rows are left out goes by the account's preferences (mutes, muted words,
+					// labels), and the page is kept as decided. Right after a first sign-in they
+					// may still be loading.
+					await whenReady(() => session.prefsReady);
 					const requestedAt = Date.now();
 					const r = await get('app.bsky.notification.listNotifications', {
 						cursor,
@@ -134,10 +138,13 @@ export function notificationPager(tab: Tab = 'all'): Pager<NotificationItem> {
 					empties[tab] = items.length ? 0 : (cursor ? (empties[tab] ?? 0) : 0) + 1;
 					if (!complete) partial[tab] = true;
 					else if (!cursor) partial[tab] = false;
-					// A page with a post that failed to load is not one the reader has seen.
-					if (!cursor && tab === 'all' && complete) {
+					if (!cursor && tab === 'all') {
 						const newest = r.notifications[0] && Date.parse(r.notifications[0].indexedAt);
-						top.current = { requestedAt, newestAt: newest || undefined, did: session.did };
+						// A page with a post that failed to load is not one the reader has seen, and
+						// it replaces an earlier page: that one is not what is on screen any more.
+						top.current = complete
+							? { requestedAt, newestAt: newest || undefined, did: session.did }
+							: null;
 					}
 					return { items, cursor: r.cursor };
 				},

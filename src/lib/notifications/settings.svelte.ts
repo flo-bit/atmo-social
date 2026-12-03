@@ -60,7 +60,10 @@ class Settings {
 			// No record is the default. Any other failure says nothing about what is set.
 			this.#allowedSaved = 'followers';
 		} else {
+			// A value read earlier may be out of date by now: it is not shown as set, and
+			// cannot be changed, until the record has been read again.
 			this.allowedError = errorMessage(declaration.reason);
+			this.allowed = this.#allowedSaved = null;
 			return;
 		}
 		this.allowed = this.#allowedSaved;

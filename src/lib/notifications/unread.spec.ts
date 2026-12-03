@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { onArrival, SAFETY, seenUpTo } from './unread.js';
+import { describe, expect, it, vi } from 'vitest';
+import { onArrival, SAFETY, seenUpTo, whenReady } from './unread.js';
 
 describe('seenUpTo', () => {
 	const requestedAt = Date.parse('2026-12-01T12:00:00.000Z');
@@ -35,5 +35,44 @@ describe('onArrival', () => {
 		expect(onArrival(2, 199)).toBe('load');
 		expect(onArrival(2, 200)).toBe('offer');
 		expect(onArrival(1, 4000)).toBe('offer');
+	});
+});
+
+describe('whenReady', () => {
+	it('resolves at once when ready', async () => {
+		const ready = vi.fn(() => true);
+		await whenReady(ready);
+		expect(ready).toHaveBeenCalledTimes(1);
+	});
+
+	it('waits until ready', async () => {
+		vi.useFakeTimers();
+		try {
+			let ready = false;
+			let done = false;
+			void whenReady(() => ready).then(() => (done = true));
+			await vi.advanceTimersByTimeAsync(400);
+			expect(done).toBe(false);
+			ready = true;
+			await vi.advanceTimersByTimeAsync(60);
+			expect(done).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('goes on after the timeout', async () => {
+		vi.useFakeTimers();
+		try {
+			let done = false;
+			void whenReady(() => false, 1000).then(() => (done = true));
+			await vi.advanceTimersByTimeAsync(900);
+			expect(done).toBe(false);
+			await vi.advanceTimersByTimeAsync(200);
+			expect(done).toBe(true);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

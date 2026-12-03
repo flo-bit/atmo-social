@@ -27,3 +27,20 @@ export function onArrival(count: number, scrollY: number): 'load' | 'offer' | nu
 	// Near the top the list can take new rows; further down they would move what is being read.
 	return scrollY < 200 ? 'load' : 'offer';
 }
+
+/**
+ * Resolves once `ready` holds, or after `timeout` ms without it. For a decision that needs
+ * something still loading: better to wait a moment than to decide without it, and better to
+ * go on without it than to wait for good.
+ */
+export function whenReady(ready: () => boolean, timeout = 10_000, step = 50): Promise<void> {
+	if (ready()) return Promise.resolve();
+	return new Promise((resolve) => {
+		const started = Date.now();
+		const timer = setInterval(() => {
+			if (!ready() && Date.now() - started < timeout) return;
+			clearInterval(timer);
+			resolve();
+		}, step);
+	});
+}
