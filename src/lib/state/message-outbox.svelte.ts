@@ -8,7 +8,39 @@ export type OutgoingMessage = Message & {
 	sender: { did: string };
 	delivery?: 'queued' | 'sending' | 'failed';
 	error?: string;
+	/** Never tried: it waited too long without a connection. */
+	unsent?: boolean;
+	/** A failed attempt may have arrived; look before sending again. */
+	check?: boolean;
 };
+
+/** A message written offline is not sent on its own after waiting this long. */
+export const OFFLINE_LIMIT = 600_000;
+/** The device's clock and the server's can differ by about this much. */
+const SKEW = 10_000;
+
+/**
+ * The message a failed attempt left on the server, if it arrived: one of the viewer's with
+ * the same text, sent no earlier than it was written, that no other send accounts for.
+ */
+export function findDelivered(
+	messages: Message[],
+	local: OutgoingMessage,
+	viewer: string | null,
+	taken: ReadonlySet<string> = new Set()
+): Message | undefined {
+	const from = Date.parse(local.sentAt) - SKEW;
+	return messages.find(
+		(m) =>
+			m.$type === 'chat.bsky.convo.defs#messageView' &&
+			m.sender?.did === viewer &&
+			m.text === local.text &&
+			!taken.has(m.id) &&
+			!m.id.startsWith('local:') &&
+			Date.parse(m.sentAt) >= from
+	);
+}
+type Find = (message: OutgoingMessage, taken: ReadonlySet<string>) => Promise<Message | undefined>;
 
 type Entry = { local: OutgoingMessage; confirmed?: Message };
 
@@ -19,20 +51,42 @@ export class MessageOutbox {
 	#send: (message: OutgoingMessage) => Promise<Message>;
 	#valid: () => boolean;
 	#online: () => boolean;
+	#find: Find | undefined;
+	#now: () => number;
+	/** Every server message a send here accounts for. */
+	#taken = new Set<string>();
 
 	constructor(
 		send: (message: OutgoingMessage) => Promise<Message>,
 		valid = () => true,
 		/** Without a connection, messages wait instead of failing. */
-		online = () => true
+		online = () => true,
+		/** Looks in the conversation for a message that a failed attempt may have left. */
+		find?: Find,
+		now = () => Date.now()
 	) {
 		this.#send = send;
 		this.#valid = valid;
 		this.#online = online;
+		this.#find = find;
+		this.#now = now;
 	}
 
-	/** Send what has been waiting, e.g. once the connection is back. */
+	/**
+	 * Send what has been waiting, once the connection is back. Not what has waited too long:
+	 * the conversation may have moved on, so those need a tap. Together, to keep their order.
+	 */
 	resume() {
+		const waiting = this.#entries.filter((entry) => entry.local.delivery === 'queued');
+		const old = waiting.some(
+			(entry) => this.#now() - Date.parse(entry.local.sentAt) > OFFLINE_LIMIT
+		);
+		if (old && !this.#running)
+			this.#entries = this.#entries.map((entry) =>
+				entry.local.delivery === 'queued'
+					? { local: { ...entry.local, delivery: 'failed', unsent: true } }
+					: entry
+			);
 		void this.#pump();
 	}
 
@@ -68,7 +122,15 @@ export class MessageOutbox {
 	retry(id: string) {
 		const entry = this.#entries.find((entry) => entry.local.id === id);
 		if (entry?.local.delivery !== 'failed') return;
-		this.#patch(id, { delivery: 'queued', error: undefined });
+		// One that was never tried cannot have arrived.
+		this.#patch(id, {
+			delivery: 'queued',
+			error: undefined,
+			check: !entry.local.unsent,
+			unsent: undefined,
+			// Counted as written now: a tap is a fresh decision to send.
+			...(entry.local.unsent ? { sentAt: new Date(this.#now()).toISOString() } : {})
+		});
 		void this.#pump();
 	}
 
@@ -85,6 +147,21 @@ export class MessageOutbox {
 	}
 	removeConfirmed(id: string) {
 		this.#entries = this.#entries.filter((entry) => entry.confirmed?.id !== id);
+	}
+
+	/**
+	 * Messages that arrived although their send was never confirmed: found in the
+	 * conversation, they count as sent.
+	 */
+	adopt(messages: Message[], viewer: string | null) {
+		for (const entry of this.#entries) {
+			const local = entry.local;
+			if (local.delivery !== 'failed' || local.unsent) continue;
+			const arrived = findDelivered(messages, local, viewer, this.#taken);
+			if (!arrived) continue;
+			this.#taken.add(arrived.id);
+			this.#patch(local.id, { delivery: undefined, error: undefined }, arrived);
+		}
 	}
 
 	/** Confirmed server IDs, not text matching, reconcile identical consecutive messages safely. */
@@ -111,9 +188,14 @@ export class MessageOutbox {
 				if (!next) return;
 				this.#patch(next.local.id, { delivery: 'sending' });
 				try {
-					const confirmed = await this.#send(next.local);
+					// A lost answer does not mean a lost message: sending again would double it.
+					const arrived =
+						next.local.check && this.#find ? await this.#find(next.local, this.#taken) : undefined;
 					if (!this.#valid()) return;
-					this.#patch(next.local.id, { delivery: undefined }, confirmed);
+					const confirmed = arrived ?? (await this.#send(next.local));
+					if (!this.#valid()) return;
+					this.#taken.add(confirmed.id);
+					this.#patch(next.local.id, { delivery: undefined, check: undefined }, confirmed);
 				} catch (error) {
 					if (!this.#valid()) return;
 					this.#patch(next.local.id, {
