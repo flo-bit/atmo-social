@@ -6,6 +6,8 @@
 	import { linkEmbeds } from '#lib/apps/index.js';
 	import { coverSize, loadBody, loadPost } from '#lib/apps/blog/api.js';
 	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
+	import Comments from '#lib/apps/blog/Comments.svelte';
+	import { commentsPost } from '#lib/apps/blog/comments.js';
 	import { COVER_SIZES, blobImage, firstImage, imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf, staysHere } from '#lib/apps/blog/links.js';
 	import { blogVerdict, revealed } from '#lib/apps/blog/moderation.js';
@@ -82,6 +84,9 @@
 			url === lead ? { loading: 'eager', fetchpriority: 'high' } : {}
 		);
 	};
+	// Comments are under a post whose text is read here; otherwise a link leads to them.
+	let announcement = $derived(post ? commentsPost(post.did, post.bskyPost) : null);
+	let commented = $derived(shown && !!body && !!announcement);
 	let hasMath = $derived(!!body && Object.keys(body.math).length > 0);
 	// Links on their own line as what they point to: this app's, then the kit's.
 	const embeds = [...linkEmbeds, ...defaultLinkEmbeds];
@@ -196,10 +201,13 @@
 				target="_blank"
 				rel="noopener noreferrer">Read on {site} ↗</Button
 			>
-			{#if post.bskyPost}
+			{#if post.bskyPost && !commented}
 				<Button variant="ghost" href={postHref({ uri: post.bskyPost })}>Comments</Button>
 			{/if}
 		</div>
+		{#if commented && announcement}
+			{#key announcement.uri}<Comments post={announcement} />{/key}
+		{/if}
 	{:else if loaded?.error}
 		<div class="flex flex-col items-center gap-4 py-16 text-center">
 			<p class="text-sm muted">{loaded.error}</p>

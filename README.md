@@ -521,6 +521,18 @@ app is `src/lib/apps/blog/`.
   author is known and whenever they are hidden, muted or cannot be looked up; with covered
   media (the author's, or the sharing post's own) it has no picture and no icon.
 
+- **Comments** (`Comments.svelte`, `comments.ts`): under a post read here, the replies to the
+  Bluesky post that announced it (the document's `bskyPostRef`), as on atmo.blog. They are
+  drawn by the thread page's own parts (`ThreadTree`, with `ReplyTree` in
+  `src/lib/thread-replies.svelte.ts`, which both pages share), so a reply looks and behaves as
+  on a thread page: likes, reposts, replying, moderation, blocked and muted accounts, replies
+  the author hid, the reader's sorting and thread view. The thread is read when the reader
+  comes near the end of the post, not on open. Signed in, a comment is written under the
+  heading (in the composer on a phone) and shows at once; signed out there is one line to sign
+  in. The first twenty top-level comments are drawn, then "Show more". "Open thread" leads to
+  the thread page. No section when the document names no announcement, when the announcement
+  is another account's post, was deleted or is not shown to the reader; a read that failed is
+  one line with Try again. A post whose text is not read here keeps the link to its thread.
 - **Where a post opens**: **Settings → Content and media → Read blog posts here**, kept on this
   device and on by default (`DEFAULT_OPEN` in `settings.svelte.ts`). This app is a reader, not
   a site: nothing is published or indexed under its address, and the post's own site is one
@@ -563,12 +575,12 @@ and any picture the post links to from whatever host the author chose, without a
 Those hosts learn the reader's address and that the picture was shown; pictures outside the
 CDN have no size limit and no reserved space. Nothing is written.
 
-Not included: recommending, subscribing, comments under the post (a link leads to the Bluesky
-post), and a publication's page.
+Not included: recommending, subscribing, and a publication's page.
 
 `pnpm test:blog` runs the app in a browser against `pnpm dev` with every request mocked: the
 moderation gates of the reader, the profile section, cards and `/blog`, a busy and a failed
-index, and that a card asks nothing before it is near the screen.
+index, that a card asks nothing before it is near the screen, a line that is a mini-app, and
+the comments under a post.
 
 ## Structure
 

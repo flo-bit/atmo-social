@@ -1,25 +1,25 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { navigating, page } from '$app/state';
 	import { Button, Icon, IconButton } from '@atmo-dev/kit';
 	import { ChevronDown, ListTree, ScrollText } from '@sketchyicons/svelte';
-	import { errorMessage, get } from '#lib/api.js';
+	import { errorMessage } from '#lib/api.js';
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PostAnchor from '#lib/components/post/PostAnchor.svelte';
 	import ThreadPost from '#lib/components/post/ThreadPost.svelte';
 	import ThreadTree, { type Reply } from '#lib/components/post/ThreadTree.svelte';
+	import { ReplyTree, isThread, postTime } from '#lib/thread-replies.svelte.js';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { postUi } from '#lib/moderation.js';
 	import { seededPost, THREAD_DEPTH, threadQuery } from '#lib/prefetch.js';
 	import { setPref, type ThreadSort } from '#lib/state/prefs.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { isDeleted, isReplyHidden } from '#lib/state/shadow.svelte.js';
+	import { isDeleted } from '#lib/state/shadow.svelte.js';
 	import { publications } from '#lib/state/publications.svelte.js';
 	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import { toast } from '#lib/state/toast.svelte.js';
@@ -49,9 +49,6 @@
 	// The post as last seen in a list, shown until the thread arrives.
 	let seed = $derived(seededPost(actor, rkey));
 
-	const isThread = (node: unknown): node is ThreadPost =>
-		(node as { $type?: string } | undefined)?.$type === 'app.bsky.feed.defs#threadViewPost';
-
 	let root = $derived(thread.data && isThread(thread.data.thread) ? thread.data.thread : undefined);
 	let unavailable = $derived(
 		thread.data && !root
@@ -80,8 +77,7 @@
 	});
 
 	let sort = $derived(session.prefs.threadSort);
-	const time = (p: PostView) =>
-		Date.parse((p.record as { createdAt?: string }).createdAt ?? p.indexedAt);
+	const time = postTime;
 
 	/**
 	 * Positions in the author's own thread. The service numbers the focused post and those
@@ -104,38 +100,6 @@
 		return out;
 	});
 
-	// Replies the thread's author hid for everyone stay out until asked for.
-	let showHidden = $state(false);
-	const hiddenIn = (replies: unknown[] | undefined): number =>
-		(replies ?? [])
-			.filter(isThread)
-			.reduce(
-				(sum, r) =>
-					sum +
-					(isDeleted(r.post.uri) ? 0 : isReplyHidden(r.post.uri) ? 1 : hiddenIn(repliesOf(r))),
-				0
-			);
-	let hiddenCount = $derived(root ? hiddenIn(root.replies) : 0);
-
-	function ordered(replies: unknown[] | undefined, op: string): ThreadPost[] {
-		const visible = (replies ?? [])
-			.filter(isThread)
-			.filter(
-				(r) =>
-					!isDeleted(r.post.uri) &&
-					(showHidden || !isReplyHidden(r.post.uri)) &&
-					!postUi(r.post, 'view', session.moderation).filters.length
-			);
-		const rank = (r: ThreadPost) =>
-			r.post.author.did === op ? 0 : r.post.author.did === session.did ? 1 : 2;
-		return visible.sort((a, b) => {
-			if (rank(a) !== rank(b)) return rank(a) - rank(b);
-			if (sort === 'oldest') return time(a.post) - time(b.post);
-			if (sort === 'newest') return time(b.post) - time(a.post);
-			return (b.post.likeCount ?? 0) - (a.post.likeCount ?? 0) || time(a.post) - time(b.post);
-		});
-	}
-
 	// Each thread can be shown differently from the setting; the choice follows its posts.
 	let threadKey = $derived(
 		(focused?.record as { reply?: { root?: { uri?: string } } } | undefined)?.reply?.root?.uri ??
@@ -143,108 +107,16 @@
 	);
 	let view = $derived(threadViews.get(threadKey) ?? settings.threadView);
 
-	// Replies below the loaded depth are fetched where they are asked for.
-	const fetched = new SvelteMap<string, unknown[]>();
-	const fetching = new SvelteSet<string>();
-	const repliesOf = (node: ThreadPost): unknown[] | undefined =>
-		fetched.get(node.post.uri) ?? node.replies;
-	// Asked for as soon as the control that shows them is on screen, so a tap needs no wait.
-	const requests = new Map<string, Promise<unknown[]>>();
-	function preloadReplies(post: PostView): Promise<unknown[]> {
-		let request = requests.get(post.uri);
-		if (!request) {
-			request = get('app.bsky.feed.getPostThread', {
-				uri: post.uri,
-				depth: THREAD_DEPTH,
-				parentHeight: 0
-			}).then((r) => (isThread(r.thread) ? (r.thread.replies ?? []) : []));
-			requests.set(post.uri, request);
-			// A failure is reported, and tried again, when the replies are asked for.
-			request.catch(() => requests.delete(post.uri));
-		}
-		return request;
-	}
-	async function loadReplies(post: PostView) {
-		if (fetched.has(post.uri) || fetching.has(post.uri)) return;
-		fetching.add(post.uri);
-		try {
-			fetched.set(post.uri, await preloadReplies(post));
-		} catch (e) {
-			toast(errorMessage(e));
-		} finally {
-			fetching.delete(post.uri);
-		}
-	}
-
-	/** Replies nested under the post they answer. */
-	function nest(replies: unknown[] | undefined, op: string): Reply[] {
-		return ordered(replies, op).map((node) => {
-			const loaded = repliesOf(node);
-			const nested = loaded && nest(loaded, op);
-			return {
-				uri: node.post.uri,
-				post: node.post,
-				replies: nested,
-				fork: (nested?.length ?? 0) > 1
-			};
-		});
-	}
+	// The replies as they are drawn: ordered, nested or followed straight down, further ones
+	// fetched where they are asked for (shared with the comments under a blog post).
+	const replies = new ReplyTree(
+		() => root,
+		() => view
+	);
 	// Narrow screens run out of room sooner; deeper branches are one tap away.
 	const narrow = new MediaQuery('max-width: 480px');
-	let nested = $derived(root ? nest(root.replies, root.post.author.did) : []);
-	// The two views only differ once some reply has been answered more than once.
-	const forks = (replies: Reply[]): boolean =>
-		replies.some((reply) => reply.fork || forks(reply.replies ?? []));
-	let forked = $derived(forks(nested));
-	let linear = $derived(forked && view === 'linear');
-
-	const CHAIN = 5;
-	/** How far each conversation has been read on, by its first reply. */
-	const lengths = new SvelteMap<string, number>();
-	/** A reply followed by the first answer at each step, as far as it has been read. */
-	function straight(reply: Reply, limit: number): Reply {
-		const next = reply.replies?.[0];
-		if (next && limit > 1) return { ...reply, fork: false, replies: [straight(next, limit - 1)] };
-		// The conversation goes on; the rest is shown in place when asked for.
-		return {
-			...reply,
-			fork: false,
-			replies: next ? undefined : reply.replies,
-			more: next && (reply.post.replyCount || reply.replies!.length)
-		};
-	}
-	let tree = $derived(
-		linear ? nested.map((reply) => straight(reply, lengths.get(reply.uri) ?? CHAIN)) : nested
-	);
-	/** Where a post sits in the conversation below a top-level reply. */
-	function place(uri: string) {
-		for (const top of nested) {
-			let length = 1;
-			for (let node: Reply | undefined = top; node; node = node.replies?.[0], length++)
-				if (node.uri === uri) return { top, node, length };
-		}
-	}
-	type Place = NonNullable<ReturnType<typeof place>>;
-	/** The post whose replies are missing from the next stretch of a conversation, if any. */
-	function missing({ node }: Place): PostView | undefined {
-		let end = node;
-		let left = CHAIN;
-		for (; end.replies?.[0] && left > 0; left--) end = end.replies[0];
-		return left > 0 && !end.replies && end.post.replyCount ? end.post : undefined;
-	}
-	async function more(post: PostView) {
-		const at = linear && place(post.uri);
-		if (!at) return loadReplies(post);
-		// What is already here may stop short of a full stretch; fetch the rest first.
-		const gap = missing(at);
-		if (gap) await loadReplies(gap);
-		lengths.set(at.top.uri, at.length + CHAIN);
-	}
-	function preload(post: PostView) {
-		const at = linear && place(post.uri);
-		const gap = at ? missing(at) : post;
-		if (gap) void preloadReplies(gap);
-	}
+	let forked = $derived(replies.forked);
+	let tree = $derived(replies.tree);
 
 	// A thread with hundreds of replies takes long enough to build that opening it would
 	// stall. Show the first few with the post, then add the rest between frames.
@@ -459,24 +331,24 @@
 				<ThreadTree
 					replies={shownTree}
 					{numbers}
-					loading={fetching}
-					onmore={more}
-					onpreload={preload}
+					loading={replies.fetching}
+					onmore={replies.more}
+					onpreload={replies.preload}
 					onreply={() => thread.reload()}
 					maxDepth={narrow.current ? 4 : THREAD_DEPTH}
 				/>
 			{/if}
 
-			{#if hiddenCount}
+			{#if replies.hiddenCount}
 				<div class="flex justify-center py-4">
 					<Button
 						variant="ghost"
 						size="sm"
 						class="muted"
-						onclick={() => (showHidden = !showHidden)}
+						onclick={() => (replies.showHidden = !replies.showHidden)}
 					>
-						{showHidden ? 'Hide' : 'Show'}
-						{hiddenCount} hidden {hiddenCount === 1 ? 'reply' : 'replies'}
+						{replies.showHidden ? 'Hide' : 'Show'}
+						{replies.hiddenCount} hidden {replies.hiddenCount === 1 ? 'reply' : 'replies'}
 					</Button>
 				</div>
 			{/if}

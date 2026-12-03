@@ -192,6 +192,82 @@ const tiledDocument = (who) => ({
 		].join('\n\n')
 	}
 });
+/** Posts on atmo.blog that name the Bluesky post announcing them; its replies are the comments. */
+const COMMENTED = {
+	'3kcommentaaaa': 'talk',
+	'3kcommentbbbb': 'deleted',
+	'3kcommentcccc': 'failing',
+	'3kcommentdddd': 'long',
+	'3kcommenteeee': 'foreign'
+};
+const announcementUri = (who, name) => `at://${who.did}/app.bsky.feed.post/${name}`;
+const commentedDocument = (who, rkey) => ({
+	...ownDocument(who),
+	path: `/article/${rkey}`,
+	title: `${who.displayName} is answered`,
+	content: {
+		$type: 'blog.atmo.content.markdown',
+		text: [
+			'Top of the post',
+			...Array.from({ length: 60 }, (_, index) => `Paragraph ${index} of a long post.`),
+			'End of the post'
+		].join('\n\n')
+	},
+	bskyPostRef: {
+		// Someone else's post is not this post's announcement.
+		uri: announcementUri(COMMENTED[rkey] === 'foreign' ? poster : who, COMMENTED[rkey]),
+		cid: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+	}
+});
+const threadNode = (view, replies = []) => ({
+	$type: 'app.bsky.feed.defs#threadViewPost',
+	post: view,
+	replies
+});
+const comment = (who, rkey, text, extra = {}) => ({
+	...post(who, rkey),
+	record: { $type: 'app.bsky.feed.post', text, createdAt: date },
+	likeCount: 0,
+	replyCount: 0,
+	repostCount: 0,
+	viewer: {},
+	...extra
+});
+/** The announcement's thread, by its name; `state.written` are replies made in the test. */
+function commentThread(name, state) {
+	const root = comment(clean, name, 'I wrote a post', { replyCount: 4, likeCount: 5 });
+	if (name === 'long')
+		return threadNode(
+			root,
+			Array.from({ length: 30 }, (_, index) =>
+				threadNode(
+					comment(poster, `l${index}`, `Long comment ${index}`, { likeCount: 100 - index })
+				)
+			)
+		);
+	return threadNode(root, [
+		threadNode(comment(poster, 'c1', 'A first comment', { likeCount: 3, replyCount: 1 }), [
+			threadNode(comment(clean, 'c2', 'The author answers'))
+		]),
+		threadNode(comment(alice, 'c3', 'A second comment', { likeCount: 1 })),
+		// As on the thread page: a blocked account's reply is not there, and one by an account
+		// moderators have hidden is covered with no way to show it.
+		{
+			$type: 'app.bsky.feed.defs#blockedPost',
+			uri: `at://${muted.did}/app.bsky.feed.post/c4`,
+			blocked: true,
+			author: { did: muted.did }
+		},
+		threadNode(
+			comment(hidden, 'c5', 'A hidden comment', {
+				author: { ...hidden, labels: labels[hidden.did], viewer: {} }
+			})
+		),
+		...state.written.map((record, index) =>
+			threadNode(comment(alice, `w${index}`, record.text, { uri: record.uri }))
+		)
+	]);
+}
 /** As atmo.blog's index lists it: no content, with its publication. */
 const indexed = (who, own = false) => ({
 	uri: `at://${who.did}/site.standard.document/${own ? OWN : RKEY}`,
@@ -290,10 +366,18 @@ async function login() {
  * `failProfile` (DIDs whose lookup answers 500), `failProfiles` (the batch lookup),
  * `index` ('ok', 'busy' or 'down'), `listed` (who atmo.blog's index lists).
  */
-async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...initial } = {}) {
+async function open({
+	signedIn = false,
+	mobile = false,
+	prefs = [],
+	posts = {},
+	feed = [],
+	...initial
+} = {}) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({
-		viewport: { width: 1200, height: 900 },
+		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+		hasTouch: mobile,
 		serviceWorkers: 'block'
 	});
 	const state = {
@@ -309,6 +393,12 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 		/** Accounts asked of the DID directory, and of the app view one at a time. */
 		directory: [],
 		lookups: [],
+		/** Threads asked for, by the post's key; replies written; whether a thread read fails. */
+		threads: [],
+		writes: [],
+		written: [],
+		failThread: true,
+		holdWrites: null,
 		...initial
 	};
 	const json = (route, value, status = 200, headers = {}) =>
@@ -377,7 +467,9 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 						? ownDocument(who)
 						: rkey === TILED
 							? tiledDocument(who)
-							: document(who)
+							: COMMENTED[rkey]
+								? commentedDocument(who, rkey)
+								: document(who)
 					: collection === 'site.standard.publication'
 						? rkey === '3own'
 							? ownPublication(who)
@@ -451,9 +543,25 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 		}
 		if (nsid === 'app.bsky.feed.getPostThread') {
 			const rkey = url.searchParams.get('uri').split('/').at(-1);
+			state.threads.push(rkey);
+			if (rkey === 'deleted')
+				return json(route, { error: 'NotFound', message: 'Post not found' }, 400);
+			if (rkey === 'failing' && state.failThread)
+				return json(route, { error: 'InternalServerError', message: 'Down' }, 500);
+			if (['talk', 'failing', 'long'].includes(rkey))
+				return json(route, { thread: commentThread(rkey, state) });
 			return json(route, {
 				thread: { $type: 'app.bsky.feed.defs#threadViewPost', post: posts[rkey], replies: [] }
 			});
+		}
+		if (nsid === 'app.bsky.unspecced.getPostThreadV2') return json(route, { thread: [] });
+		if (nsid === 'com.atproto.repo.createRecord') {
+			const input = route.request().postDataJSON();
+			const uri = `at://${alice.did}/${input.collection}/${input.rkey}`;
+			state.writes.push({ host: url.hostname, ...input });
+			if (state.holdWrites) await state.holdWrites;
+			state.written.push({ uri, text: input.record.text });
+			return json(route, { uri, cid: 'bafyreiconfirmed' });
 		}
 		if (nsid === 'app.bsky.feed.getAuthorFeed')
 			return json(route, { feed: feed.map((entry) => ({ post: entry })) });
@@ -976,6 +1084,154 @@ test('a line that is a mini-app is its card, asked for only when near, and only 
 		assert.equal(await page.locator('iframe').count(), 0);
 		assert.deepEqual(
 			errors.filter((error) => !/500|Internal Server Error/.test(error)),
+			[]
+		);
+	} finally {
+		await browser.close();
+	}
+});
+
+const commented = (name) =>
+	reader(
+		clean,
+		Object.keys(COMMENTED).find((rkey) => COMMENTED[rkey] === name)
+	);
+
+test('comments are under the post: read near its end, moderated, and answered in place', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.goto(commented('talk'));
+		await page.getByText('Top of the post').waitFor();
+		await page.waitForTimeout(1200);
+		assert.deepEqual(state.threads, [], 'the thread was read before the end of the post was near');
+
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		const section = page.locator('[data-blog-comments]');
+		await section.getByText('A first comment').waitFor();
+		await section.getByText('The author answers').waitFor();
+		await section.getByText('A second comment').waitFor();
+		assert.equal(await section.locator('article').count(), 4);
+		assert.equal(await section.getByText('A hidden comment').count(), 0);
+		const covered = section.locator(`article[data-post-uri$="/c5"]`);
+		assert.equal(await covered.getByRole('button', { name: 'Show' }).count(), 0);
+		// Each reply is the app's own: it can be liked, reposted and answered.
+		const first = section.locator('article', { hasText: 'A first comment' }).first();
+		assert.equal(await first.getByRole('button', { name: /^Like/ }).count(), 1);
+		assert.equal(await first.getByRole('button', { name: /^Repost/ }).count(), 1);
+		// The whole thread is one link away, in this app.
+		assert.equal(
+			await section.getByRole('link', { name: 'Open thread' }).getAttribute('href'),
+			'/profile/clean.test/post/talk'
+		);
+		assert.equal(await page.getByRole('link', { name: 'Comments', exact: true }).count(), 0);
+		await shot(page, 'reader-comments');
+
+		// A comment written here is there at once, before the write has been answered.
+		let release;
+		state.holdWrites = new Promise((resolve) => (release = resolve));
+		await section.getByRole('button', { name: 'Write a comment' }).click();
+		const field = section.locator('[data-inline-reply]');
+		await field.getByRole('combobox', { name: 'Post text', exact: true }).fill('Said right here');
+		await field.getByRole('button', { name: 'Reply', exact: true }).click();
+		await section.getByText('Said right here').waitFor();
+		assert.equal(state.written.length, 0, 'the write was answered already');
+		release();
+		for (let tries = 0; tries < 50 && !state.written.length; tries++)
+			await page.waitForTimeout(100);
+		assert.equal(state.writes.length, 1);
+		assert.equal(state.writes[0].host, 'alice.pds.fixture.invalid');
+		assert.equal(state.writes[0].repo, alice.did);
+		assert.equal(state.writes[0].collection, 'app.bsky.feed.post');
+		assert.equal(state.writes[0].record.reply.parent.uri, announcementUri(clean, 'talk'));
+		assert.equal(state.writes[0].record.reply.root.uri, announcementUri(clean, 'talk'));
+		// Once the thread has it, it is there once.
+		await page.waitForTimeout(800);
+		assert.equal(await section.getByText('Said right here').count(), 1);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('comments: read-only with a way to sign in, a long thread in steps, in the dialog on a phone', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await page.goto(commented('long'));
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		const section = page.locator('[data-blog-comments]');
+		await section.getByText('Long comment 0', { exact: true }).waitFor();
+		assert.equal(await section.getByRole('button', { name: 'Write a comment' }).count(), 0);
+		assert.equal(await section.locator('article').count(), 20);
+		await section.getByRole('button', { name: 'Show more' }).click();
+		await section.getByText('Long comment 29').waitFor();
+		assert.equal(await section.locator('article').count(), 30);
+		assert.equal(await section.getByRole('button', { name: 'Show more' }).count(), 0);
+		// Signed out: one quiet way in.
+		await section.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('dialog').waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+	const phone = await open({ signedIn: true, mobile: true });
+	try {
+		await phone.page.goto(commented('talk'));
+		await phone.page.getByText('End of the post').scrollIntoViewIfNeeded();
+		const section = phone.page.locator('[data-blog-comments]');
+		await section.getByText('A first comment').waitFor();
+		// Nothing is wider than the phone.
+		assert.ok(
+			await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+			'the page scrolls sideways'
+		);
+		await shot(phone.page, 'reader-comments-phone');
+		await section.getByRole('button', { name: 'Write a comment' }).click();
+		await phone.page.getByRole('dialog', { name: 'Reply', exact: true }).waitFor();
+		assert.deepEqual(phone.errors, []);
+	} finally {
+		await phone.browser.close();
+	}
+});
+
+test('comments: none for a deleted announcement, another account’s post or no announcement; a failed read can be tried again', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		// Deleted: no section, no error.
+		await page.goto(commented('deleted'));
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		for (let tries = 0; tries < 50 && !state.threads.length; tries++)
+			await page.waitForTimeout(100);
+		assert.deepEqual(state.threads, ['deleted']);
+		await page.locator('[data-blog-comments]').waitFor({ state: 'detached' });
+		assert.equal(await page.getByText('Comments').count(), 0);
+
+		// Another account's post: not asked for at all.
+		state.threads.length = 0;
+		await page.goto(commented('foreign'));
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		await settle(page);
+		assert.deepEqual(state.threads, []);
+		assert.equal(await page.locator('[data-blog-comments]').count(), 0);
+
+		// No announcement.
+		await page.goto(reader(clean, OWN));
+		await page.getByText('Markdown of Clean').waitFor();
+		await settle(page);
+		assert.deepEqual(state.threads, []);
+		assert.equal(await page.locator('[data-blog-comments]').count(), 0);
+		assert.equal(await page.getByRole('link', { name: 'Comments', exact: true }).count(), 0);
+
+		// A read that fails: one line and a way to try again.
+		await page.goto(commented('failing'));
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		const section = page.locator('[data-blog-comments]');
+		await section.getByText('Comments could not be loaded').waitFor();
+		await shot(page, 'reader-comments-failed');
+		state.failThread = false;
+		await section.getByRole('button', { name: 'Try again' }).click();
+		await section.getByText('A first comment').waitFor();
+		assert.deepEqual(
+			errors.filter((error) => !/500|Down|NotFound|Post not found/.test(error)),
 			[]
 		);
 	} finally {
