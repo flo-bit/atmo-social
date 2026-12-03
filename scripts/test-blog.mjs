@@ -1287,6 +1287,8 @@ test('a line that is a mini-app is its card, asked for only when near, and only 
 			'no picture'
 		);
 		assert.deepEqual(tileReads(), ['tiler.test:tile']);
+		// It can be installed from here, as from a post.
+		await card.locator('xpath=..').getByRole('button', { name: 'Install mini-app' }).waitFor();
 		await shot(page, 'reader-mini-app');
 
 		// Blocked: named, with the reason; nothing of theirs is read or shown.
@@ -1301,6 +1303,7 @@ test('a line that is a mini-app is its card, asked for only when near, and only 
 			0
 		);
 		assert.equal(await blockedCard.locator('img').count(), 0);
+		assert.equal(await line(tilerBlocked).locator('[data-tile-install]').count(), 0);
 
 		// A lookup that failed stays covered.
 		await line(tilerBroken).scrollIntoViewIfNeeded();

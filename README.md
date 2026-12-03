@@ -484,7 +484,7 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
   every record of it. A second press while one is being written does nothing.
 - **The install button** (`TileInstallButton.svelte`, which takes a tile pointer) is a download
   icon, and a check in the accent colour once installed; pressing it again uninstalls. It is on
-  the card in a post, on each card of a profile's Mini-apps grid, and in the top bar of a
+  the card in a post, on the card of a mini-app named by a line of a blog post, on each card of a profile's Mini-apps grid, and in the top bar of a
   mini-app's own page. Kit's player has no place for a button of the app's: a mini-app running
   in place has the button under it, and one over the page has it again once closed. Signed out,
   it opens sign-in. It is left out for a mini-app that may not run, and while the Mini-apps app
