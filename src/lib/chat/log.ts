@@ -2,6 +2,7 @@ import {
 	DELETED,
 	MESSAGE,
 	eventKind,
+	isLocked,
 	isMessage,
 	type ChatProfile,
 	type Convo,
@@ -272,11 +273,15 @@ export function mergeLatest(
 
 /**
  * The number in the navigation counts conversations, not messages: those accepted, not
- * muted, with something unread. Moves the count by what one conversation changed, so the
+ * muted or locked, with something unread. Moves the count by what one conversation changed, so the
  * badge follows at once; the server's own count replaces it a moment later.
  */
 export const counted = (convo: Convo | null | undefined) =>
-	!!convo && convo.status === 'accepted' && !convo.muted && convo.unreadCount > 0;
+	!!convo &&
+	convo.status === 'accepted' &&
+	!convo.muted &&
+	!isLocked(convo) &&
+	convo.unreadCount > 0;
 export function adjustCount(count: number, before: Convo | null | undefined, after: Convo | null) {
 	// 100 stands for "more than 99" and is not a number to count down from.
 	if (count >= 100) return count;

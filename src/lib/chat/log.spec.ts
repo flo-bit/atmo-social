@@ -28,7 +28,7 @@ const convo = (id: string, rev: string, more: Partial<Convo> = {}): Convo => ({
 const message = (
 	id: string,
 	rev: string,
-	from = ada.did,
+	from: string = ada.did,
 	more: Partial<Message> = {}
 ): Message => ({
 	$type: `${T}messageView`,
@@ -41,7 +41,7 @@ const message = (
 });
 const event = (kind: string, convoId: string, rev: string, more: Partial<LogEvent> = {}) =>
 	({ $type: `${T}log${kind}`, convoId, rev, ...more }) as LogEvent;
-const created = (convoId: string, rev: string, from = ada.did) =>
+const created = (convoId: string, rev: string, from: string = ada.did) =>
 	event('CreateMessage', convoId, rev, { message: message(`m${rev}`, rev, from) });
 
 describe('unread counts from the log', () => {
@@ -85,6 +85,8 @@ describe('unread counts from the log', () => {
 		expect(counted(convo('a', '1', { unreadCount: 3, muted: true }))).toBe(false);
 		expect(counted(convo('a', '1', { unreadCount: 3, status: 'request' }))).toBe(false);
 		expect(counted(convo('a', '1'))).toBe(false);
+		const locked = { $type: `${T}groupConvo`, lockStatus: 'locked' } as Convo['kind'];
+		expect(counted(convo('a', '1', { unreadCount: 3, kind: locked }))).toBe(false);
 		const unread = convo('a', '1', { unreadCount: 2 });
 		const read = convo('a', '2');
 		expect(adjustCount(3, unread, read)).toBe(2);

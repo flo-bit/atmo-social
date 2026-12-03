@@ -48,7 +48,7 @@ service directly from the browser; there is no server component.
   may get alerts for your posts; see [Notifications](#notifications)
 - Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
-- Direct messages with reactions, requests and unread counts
+- Direct messages and group chats with reactions, replies, requests and unread counts; see [Chat](#chat)
 - Saved posts, with search across saved, liked, own and reposted posts; appearance, languages, content filters, muted words, muted/blocked accounts
 - Moderation labels, mutes, blocks and muted words applied everywhere content is shown
 
@@ -72,7 +72,7 @@ A copy of the signed-in account's whole repository is kept in the browser (`src/
 
 **Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
 
-Not included: image cropping, sending push notifications, group-chat management, labeler subscriptions,
+Not included: image cropping, sending push notifications, labeler subscriptions,
 starter-pack creation, and account management (handle, email, app passwords).
 
 ## Development
@@ -98,6 +98,7 @@ pnpm test:notifications # the notifications screens, same way, with a busy fixtu
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
+pnpm test:chat     # chat against pnpm dev and a pretend chat service; no real account
 pnpm build        # static build in build/
 pnpm test:smoke   # signed-out browser test against a running app (default :5173),
                   # using the live public network: `pnpm test:smoke http://127.0.0.1:5173`
@@ -248,8 +249,8 @@ Screens render from cache first and refresh in the background.
   can mean a lost acknowledgment, so check the conversation before retrying a message;
   the chat API does not provide a client-controlled idempotency key.
 
-Pending/failed sends are **memory-only**, not an offline queue. They survive in-app
-navigation but not a reload, tab closure or sign-out. The browser warns before leaving
+Pending/failed sends are **memory-only**. They survive in-app navigation but not a reload,
+tab closure or sign-out. Without a connection a message waits and goes out when it is back. The browser warns before leaving
 with unconfirmed sends where supported. There are no automatic retries, new credentials,
 server bindings or shared caches for this work.
 
@@ -259,6 +260,39 @@ Home DOM and scroll, 300-post mobile feeds, profile-tab restoration, queued/fail
 and immediate replies. Unit tests cover delivery order, retry/acknowledgment handling,
 account changes, reply counts and moderation-cache invalidation. These are not live OAuth
 or real-PDS write verification.
+
+## Chat
+
+Chat is Bluesky's (`chat.bsky.*`). `src/lib/chat/` holds it; `src/lib/chat.ts` is what the rest
+of the app imports.
+
+- **One poller** (`store.svelte.ts`, `poller.ts`) reads `chat.bsky.convo.getLog` from its cursor:
+  every 3 s with a conversation open, 5 s on the list, 30 s elsewhere, not at all in a hidden
+  tab or offline, at once on focus, on return and on reconnect, and more slowly after each
+  failure in a row (doubling, up to a minute). After two minutes without a poll the lists and
+  the open conversation are also read afresh.
+- **`log.ts`** is the pure part: what each event does to the two conversation lists and to a
+  conversation's messages. Lists are also filled by whole pages; revisions order the two, so
+  an event already contained in a fetched conversation is not counted twice and a slow
+  response does not undo a newer event.
+- **Unread.** Opening a conversation marks it read here at once (row and navigation count) and
+  tells the server, again with every poll until it has taken it. Messages that arrive while it
+  is open in a visible tab are read as they come. The navigation counts conversations, not
+  messages: accepted, not muted, with something unread. It moves with each event and is
+  replaced by the server's own count shortly after.
+- **Reactions** (`reactions.svelte.ts`) show at once and roll back with a notice if saving
+  fails. An account can put five on a message. The quick row opens from the button beside a
+  message, from its menu, or by pressing and holding the bubble; the full picker is behind
+  its last button.
+- **Groups**: name and member count in the header, the sender's name and picture on each run
+  of messages, lines for joins, leaves, renames and locks, and a member list. A group's admin
+  can rename it, add and remove people, answer requests to join, switch the invite link and
+  lock the chat; anyone can leave. Members' handles typed with `@` become mentions.
+
+Not included: sending posts or invite links as messages, choosing who may use an invite link
+(it is made as "anyone, with approval"), reporting messages, and typing or read receipts, which
+the service does not have. A message cannot be edited or deleted for everyone, only hidden for
+yourself. Only a group's creator is its admin; the role cannot be passed on.
 
 ## Link embeds
 
