@@ -18,7 +18,9 @@ export const maker = {
 export const other = {
 	did: 'did:plc:kwgllf365cwmxbnxitx4pjdj',
 	handle: 'other.test',
-	displayName: 'Other'
+	displayName: 'Other',
+	avatar:
+		'https://cdn.bsky.app/img/avatar/plain/did:plc:kwgllf365cwmxbnxitx4pjdj/bafkreiavatar@jpeg'
 };
 
 // A blob address is base32: letters, and the digits 2 to 7.

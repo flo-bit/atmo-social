@@ -3,6 +3,9 @@
 	import type { TilePointer } from '@atmo-dev/kit/tiles-data';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { profileListed, profileUi } from '#lib/moderation.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { currentAuthor } from '#lib/state/shadow.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import { installs, openTile, type TileView } from './library.svelte.js';
 
@@ -15,7 +18,18 @@
 		view
 	}: { open?: boolean; pointer: TilePointer; view: TileView } = $props();
 
-	let author = $derived(view.author);
+	// The author is named, with their picture, only when a list of accounts would show them as
+	// they are: nothing of a blocked, muted, hidden or labelled one, and nothing under a warning.
+	let author = $derived(
+		view.author &&
+			view.verdict.playable &&
+			!view.verdict.warning &&
+			session.prefsReady &&
+			profileListed(currentAuthor(view.author), session.moderation) &&
+			!profileUi(view.author, 'media', session.moderation).blurs.length
+			? view.author
+			: undefined
+	);
 	let installed = $derived(installs.installed(pointer.uri));
 </script>
 

@@ -224,6 +224,10 @@ test('an installed mini-app whose author was hidden is unavailable, asks for not
 		await about.getByText('Hidden by moderators').waitFor();
 		assert.equal(await about.getByRole('link', { name: 'Open' }).count(), 0);
 		assert.equal(await about.locator('img').count(), 0);
+		// Nothing of the author: no name, no handle, no picture, no link to them.
+		assert.equal(await about.getByText(/Other|other\.test/).count(), 0);
+		assert.equal(await about.getByRole('link').count(), 0);
+		assert.ok(!state.pictures.some((url) => url.includes('/avatar/')));
 		await about.getByRole('button', { name: 'Uninstall' }).click();
 		await about.waitFor({ state: 'detached' });
 		await page.getByText('Uninstalled').waitFor();
@@ -238,6 +242,47 @@ test('an installed mini-app whose author was hidden is unavailable, asks for not
 		assert.equal(await page.getByRole('button', { name: /^Play mini-app/ }).count(), 0);
 		assert.ok(!state.pds.some((asked) => asked.includes(encodeURIComponent(other.did))));
 		assert.deepEqual(state.loader, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a muted author’s installed mini-app shows nothing of theirs, and Undo goes with the account', async () => {
+	const { browser, page, state, errors } = await open({
+		installs: [install('3aaa', theirs)],
+		profiles: { [other.did]: { viewer: { muted: true } } },
+		tilePosts: false
+	});
+	try {
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.getByRole('button', { name: /unavailable/ }).click();
+		const about = page.getByRole('dialog', { name: 'Mini-app' });
+		await about.getByText('Muted account').waitFor();
+		await wait(400);
+		// A muted account's avatar is not blurred by its labels: it is not shown at all.
+		assert.equal(await about.locator('img').count(), 0);
+		assert.equal(await about.getByText(/Other|other\.test/).count(), 0);
+		assert.deepEqual(state.pictures, []);
+		assert.deepEqual(state.pds, []);
+		await about.getByRole('button', { name: 'Uninstall' }).click();
+		const undo = page.getByRole('button', { name: 'Undo' });
+		await undo.waitFor();
+		// The account changes while the notice is up: the offer goes, and nothing is written.
+		await page.evaluate(async () => {
+			const load = (path) =>
+				import(
+					performance
+						.getEntriesByType('resource')
+						.map((r) => r.name)
+						.find((url) => new URL(url).pathname === path)
+				);
+			const { session } = await load('/src/lib/state/session.svelte.ts');
+			session.did = 'did:plc:someoneelse';
+		});
+		await undo.waitFor({ state: 'detached', timeout: 2000 });
+		await wait(300);
+		assert.deepEqual(state.writes, []);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
