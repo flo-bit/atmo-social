@@ -16,6 +16,9 @@ const METHODS: Record<StoreList, string> = {
 /** Items a page. */
 export const STORE_PAGE = 24;
 const TIMEOUT = 8000;
+/** As the lexicon has them. */
+const MAX_CURSOR = 512;
+const MAX_LABELS = 20;
 export const STORE_DOWN = 'apps.atmo.tools is not answering right now';
 
 /** A mini-app as the store lists it, after checking. A covered one has nothing of its own. */
@@ -44,7 +47,10 @@ const picture = (value: unknown) => {
 	if (typeof value !== 'string' || value.length > 512) return undefined;
 	try {
 		const url = new URL(value);
-		return url.origin === 'https://cdn.bsky.app' && url.pathname.startsWith('/img/')
+		return url.origin === 'https://cdn.bsky.app' &&
+			!url.username &&
+			!url.password &&
+			url.pathname.startsWith('/img/')
 			? url.href
 			: undefined;
 	} catch {
@@ -64,10 +70,17 @@ export function storeApp(item: unknown): StoreApp | null {
 	const installs =
 		Number.isSafeInteger(raw.installs) && raw.installs > 0 ? (raw.installs as number) : 0;
 	const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : undefined;
-	const labels = Array.isArray(raw.labels)
-		? raw.labels.filter((label: unknown): label is string => typeof label === 'string')
+	const labelled = Array.isArray(raw.labels) && raw.labels.length > 0;
+	const labels = labelled
+		? (raw.labels as unknown[])
+				.slice(0, MAX_LABELS)
+				.filter(
+					(label): label is string =>
+						typeof label === 'string' && label.length > 0 && label.length <= 128
+				)
 		: [];
-	if (raw.covered === true || labels.length)
+	// Covered whatever the labels turn out to be: the store said a label covers it.
+	if (raw.covered === true || labelled)
 		return { pointer, installs, createdAt, covered: true, labels };
 	return {
 		pointer,
@@ -110,12 +123,18 @@ export function storePage(
 				cursor?: unknown;
 			} | null;
 			if (!body || !Array.isArray(body.apps)) throw new Error(STORE_DOWN);
-			const next = typeof body.cursor === 'string' && body.cursor ? body.cursor : undefined;
-			return {
-				items: body.apps.flatMap((item) => storeApp(item) ?? []),
-				// A list that gives nothing more ends, whatever cursor it sends.
-				cursor: body.apps.length ? next : undefined
-			};
+			// No more than a page is taken, whatever is sent.
+			const items = body.apps.slice(0, STORE_PAGE).flatMap((item) => storeApp(item) ?? []);
+			const next =
+				typeof body.cursor === 'string' &&
+				body.cursor.length > 0 &&
+				body.cursor.length <= MAX_CURSOR &&
+				body.cursor !== cursor
+					? body.cursor
+					: undefined;
+			// A page with nothing that can be listed ends the list, whatever cursor it sends, and
+			// so does a cursor that leads back to the same page: no asking on and on.
+			return { items, cursor: items.length ? next : undefined };
 		})());
 		if (kept.size > 200) kept.clear();
 		kept.set(url, asked);

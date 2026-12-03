@@ -717,6 +717,43 @@ test('signed in, blocked authors are left out, a failed lookup stays covered, an
 	}
 });
 
+test('Popular asks for no author before the reader’s label preferences are in', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		// As right after signing in, before the preferences (and the labelers in them) are read.
+		await page.evaluate(async () => {
+			const path = '/src/lib/state/session.svelte.ts';
+			const url = performance
+				.getEntriesByType('resource')
+				.map((r) => r.name)
+				.find((name) => new URL(name).pathname === path);
+			const { session } = await import(url);
+			session.prefsReady = false;
+		});
+		const before = state.profileBatches.length;
+		await visit(page, '/apps');
+		await page.getByRole('tab', { name: 'Popular' }).click();
+		await storeRows(page).first().waitFor();
+		await wait(600);
+		assert.equal(state.profileBatches.length, before);
+		assert.equal(await page.locator('[data-entry="shown"]').count(), 0);
+		await page.evaluate(async () => {
+			const path = '/src/lib/state/session.svelte.ts';
+			const url = performance
+				.getEntriesByType('resource')
+				.map((r) => r.name)
+				.find((name) => new URL(name).pathname === path);
+			const { session } = await import(url);
+			session.prefsReady = true;
+		});
+		await page.locator('[data-entry="shown"]').first().waitFor();
+		assert.ok(state.profileBatches.length > before);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('when apps.atmo.tools is down, Popular says so and the installed ones still show', async () => {
 	const { browser, page, state, errors } = await open({ installs: [install('3aaa', chess)] });
 	try {

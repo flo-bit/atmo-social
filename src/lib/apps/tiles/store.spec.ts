@@ -97,6 +97,22 @@ describe('storeApp', () => {
 		expect(labelled).not.toHaveProperty('icon');
 	});
 
+	it('keeps at most 20 labels, each a short string, and stays covered when none is left', () => {
+		const many = storeApp(
+			stub('m', [...Array.from({ length: 30 }, (_, index) => `l${index}`)])
+		) as StoreApp & { covered: true };
+		expect(many.labels).toHaveLength(20);
+		const odd = storeApp({ ...stub('o'), covered: undefined, labels: [7, '', 'x'.repeat(129)] });
+		expect(odd).toMatchObject({ covered: true, labels: [] });
+		expect(odd).not.toHaveProperty('name');
+	});
+
+	it('refuses pictures with credentials in their address', () => {
+		expect(storeApp(item('x', { icon: 'https://user:pass@cdn.bsky.app/img/x' }))).toMatchObject({
+			icon: undefined
+		});
+	});
+
 	it('takes a count only when it is one', () => {
 		expect(storeApp(item('x', { installs: -4 }))?.installs).toBe(0);
 		expect(storeApp(item('x', { installs: '9' }))?.installs).toBe(0);
@@ -132,6 +148,36 @@ describe('storePage', () => {
 	it('ends a list that gives nothing, whatever cursor it sends', async () => {
 		const fetcher = vi.fn(async () => answer({ apps: [], cursor: 'again' }));
 		expect((await storePage('new', 'x', fetcher)).cursor).toBeUndefined();
+	});
+
+	it('takes no more than a page, and a cursor only if it is one', async () => {
+		const apps = Array.from({ length: 500 }, (_, index) => item(`r${index}`));
+		const big = await storePage('popular', undefined, async () => answer({ apps, cursor: 'n' }));
+		expect(big.items).toHaveLength(STORE_PAGE);
+		expect(big.cursor).toBe('n');
+		const long = await storePage('new', undefined, async () =>
+			answer({ apps: [item('a')], cursor: 'c'.repeat(513) })
+		);
+		expect(long.cursor).toBeUndefined();
+		// A cursor that leads back to the same page ends the list.
+		const same = await storePage('new', 'again', async () =>
+			answer({ apps: [item('a')], cursor: 'again' })
+		);
+		expect(same.cursor).toBeUndefined();
+	});
+
+	it('ends a list at a page with nothing that can be listed, so nothing asks on and on', async () => {
+		const fetcher = vi.fn(async () =>
+			answer({ apps: [item('x', { uri: 'at://tiles.test/ing.dasl.masl/x' })], cursor: 'next' })
+		);
+		const list = new Pager<StoreApp>((cursor) =>
+			storePage('popular', cursor, fetcher as typeof fetch)
+		);
+		await list.more();
+		expect(list.items).toEqual([]);
+		expect(list.done).toBe(true);
+		await list.more();
+		expect(fetcher).toHaveBeenCalledTimes(1);
 	});
 
 	it('says the store is not answering, and asks again next time', async () => {
@@ -285,6 +331,11 @@ describe('storeEntry', () => {
 		expect(storeEntry(warned, { author: author(), ready: true, options: signedIn })).toEqual({
 			kind: 'covered',
 			reason: 'Content warning'
+		});
+		// A failed lookup keeps it covered, with nothing more of it.
+		expect(storeEntry(warned, { failed: true, ready: true, options: signedIn })).toEqual({
+			kind: 'covered',
+			reason: 'The author’s account is unavailable.'
 		});
 		// Still waits for the author, and a hidden author leaves it out all the same.
 		expect(storeEntry(warned, { ready: true, options: signedIn })).toEqual({ kind: 'pending' });
