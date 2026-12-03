@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.js';
-import { LogFeed, isRejection, type LogPage } from './feed.js';
+import { LogFeed, isRejection, slowdown, type LogPage } from './feed.js';
 import type { LogEvent } from './types.js';
 
 const event = (rev: string) =>
@@ -78,7 +78,7 @@ describe('the place in the chat log', () => {
 		expect(feed.cursor).toBe('05');
 	});
 
-	it('S2: a refused cursor is dropped, a resync asked for, and reading goes on', async () => {
+	it('S2: a refused cursor is replaced at once, a resync asked for, and reading goes on', async () => {
 		const { feed, fetch } = feedOf(
 			{ cursor: '05' },
 			new ApiError('InvalidRequest', 'Bad cursor', 400),
@@ -86,26 +86,47 @@ describe('the place in the chat log', () => {
 			{ logs: [event('21')] }
 		);
 		await feed.read();
-		// Not a failure: the poller does not back off.
+		// Not a failure: the poller does not back off. The place is found before the resync,
+		// so nothing that happens between the two is lost.
 		expect(await feed.read()).toEqual({ events: [], gap: true });
-		expect(feed.cursor).toBeUndefined();
-		await feed.read();
-		expect((await feed.read()).events.map((e) => e.rev)).toEqual(['21']);
+		expect(feed.cursor).toBe('20');
+		expect(await feed.read()).toEqual({ events: [event('21')], gap: false });
+		expect(feed.rejections).toBe(0);
 		expect(cursors(fetch)).toEqual([undefined, '05', undefined, '20']);
 	});
 
-	it('S2: refused again right away, it is a failure like any other, without a loop', async () => {
+	it('R1: a service that refuses every cursor gets one resync and a pace that keeps slowing', async () => {
+		const bad = () => new ApiError('InvalidRequest', 'Bad cursor', 400);
+		const pages: (LogPage | Error)[] = [{ cursor: '00' }];
+		for (let i = 1; i < 9; i++) pages.push(bad(), { cursor: `0${i}` });
+		const { feed } = feedOf(...pages);
+		await feed.read();
+		const gaps: boolean[] = [];
+		const seen: number[] = [];
+		for (let i = 0; i < 14; i++) {
+			gaps.push((await feed.read()).gap);
+			seen.push(feed.rejections);
+		}
+		// Read afresh once, at the first refusal; never again for the ones that follow.
+		expect(gaps.filter(Boolean)).toHaveLength(1);
+		expect(gaps[0]).toBe(true);
+		// Asking where the log ends in between does not make it count as working again.
+		expect(seen).toEqual([1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8]);
+		// One refusal is not slowed down (the store passes one less): then twice, four times…
+		const waits = [0, 1, 2, 3, 4, 8, 20].map((n) => slowdown(4000, n));
+		expect(waits).toEqual([4000, 8000, 16_000, 32_000, 64_000, 600_000, 600_000]);
+		// A pace already slower than the ceiling is not made quicker.
+		expect(slowdown(900_000, 3)).toBe(900_000);
+	});
+
+	it('R1: an accepted cursor ends it, and what was missed meanwhile is read afresh', async () => {
 		const bad = () => new ApiError('InvalidRequest', 'Bad cursor', 400);
 		const { feed } = feedOf({ cursor: '05' }, bad(), { cursor: '06' }, bad(), { cursor: '07' }, {});
-		await feed.read();
-		expect((await feed.read()).gap).toBe(true);
-		await feed.read();
-		await expect(feed.read()).rejects.toThrow('Bad cursor');
-		// It still starts over, so the next attempt is not the same refused request.
-		expect(feed.cursor).toBeUndefined();
-		await feed.read();
+		for (let i = 0; i < 4; i++) await feed.read();
+		expect(feed.rejections).toBe(2);
 		expect(feed.cursor).toBe('07');
-		expect((await feed.read()).gap).toBe(false);
+		expect((await feed.read()).gap).toBe(true);
+		expect(feed.rejections).toBe(0);
 	});
 
 	it('other failures keep the place: a lost connection, a server error, a rate limit, a login', async () => {

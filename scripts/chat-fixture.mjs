@@ -115,6 +115,8 @@ export class FakeChat {
 	noCursor = false;
 	/** Cursors older than this revision are refused, as expired ones would be. */
 	expired = '';
+	/** Every cursor is refused, whatever its age. */
+	expireAll = false;
 	/** How many events one `getLog` answer holds. */
 	logPage = 50;
 	/** Until this moment (ms), methods named here answer 429 with a Retry-After. */
@@ -426,14 +428,16 @@ export class FakeChat {
 			}
 			case 'chat.bsky.convo.getLog': {
 				const cursor = params.get('cursor');
-				const last = this.log.at(-1)?.rev ?? String(this.#rev).padStart(13, '0');
+				// Where the log ends now: a place it will accept.
+				const end = this.log.at(-1)?.rev ?? String(this.#rev).padStart(13, '0');
+				const last = end > this.expired ? end : this.expired;
 				if (cursor === null) return [this.noCursor ? { logs: [] } : { logs: [], cursor: last }];
 				// An empty cursor is not a place in the log. Nothing should ever send one.
 				if (cursor === '') {
 					this.invalid.push('chat.bsky.convo.getLog: empty cursor');
 					return [{ logs: this.log.slice(0, this.logPage), cursor: last }];
 				}
-				if (cursor < this.expired) return error('InvalidRequest');
+				if (this.expireAll || cursor < this.expired) return error('InvalidRequest');
 				const logs = this.log.filter((entry) => entry.rev > cursor).slice(0, this.logPage);
 				return [{ logs, cursor: logs.at(-1)?.rev ?? cursor }];
 			}

@@ -173,5 +173,8 @@ describe('S8: retrying after an unconfirmed delivery', () => {
 		expect(findDelivered([server('m1', 'hi', later, 'did:plc:ada')], local, me)).toBeUndefined();
 		expect(findDelivered([server('m1', 'hi!', later)], local, me)).toBeUndefined();
 		expect(findDelivered([server('m1', 'hi', later)], local, me, new Set(['m1']))).toBeUndefined();
+		// R3: of two with the same text, the one sent nearest to when this was written.
+		const far = server('m3', 'hi', '2026-12-03T10:00:40.000Z');
+		expect(findDelivered([far, server('m1', 'hi', later)], local, me)?.id).toBe('m1');
 	});
 });

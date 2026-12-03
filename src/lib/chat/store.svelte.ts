@@ -3,7 +3,7 @@ import { MessageOutbox, findDelivered } from '../state/message-outbox.svelte.js'
 import { Pager, pager } from '../state/pager.svelte.js';
 import { session } from '../state/session.svelte.js';
 import { toast } from '../state/toast.svelte.js';
-import { LogFeed } from './feed.js';
+import { LogFeed, slowdown } from './feed.js';
 import {
 	mergeFetched,
 	mergeLatest,
@@ -18,6 +18,7 @@ import { Tabs } from './tabs.js';
 import {
 	MESSAGE,
 	eventKind,
+	groupOf,
 	isLocked,
 	type ChatProfile,
 	type Convo,
@@ -43,10 +44,16 @@ const READ_ATTEMPTS = 5;
 
 /**
  * What the navigation counts: conversations, not messages. Accepted, not muted or locked,
- * with something unread, among those loaded.
+ * with something unread, among those loaded. For a group's admin, people asking to join
+ * count as something unread, as they do in the service's own count.
  */
 export const countUnread = (convos: readonly Convo[]) =>
-	convos.filter((c) => c.unreadCount > 0 && !c.muted && !isLocked(c)).length;
+	convos.filter(
+		(c) =>
+			(c.unreadCount > 0 || (groupOf(c)?.unreadJoinRequestCount ?? 0) > 0) &&
+			!c.muted &&
+			!isLocked(c)
+	).length;
 
 /** One conversation's messages, kept while the app runs. */
 export class Thread {
@@ -125,7 +132,12 @@ class ChatStore {
 	#poller: Poller = new Poller(
 		() => this.#poll(),
 		// The tab that reads the log does so at the pace of the most demanding showing tab.
-		() => (this.#tabs.leading ? this.#tabs.pace(this.#pace()) : this.#pace()),
+		// More slowly while the service keeps refusing the cursor.
+		() => {
+			const pace = this.#tabs.leading ? this.#tabs.pace(this.#pace()) : this.#pace();
+			// One refusal can be the cursor's age, and the place is found again at once.
+			return pace === null ? null : slowdown(pace, Math.max(0, this.#feed.rejections - 1));
+		},
 		{ minGap: 2000 }
 	);
 	/** One tab reads the log and hands the others what it finds. */
@@ -412,7 +424,9 @@ class ChatStore {
 			// Finding a place in the log some time after the things on screen were read (taking
 			// over from another tab, say): what happened in between is not in the log from here
 			// on, so they are read once more. At the start the two happen together.
-			const lost = !this.#feed.cursor && Date.now() - this.#startedAt > 5000;
+			// Not after a refused cursor: that has been read afresh already.
+			const lost =
+				!this.#feed.cursor && !this.#feed.rejections && Date.now() - this.#startedAt > 5000;
 			const read = await this.#feed.read(this.#newest());
 			if (did !== session.did) return;
 			gap = read.gap || (lost && !!this.#feed.cursor);

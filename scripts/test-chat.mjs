@@ -603,6 +603,33 @@ run(
 );
 
 run(
+	'R1: a service that refuses every cursor is asked less and less, not resynced for ever',
+	async ({ chat, page, convo }) => {
+		await convo('ada');
+		await until(
+			() => chat.requests.some((r) => r.nsid.endsWith('getLog') && r.params),
+			'reading from a cursor'
+		);
+		chat.expireAll = true;
+		await until(() => chat.requests.at(-1).nsid.endsWith('getLog'), 'a refused poll', 8000);
+		const from = Date.now();
+		await wait(45000);
+		// One resync at the first refusal (lists and the open conversation), then none.
+		assert.ok(since(chat, from, 'listConvos').length <= 2, 'lists read again and again');
+		assert.ok(since(chat, from, 'getMessages').length <= 1, 'messages read again and again');
+		// 4 s, then 8, 16, 32: a handful of requests instead of eleven.
+		const logs = since(chat, from, 'getLog').length;
+		assert.ok(logs <= 7, `expected a slowing pace, got ${logs} getLog in 45 s`);
+		// Accepted again, it picks up without a reload.
+		chat.expireAll = false;
+		chat.say('ada', ada, 'Cursors work again');
+		await page.evaluate(() => dispatchEvent(new Event('focus')));
+		// Within the slowed pace it had reached, at most.
+		await page.getByText('Cursors work again').waitFor({ timeout: 70000 });
+	}
+);
+
+run(
 	'S3: the real pace, one log request per poll and no count requests in a busy conversation',
 	async ({ chat, page, list, convo }) => {
 		await list();
@@ -728,7 +755,11 @@ run(
 
 run(
 	'S6: in a group, messages and quoted messages of blocked accounts are placeholders',
-	async ({ chat, page, convo }) => {
+	async ({ chat, page, convo, list }) => {
+		// R2: the list row does not show it either.
+		await list();
+		await page.locator('a[href="/messages/crowd"]').getByText('Hidden message').waitFor();
+		assert.equal(await page.getByText('Eve last').count(), 0);
 		await convo('crowd');
 		const log = page.getByRole('log');
 		await log.getByText('Visible to all').waitFor();
@@ -738,14 +769,14 @@ run(
 		assert.equal(await page.getByText('Fay says something').count(), 0);
 		// Ada's answer shows, what it quotes does not.
 		await log.getByText('Answering Eve').waitFor();
-		assert.equal(await log.getByText('Hidden: you block this account').count(), 2);
+		assert.equal(await log.getByText('Hidden: you block this account').count(), 3);
 		// Nothing to react to or act on.
 		const hidden = page.locator('[data-message]').filter({ hasText: 'Hidden: you block' }).first();
 		assert.equal(await hidden.getByRole('button').count(), 0);
 		// One arriving live is hidden too.
 		chat.say('crowd', eve, 'Eve again');
 		await until(
-			async () => (await log.getByText('Hidden: you block this account').count()) === 3,
+			async () => (await log.getByText('Hidden: you block this account').count()) === 4,
 			'live'
 		);
 		assert.equal(await page.getByText('Eve again').count(), 0);
@@ -757,6 +788,7 @@ run(
 			const hers = chat.say('crowd', eve, 'Eve says something', { ago: 8, quiet: true });
 			chat.say('crowd', fay, 'Fay says something', { ago: 7, quiet: true });
 			chat.say('crowd', ada, 'Answering Eve', { ago: 6, quiet: true, replyTo: { ...hers } });
+			chat.say('crowd', eve, 'Eve last', { ago: 5, quiet: true });
 		}
 	}
 );

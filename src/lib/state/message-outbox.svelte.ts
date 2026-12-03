@@ -29,16 +29,22 @@ export function findDelivered(
 	viewer: string | null,
 	taken: ReadonlySet<string> = new Set()
 ): Message | undefined {
-	const from = Date.parse(local.sentAt) - SKEW;
-	return messages.find(
-		(m) =>
-			m.$type === 'chat.bsky.convo.defs#messageView' &&
-			m.sender?.did === viewer &&
-			m.text === local.text &&
-			!taken.has(m.id) &&
-			!m.id.startsWith('local:') &&
-			Date.parse(m.sentAt) >= from
-	);
+	const written = Date.parse(local.sentAt);
+	const from = written - SKEW;
+	// Of several with the same text, the one sent nearest to when this was written.
+	const nearest = (a: Message, b: Message) =>
+		Math.abs(Date.parse(a.sentAt) - written) - Math.abs(Date.parse(b.sentAt) - written);
+	return messages
+		.filter(
+			(m) =>
+				m.$type === 'chat.bsky.convo.defs#messageView' &&
+				m.sender?.did === viewer &&
+				m.text === local.text &&
+				!taken.has(m.id) &&
+				!m.id.startsWith('local:') &&
+				Date.parse(m.sentAt) >= from
+		)
+		.sort(nearest)[0];
 }
 type Find = (message: OutgoingMessage, taken: ReadonlySet<string>) => Promise<Message | undefined>;
 

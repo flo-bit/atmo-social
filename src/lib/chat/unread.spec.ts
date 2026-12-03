@@ -26,4 +26,14 @@ describe('S9: the navigation count has one source, the loaded chats', () => {
 		).toBe(2);
 		expect(countUnread([])).toBe(0);
 	});
+
+	it('R4: for a group’s admin, unread requests to join count, as in the service’s count', () => {
+		const group = (n: number) =>
+			({
+				$type: 'chat.bsky.convo.defs#groupConvo',
+				lockStatus: 'unlocked',
+				unreadJoinRequestCount: n
+			}) as Convo['kind'];
+		expect(countUnread([convo({ kind: group(2) }), convo({ kind: group(0) })])).toBe(1);
+	});
 });

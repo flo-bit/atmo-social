@@ -1,6 +1,14 @@
 import { chat } from './chat/store.svelte.js';
 import { systemText } from './chat/system.js';
-import { DELETED, MESSAGE, SYSTEM, groupOf, type Convo, type Message } from './chat/types.js';
+import {
+	DELETED,
+	MESSAGE,
+	SYSTEM,
+	blockOf,
+	groupOf,
+	type Convo,
+	type Message
+} from './chat/types.js';
 import { session } from './state/session.svelte.js';
 
 export { chat } from './chat/store.svelte.js';
@@ -40,6 +48,9 @@ export function preview(message: Convo['lastMessage'], convo: Convo): string {
 	if (message.$type === SYSTEM) return systemText(message as Message, name);
 	if (message.$type !== MESSAGE) return 'Chat updated';
 	const mine = message.sender.did === session.did;
+	// In a group, what a blocked account wrote is not shown here either.
+	if (!mine && groupOf(convo) && blockOf(convo.members.find((m) => m.did === message.sender.did)))
+		return 'Hidden message';
 	const prefix = mine ? 'You: ' : groupOf(convo) ? `${name(message.sender.did)}: ` : '';
 	const embed = (message.embed as { $type?: string } | undefined)?.$type;
 	const body =
