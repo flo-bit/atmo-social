@@ -33,6 +33,8 @@ const bridged = person('bridged', { handle: 'example.com.web.brid.gy' });
 const mirror = person('mirror');
 /** An account with several pages of documents, in two publications. */
 const prolific = person('prolific');
+/** One whose publication's only post lies under hundreds of another publication's documents. */
+const buried = person('buried');
 /** A clean account whose post labels itself adult. */
 const selfLabelled = person('selflabelled');
 // Authors of mini-apps (tiles); a tile is only read from a DID of the real shape.
@@ -102,6 +104,7 @@ const people = [
 	bridged,
 	mirror,
 	prolific,
+	buried,
 	selfLabelled
 ];
 const label = (who, val, src = LABELER) => ({ src, uri: who.did, val, cts: date });
@@ -325,40 +328,56 @@ function commentThread(name, state) {
 			threadNode(comment(poster, 'h2', 'Under an adult announcement'))
 		]);
 	if (name === 'moderated')
-		return threadNode(root, [
-			threadNode(comment(poster, 'm1', 'An ordinary reply', { likeCount: 9 })),
-			// Covered until Show, with nothing of it drawn or asked for.
-			threadNode(
-				comment(pMuted, 'm2', 'A muted reply', {
-					author: as(pMuted),
-					embed: photo(pMuted, 'reply')
-				}),
-				[threadNode(comment(poster, 'm2a', 'Under the muted reply'))]
-			),
-			threadNode(
-				comment(poster, 'm3', 'A warned reply', {
-					labels: [{ ...label(poster, '!warn'), uri: `at://${poster.did}/app.bsky.feed.post/m3` }],
-					embed: photo(poster, 'warned')
-				})
-			),
-			// Not there at all, with what is under them.
-			threadNode(
-				comment(pAdult, 'm4', 'An adult reply', {
-					author: as(pAdult),
-					embed: photo(pAdult, 'reply')
-				}),
-				[threadNode(comment(poster, 'm4a', 'Under the adult reply'))]
-			),
-			threadNode(comment(pBlocked, 'm5', 'A blocked reply', { author: as(pBlocked) })),
-			threadNode(comment(pBlocking, 'm6', 'A blocking reply', { author: as(pBlocking) })),
-			threadNode(comment(pHidden, 'm7', 'A hidden reply', { author: as(pHidden) })),
-			threadNode(
-				comment(poster, 'm8', 'A reply labelled adult', {
-					labels: [{ ...label(poster, 'porn'), uri: `at://${poster.did}/app.bsky.feed.post/m8` }],
-					embed: photo(poster, 'adult')
-				})
-			)
-		]);
+		// The author hid two replies that are not shown anyway: nothing is offered to show.
+		return threadNode(
+			{
+				...root,
+				threadgate: {
+					record: {
+						hiddenReplies: ['m5', 'm7'].map(
+							(rkey) =>
+								`at://${(rkey === 'm5' ? pBlocked : pHidden).did}/app.bsky.feed.post/${rkey}`
+						)
+					}
+				}
+			},
+			[
+				threadNode(comment(poster, 'm1', 'An ordinary reply', { likeCount: 9 })),
+				// Covered until Show, with nothing of it drawn or asked for.
+				threadNode(
+					comment(pMuted, 'm2', 'A muted reply', {
+						author: as(pMuted),
+						embed: photo(pMuted, 'reply')
+					}),
+					[threadNode(comment(poster, 'm2a', 'Under the muted reply'))]
+				),
+				threadNode(
+					comment(poster, 'm3', 'A warned reply', {
+						labels: [
+							{ ...label(poster, '!warn'), uri: `at://${poster.did}/app.bsky.feed.post/m3` }
+						],
+						embed: photo(poster, 'warned')
+					})
+				),
+				// Not there at all, with what is under them.
+				threadNode(
+					comment(pAdult, 'm4', 'An adult reply', {
+						author: as(pAdult),
+						embed: photo(pAdult, 'reply')
+					}),
+					[threadNode(comment(poster, 'm4a', 'Under the adult reply'))]
+				),
+				threadNode(comment(pBlocked, 'm5', 'A blocked reply', { author: as(pBlocked) })),
+				threadNode(comment(pBlocking, 'm6', 'A blocking reply', { author: as(pBlocking) })),
+				threadNode(comment(pHidden, 'm7', 'A hidden reply', { author: as(pHidden) })),
+				threadNode(
+					comment(poster, 'm8', 'A reply labelled adult', {
+						labels: [{ ...label(poster, 'porn'), uri: `at://${poster.did}/app.bsky.feed.post/m8` }],
+						embed: photo(poster, 'adult')
+					})
+				)
+			]
+		);
 	if (name === 'long')
 		return threadNode(
 			root,
@@ -627,6 +646,23 @@ async function open({
 				return json(route, {
 					records: state.subscriptions.map((entry) => record(entry.rkey, entry.value))
 				});
+			}
+			if (collection === 'site.standard.document' && who === buried) {
+				const at = Number(url.searchParams.get('cursor') ?? 0);
+				state.cursors.push(String(at));
+				const entry = (name, site) =>
+					record(`3k${name}`, {
+						...document(who),
+						site: publicationUri(who, site),
+						path: `/${name}`,
+						title: `Buried ${name}`
+					});
+				return json(
+					route,
+					at < 7
+						? { records: [entry(`other${at}`, '3other')], cursor: String(at + 1) }
+						: { records: [entry('deep', '3pub')] }
+				);
 			}
 			if (collection === 'site.standard.document' && who === prolific) {
 				// Three pages: this publication's, another's, this publication's again.
@@ -1586,6 +1622,19 @@ test('a publication opens here: from a post’s byline to its page, its posts in
 		]);
 		assert.deepEqual(state.cursors, ['', 'two', 'three']);
 
+		// A post under a long stretch of the account's other documents: the list stops and
+		// says so, never "No posts", and goes on when asked.
+		state.cursors.length = 0;
+		await page.goto(`${base}/profile/buried.test/publication/3pub`);
+		await page.getByText('None among this account’s newest documents').waitFor();
+		assert.equal(await page.getByText('No posts', { exact: true }).count(), 0);
+		await settle(page);
+		assert.deepEqual(state.cursors, ['0', '1', '2', '3', '4', '5'], 'it read on by itself');
+		await page.getByRole('button', { name: 'Load more' }).click();
+		await page.getByText('Buried deep').waitFor();
+		await page.getByRole('button', { name: 'Load more' }).waitFor({ state: 'detached' });
+		assert.deepEqual(state.cursors, ['0', '1', '2', '3', '4', '5', '6', '7']);
+
 		// From a profile's list of publications, and from a row on the Blog page.
 		await page.goto(`${base}/profile/clean.test`);
 		await page.getByRole('radio', { name: 'Blog' }).click();
@@ -1886,6 +1935,7 @@ test('replies there is no way to show are left out, muted and warned ones covere
 			!state.images.some((path) => /\/(reply|warned|adult)@jpeg/.test(path)),
 			`${name}: a covered or left-out picture was asked for: ${state.images.join(' ')}`
 		);
+		assert.equal(await root.getByRole('button', { name: /hidden repl/ }).count(), 0, name);
 		// What was said under a muted reply is not the muted account's.
 		await root.getByText('Under the muted reply').waitFor();
 		// One click shows it, with its picture.

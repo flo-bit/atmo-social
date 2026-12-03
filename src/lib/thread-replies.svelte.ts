@@ -51,13 +51,15 @@ export class ReplyTree {
 	readonly #repliesOf = (node: ThreadNode): unknown[] | undefined =>
 		this.#fetched.get(node.post.uri) ?? node.replies;
 
+	// Replies that are never drawn (deleted, or no way to show them) are not counted, nor is
+	// anything under them: the button must not promise what it cannot show.
 	readonly #hiddenIn = (replies: unknown[] | undefined): number =>
 		(replies ?? [])
 			.filter(isThread)
 			.reduce(
 				(sum, r) =>
 					sum +
-					(isDeleted(r.post.uri)
+					(isDeleted(r.post.uri) || shutOut(currentPost(r.post), session.moderation)
 						? 0
 						: isReplyHidden(r.post.uri)
 							? 1

@@ -1,6 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { createRecord, deleteRecord } from '#lib/actions.js';
 import { errorMessage, get } from '#lib/api.js';
+import { onAccountChange } from '#lib/state/account-change.js';
 import { session } from '#lib/state/session.svelte.js';
 import { toast } from '#lib/state/toast.svelte.js';
 import { parseAtUri } from '#lib/util/uri.js';
@@ -40,13 +41,15 @@ export function bySubject(records: Listed[]): Map<string, string[]> {
 export function subscribeState(known: {
 	signedIn: boolean;
 	loaded: boolean;
+	/** The reader's records could not be read; a click tries again. */
+	failed?: boolean;
 	subscribed: boolean;
 }): { label: 'Subscribe' | 'Subscribed'; pressed: boolean; disabled: boolean } {
-	// Signed out it is the way in; signed in it waits until the reader's own records are read.
+	// Signed out it is the way in; signed in it waits while the reader's own records are read.
 	if (!known.signedIn) return { label: 'Subscribe', pressed: false, disabled: false };
 	return known.subscribed
 		? { label: 'Subscribed', pressed: true, disabled: false }
-		: { label: 'Subscribe', pressed: false, disabled: !known.loaded };
+		: { label: 'Subscribe', pressed: false, disabled: !known.loaded && !known.failed };
 }
 
 const PENDING = 'pending';
@@ -59,6 +62,8 @@ class Subscriptions {
 	#busy = new SvelteSet<string>();
 	/** Those whose record is being written or removed just now: a list read meanwhile is older. */
 	#writing = new Set<string>();
+	/** Subscribed to in this session, newest first: the server will list them first too. */
+	#added = $state.raw<string[]>([]);
 	#loading: Promise<void> | undefined;
 	#loaded = $state(false);
 	#error = $state<string | null>(null);
@@ -75,17 +80,24 @@ class Subscriptions {
 		return this.#mine ? this.#error : null;
 	}
 
+	/** Forget everything: the account on screen changed, or left. */
+	clear() {
+		this.#did = null;
+		this.#records.clear();
+		this.#busy.clear();
+		this.#writing.clear();
+		this.#added = [];
+		this.#loading = undefined;
+		this.#loaded = false;
+		this.#error = null;
+	}
+
 	/** Start over for another account. Only from `load` and `set`, never while rendering. */
 	#own() {
 		const did = session.did ?? null;
 		if (did !== this.#did) {
+			this.clear();
 			this.#did = did;
-			this.#records.clear();
-			this.#busy.clear();
-			this.#writing.clear();
-			this.#loading = undefined;
-			this.#loaded = false;
-			this.#error = null;
 		}
 		return did;
 	}
@@ -131,9 +143,14 @@ class Subscriptions {
 	has(publication: string): boolean {
 		return this.#mine && this.#records.has(publication);
 	}
-	/** Publications subscribed to: as the reader's server lists them (newest first), then those added here. */
+	/**
+	 * Publications subscribed to, newest subscription first: those made in this session, then
+	 * the rest as the reader's server lists them.
+	 */
 	get publications(): string[] {
-		return this.#mine ? [...this.#records.keys()] : [];
+		if (!this.#mine) return [];
+		const added = this.#added.filter((uri) => this.#records.has(uri));
+		return [...added, ...[...this.#records.keys()].filter((uri) => !added.includes(uri))];
 	}
 
 	/**
@@ -155,6 +172,7 @@ class Subscriptions {
 			if (on) {
 				if (existing.length) return;
 				this.#records.set(publication, [PENDING]);
+				this.#added = [publication, ...this.#added.filter((uri) => uri !== publication)];
 				try {
 					const made = await createRecord(SUBSCRIPTION_COLLECTION, {
 						publication,
@@ -165,6 +183,7 @@ class Subscriptions {
 				} catch (error) {
 					if (session.did !== did) return;
 					this.#records.delete(publication);
+					this.#added = this.#added.filter((uri) => uri !== publication);
 					toast(errorMessage(error));
 				}
 			} else {
@@ -191,3 +210,4 @@ class Subscriptions {
 }
 
 export const subscriptions = new Subscriptions();
+onAccountChange(() => subscriptions.clear());

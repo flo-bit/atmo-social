@@ -16,6 +16,7 @@ vi.mock('#lib/state/session.svelte.js', () => ({
 		}
 	}
 }));
+vi.mock('#lib/state/account-change.js', () => ({ onAccountChange: vi.fn() }));
 vi.mock('#lib/state/toast.svelte.js', () => ({ toast: vi.fn() }));
 vi.mock('#lib/api.js', async (original) => ({
 	...(await original<typeof import('#lib/api.js')>()),
@@ -207,6 +208,50 @@ describe('subscriptions', () => {
 		expect(state.loginOpen).toBe(true);
 		expect(get).not.toHaveBeenCalled();
 		expect(createRecord).not.toHaveBeenCalled();
+	});
+
+	it('lists a publication subscribed to just now first, before those the server listed', async () => {
+		serve(listed('a', other));
+		await subscriptions.load();
+		const third = publicationUri('did:plc:writer', '3third');
+		await subscriptions.set(publication, true);
+		await subscriptions.set(third, true);
+		expect(subscriptions.publications).toEqual([third, publication, other]);
+		// One that failed, or was taken back, is not listed.
+		await subscriptions.set(third, false);
+		expect(subscriptions.publications).toEqual([publication, other]);
+		vi.mocked(createRecord).mockRejectedValueOnce(new Error('Down'));
+		await subscriptions.set(third, true);
+		expect(subscriptions.publications).toEqual([publication, other]);
+	});
+
+	it('lets a click try again when the reader’s records could not be read', async () => {
+		vi.mocked(get).mockRejectedValueOnce(new Error('Down'));
+		await subscriptions.load();
+		expect(subscriptions.loaded).toBe(false);
+		expect(subscriptions.error).toBe('Down');
+		// Not stuck: the button is enabled, and the click reads again before it writes.
+		expect(
+			subscribeState({ signedIn: true, loaded: false, failed: true, subscribed: false }).disabled
+		).toBe(false);
+		await subscriptions.set(publication, true);
+		expect(subscriptions.loaded).toBe(true);
+		expect(createRecord).toHaveBeenCalledTimes(1);
+		expect(subscriptions.has(publication)).toBe(true);
+	});
+
+	it('forgets everything when the account leaves, also for the same account coming back', async () => {
+		serve(listed('a', publication));
+		await subscriptions.load();
+		expect(subscriptions.has(publication)).toBe(true);
+		subscriptions.clear();
+		expect(subscriptions.has(publication)).toBe(false);
+		expect(subscriptions.loaded).toBe(false);
+		// Signed in again as the same account: read afresh.
+		serve();
+		await subscriptions.load();
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(subscriptions.has(publication)).toBe(false);
 	});
 
 	it('shows one account nothing of another’s', async () => {

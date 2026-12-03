@@ -581,7 +581,8 @@ app is `src/lib/apps/blog/`.
   profile's list. Posts come from the author's own server: its documents are listed newest
   first, every publication's together, so pages of fifty are read until one has a post of
   this publication, at most six a step (`publicationPage`), never the whole collection up
-  front. The page is under the same moderation as the reader, and nothing is read from the
+  front. When a step finds none and there are more documents, the list stops with Load more:
+  it is not called empty before the collection has been read to its end. The page is under the same moderation as the reader, and nothing is read from the
   author's server before it is known. A publication's own colours are not used: the page
   keeps the app's.
 - **Subscribing** (`subscriptions.svelte.ts`, `SubscribeButton.svelte`): a

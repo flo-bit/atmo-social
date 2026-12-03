@@ -81,11 +81,13 @@
 		const node = frame;
 		if (!fitted || !node) return;
 		const viewport = window.visualViewport;
+		// How far the channel is moved down just now; its place on the page is without that.
+		let shift = 0;
 		const fit = () => {
 			const visible = viewport?.height ?? innerHeight;
 			const open = keyboardOpen(innerHeight, visible);
 			keyboard = open;
-			const top = node.getBoundingClientRect().top + scrollY;
+			const top = node.getBoundingClientRect().top + scrollY - shift;
 			// A chat that was at its newest message stays there when its room changes.
 			const list = node.querySelector<HTMLElement>('[aria-label="Chat"] .overflow-y-auto');
 			const atEnd = !!list && list.scrollHeight - list.scrollTop - list.clientHeight < 48;
@@ -95,10 +97,8 @@
 			// is put back, and where the browser pans what is seen without scrolling the page
 			// (iOS, under the keyboard) the channel goes along with it.
 			if (open && scrollY) scrollTo(0, 0);
-			node.style.setProperty(
-				'--channel-shift',
-				`${open ? Math.round(viewport?.offsetTop ?? 0) : 0}px`
-			);
+			shift = open ? Math.round(viewport?.offsetTop ?? 0) : 0;
+			node.style.setProperty('--channel-shift', `${shift}px`);
 		};
 		fit();
 		viewport?.addEventListener('resize', fit);

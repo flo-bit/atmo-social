@@ -416,6 +416,12 @@ test('on a phone the channel fits the screen: the message box in view, no bottom
 				(await page.evaluate(() => document.querySelector('main').offsetHeight)) <= 500,
 				'the page is taller than the channel'
 			);
+			const height = () =>
+				page
+					.locator('[data-channel]')
+					.evaluate((node) => node.style.getPropertyValue('--channel-height'));
+			const open = await height();
+			assert.equal(open, '443px');
 			// Where the browser pans what is seen under the keyboard, the channel follows.
 			await page.evaluate(() => {
 				Object.defineProperty(window.visualViewport, 'offsetTop', {
@@ -425,6 +431,12 @@ test('on a phone the channel fits the screen: the message box in view, no bottom
 				window.visualViewport.dispatchEvent(new Event('scroll'));
 			});
 			await page.waitForTimeout(100);
+			// Further events while panned (the browser sends many) do not eat into its height.
+			for (let again = 0; again < 3; again++) {
+				await page.evaluate(() => window.visualViewport.dispatchEvent(new Event('scroll')));
+				await page.waitForTimeout(50);
+			}
+			assert.equal(await height(), open, 'the channel shrank while panned');
 			const panned = await field.boundingBox();
 			assert.ok(
 				panned.y >= 120 && panned.y + panned.height <= 620,
@@ -435,6 +447,9 @@ test('on a phone the channel fits the screen: the message box in view, no bottom
 				window.visualViewport.dispatchEvent(new Event('scroll'));
 			});
 			await page.waitForTimeout(100);
+			assert.equal(await height(), open, 'the channel stayed short after the pan');
+			const back = await field.boundingBox();
+			assert.ok(back.y + back.height > 500 - 40, `the field is at ${back.y}, not at the bottom`);
 			// The player gives way too: never more than two fifths of the room.
 			const player = await page.locator('[data-channel-player]').boundingBox();
 			assert.ok(player.height <= (500 - 57) * 0.4 + 1, `the player is ${player.height}px tall`);

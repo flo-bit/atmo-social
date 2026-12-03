@@ -1,4 +1,5 @@
 import { parseArticle, type Publication } from '@atmo-dev/kit/articles-data';
+import { SvelteSet } from 'svelte/reactivity';
 import { resolveDid } from '#lib/api.js';
 import { pdsOf } from '#lib/pages/data.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
@@ -307,15 +308,16 @@ export const PUBLICATION_READS = 6;
 /**
  * The next posts of one publication. An account's documents are listed newest first, every
  * publication's together, so pages are read until one has a post of this publication: at
- * most `PUBLICATION_READS` of them a step, never the whole collection up front. A stretch
- * that long without one ends the list.
+ * most `PUBLICATION_READS` of them a step, never the whole collection up front. When a step
+ * ends without one and there are more documents, it says so (`paused`) and gives the place to
+ * go on from: the list is not over, and is not called empty.
  */
 export async function publicationPage(
 	read: (cursor?: string) => Promise<DocumentPage>,
 	toPost: (entry: Listed) => BlogPost | null,
 	cursor?: string,
 	reads = PUBLICATION_READS
-): Promise<{ items: BlogPost[]; cursor?: string }> {
+): Promise<{ items: BlogPost[]; cursor?: string; paused: boolean }> {
 	const items: BlogPost[] = [];
 	let next = cursor;
 	for (let page = 0; page < reads && !items.length; page++) {
@@ -327,8 +329,12 @@ export async function publicationPage(
 		next = found.cursor;
 		if (!next) break;
 	}
-	return { items, cursor: items.length ? next : undefined };
+	return { items, cursor: next, paused: !items.length && !!next };
 }
+
+/** Publications whose list stopped at a long stretch of other documents, to be asked on. */
+const paused = new SvelteSet<string>();
+export const publicationPaused = (did: string, rkey: string) => paused.has(`${did}/${rkey}`);
 
 /** A publication's posts, newest first. */
 export const publicationPosts = (did: string, rkey: string) =>
@@ -340,11 +346,14 @@ export const publicationPosts = (did: string, rkey: string) =>
 					const found = await loadPublication(did, rkey);
 					if (!found) return { items: [] };
 					const { account, publication, value } = found;
-					return publicationPage(
+					const page = await publicationPage(
 						(at) => list(account, DOCUMENT_COLLECTION, at),
 						(entry) => blogPost(account.did, rkeyOf(entry.uri), entry.value, publication, value),
 						cursor
 					);
+					if (page.paused) paused.add(`${did}/${rkey}`);
+					else paused.delete(`${did}/${rkey}`);
+					return page;
 				},
 				(post) => post.rkey
 			)

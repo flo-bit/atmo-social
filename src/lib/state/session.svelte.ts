@@ -13,6 +13,7 @@ import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '..
 import { dropPagers } from './pager.svelte.js';
 import { stopLibrary, wipeLibrary } from './library.svelte.js';
 import { hydrate, persist, persisted, wipe } from './persist.js';
+import { accountChanged } from './account-change.js';
 import { dropQueries, restoreQueries } from './query.svelte.js';
 import { clearShadows } from './shadow.svelte.js';
 import { parsePrefs, type Prefs, type RawPref } from './prefs.js';
@@ -154,6 +155,7 @@ class Session {
 			clearShadows();
 			clearChat();
 			clearPublications();
+			accountChanged();
 			// A signed-in account keeps its cache and its searchable posts for when it is
 			// switched back to; one that has left keeps nothing, least of all its saved posts.
 			if (previous && !this.#retained.includes(previous)) {

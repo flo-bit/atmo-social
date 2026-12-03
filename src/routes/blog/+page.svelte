@@ -16,6 +16,7 @@
 	import { listedPosts } from '#lib/apps/blog/moderation.js';
 	import { Pager, pager } from '#lib/state/pager.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { shutNow } from '#lib/state/shadow.svelte.js';
 
 	// Subscriptions are the reader's own records: the tab is there when signed in.
 	let tabs = $derived([
@@ -94,13 +95,16 @@
 						: 'Publications you subscribe to show here'}
 				>
 					{#snippet item(entry)}
-						<PostRow
-							post={entry.post}
-							actor={entry.handle}
-							author={entry.author}
-							warning={entry.warning}
-							covered={entry.covered}
-						/>
+						<!-- An author muted or blocked since the list was read is left out at once. -->
+						{#if !shutNow(entry.post.did)}
+							<PostRow
+								post={entry.post}
+								actor={entry.handle}
+								author={entry.author}
+								warning={entry.warning}
+								covered={entry.covered}
+							/>
+						{/if}
 					{/snippet}
 				</InfiniteList>
 			{:else if subscriptions.error}

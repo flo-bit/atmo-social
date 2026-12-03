@@ -54,18 +54,41 @@ describe('publicationPage', () => {
 		expect(read.mock.calls.map(([cursor]) => cursor)).toEqual(['start', 'two', 'three']);
 	});
 
-	it('never reads a whole collection in one step: a long stretch without a post ends the list', async () => {
-		const read = vi.fn(async () => ({ records: [document('x', '3other')], cursor: 'more' }));
+	it('never reads a whole collection in one step, and a long stretch without a post is not the end', async () => {
+		const read = vi.fn(async (cursor?: string) => ({
+			records: [document('x', '3other')],
+			cursor: `after-${cursor ?? 'start'}`
+		}));
 		const page = await publicationPage(read, toPost);
 		expect(read).toHaveBeenCalledTimes(PUBLICATION_READS);
-		expect(page).toEqual({ items: [], cursor: undefined });
+		// Not empty, not over: paused, with the place to go on from.
+		expect(page.items).toEqual([]);
+		expect(page.paused).toBe(true);
+		expect(page.cursor).toBeTruthy();
+		// Asked on, it reads from there.
+		read.mockClear();
+		read.mockResolvedValueOnce({ records: [document('deep')], cursor: 'later' });
+		const next = await publicationPage(read, toPost, page.cursor);
+		expect(read).toHaveBeenCalledWith(page.cursor);
+		expect(next.items.map((post) => post.rkey)).toEqual(['deep']);
+		expect(next.paused).toBe(false);
+	});
+
+	it('is empty only when the collection has been read to its end', async () => {
+		const read = vi.fn(async () => ({ records: [document('x', '3other')] }));
+		expect(await publicationPage(read, toPost)).toEqual({
+			items: [],
+			cursor: undefined,
+			paused: false
+		});
 	});
 
 	it('ends with the collection', async () => {
 		const read = vi.fn(async () => ({ records: [document('a')] }));
 		expect(await publicationPage(read, toPost)).toEqual({
 			items: [expect.objectContaining({ rkey: 'a' })],
-			cursor: undefined
+			cursor: undefined,
+			paused: false
 		});
 	});
 });

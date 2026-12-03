@@ -2,7 +2,13 @@
 	import { page } from '$app/state';
 	import { Avatar, Button } from '@atmo-dev/kit';
 	import { PublicationIcon, publicationUrl } from '@atmo-dev/kit/articles';
-	import { loadInline, loadPublication, publicationPosts } from '#lib/apps/blog/api.js';
+	import {
+		loadInline,
+		loadPublication,
+		publicationPaused,
+		publicationPosts
+	} from '#lib/apps/blog/api.js';
+	import { isBridged } from '#lib/apps/blog/records.js';
 	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
 	import { imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf } from '#lib/apps/blog/links.js';
@@ -27,8 +33,10 @@
 	let lookup = $derived(query(...authorQuery(actor)));
 	let author = $derived(lookup.data ?? undefined);
 	let account = $derived(blogVerdict(authorOf(lookup), session.moderation));
+	// Bridged accounts are not blogs here: known from the lookup, nothing more is asked.
+	let bridged = $derived(!!author && isBridged(author.handle, undefined));
 	let loaded = $derived(
-		revealed(account, clicked)
+		revealed(account, clicked) && !bridged
 			? query(`blog:publication:${actor}/${rkey}`, () => loadPublication(actor, rkey))
 			: undefined
 	);
@@ -49,6 +57,7 @@
 		publication && did ? (publication.url ?? publicationUrl(did, publication.rkey)) : undefined
 	);
 	let posts = $derived(open && did && publication ? publicationPosts(did, rkey) : undefined);
+	let stalled = $derived(!!did && publicationPaused(did, rkey));
 	// One answer for the whole list: whether this author has their posts read on their own site.
 	let inline = $derived(
 		open && data
@@ -112,7 +121,14 @@
 			>
 		</div>
 		{#if posts}
-			<InfiniteList pager={posts} key={(post) => post.rkey} empty="No posts">
+			<!-- A long stretch of the account's other documents: the list waits to be asked on. -->
+			<InfiniteList
+				pager={posts}
+				key={(post) => post.rkey}
+				held={stalled}
+				onmore={() => posts.more()}
+				empty={stalled ? 'None among this account’s newest documents' : 'No posts'}
+			>
 				{#snippet item(post)}
 					{@const own = blogVerdict(authorOf(lookup), session.moderation, post.labels, did)}
 					{#if own.state === 'shown'}
@@ -133,7 +149,7 @@
 			<p class="text-sm muted">{loaded.error}</p>
 			<Button variant="secondary" onclick={() => loaded?.reload()}>Try again</Button>
 		</div>
-	{:else if loaded?.data === null}
+	{:else if bridged || loaded?.data === null}
 		<p class="px-6 py-16 text-center text-sm muted">Publication not found</p>
 	{:else}
 		<Spinner class="pt-16" />

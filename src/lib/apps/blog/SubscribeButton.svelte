@@ -14,6 +14,7 @@
 		subscribeState({
 			signedIn: session.signedIn,
 			loaded: subscriptions.loaded,
+			failed: !!subscriptions.error,
 			subscribed: session.signedIn && subscriptions.has(publication)
 		})
 	);

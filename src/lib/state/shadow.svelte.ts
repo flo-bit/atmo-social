@@ -167,3 +167,9 @@ export function currentPost<T extends { author: Viewed }>(post: T): T {
 	viewed.set(post, { shadow, result });
 	return result;
 }
+
+/** Whether an account was muted or blocked in this session, going by nothing but that. */
+export function shutNow(did: string): boolean {
+	const shadow = profiles.get(did);
+	return !!shadow && (shadow.muted === true || !!shadow.blocking);
+}
