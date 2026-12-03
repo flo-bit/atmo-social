@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parsePrefs } from '#lib/state/prefs.js';
 import { coveredStream } from './covered.js';
-import { listed, nodeError, streamCard, streamVerdict, withTimeout } from './moderation.js';
+import { kept, listed, nodeError, streamCard, streamVerdict, withTimeout } from './moderation.js';
 
 const did = 'did:plc:streamerstreamerstreamer';
 const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
@@ -86,6 +86,23 @@ describe('streamCard', () => {
 	it('falls back to the plain link for blocked, hidden or muted accounts', () => {
 		expect(streamCard({ hidden: 'Blocked account' }, false)).toBe('link');
 		expect(streamCard({ muted: 'Muted account' }, true)).toBe('link');
+	});
+});
+
+describe('kept', () => {
+	it('covers what a list would leave out, so a kept item never shows its picture', () => {
+		const adult = streamVerdict(author({ labels: [label('porn')] }), signedOut);
+		expect(kept(adult).cover).toBeTruthy();
+		expect(
+			kept(streamVerdict(author({ labels: [label('graphic-media')] }), signedIn)).cover
+		).toBeTruthy();
+		expect(kept({ muted: 'Muted account' }).cover).toBe('Muted account');
+		expect(kept({ hidden: 'Blocked account' }).cover).toBe('Blocked account');
+	});
+
+	it('leaves a clean verdict as it is', () => {
+		expect(kept({})).toEqual({});
+		expect(kept({ cover: 'Graphic media' })).toEqual({ cover: 'Graphic media' });
 	});
 });
 

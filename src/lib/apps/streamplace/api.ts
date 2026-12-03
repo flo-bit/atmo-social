@@ -15,6 +15,7 @@ import { Pager, pager } from '#lib/state/pager.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { profileState } from '#lib/state/shadow.svelte.js';
 import {
+	kept,
 	listed,
 	nodeError,
 	nodeSignal,
@@ -66,8 +67,10 @@ export async function moderate<T extends { author: { did: string } }>(
 	const authors = await authorsOf(items.map((item) => item.author.did));
 	return items.flatMap((item) => {
 		const profile = authors.get(item.author.did);
-		const verdict = streamVerdict(profile && current(profile), session.moderation);
-		if (!keep && !listed(verdict)) return [];
+		const found = streamVerdict(profile && current(profile), session.moderation);
+		if (!keep && !listed(found)) return [];
+		// Kept, but covered: a hidden or muted account's own videos show no pictures.
+		const verdict = keep ? kept(found) : found;
 		const author = profile
 			? {
 					...item.author,

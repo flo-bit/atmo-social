@@ -81,6 +81,7 @@
 				eager={index < 4}
 				thumbnail={covered ? COVERED : undefined}
 				preview={!covered}
+				prefetch={!covered}
 			/>
 		{/each}
 	</div>

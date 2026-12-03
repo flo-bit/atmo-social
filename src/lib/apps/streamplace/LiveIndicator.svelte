@@ -1,10 +1,21 @@
 <script lang="ts">
-	import { formatCount, getLivestream, type LivestreamView } from '@atmo-dev/kit/streamplace';
+	import {
+		formatCount,
+		getLiveStreamsCached,
+		getLivestream,
+		type LivestreamView
+	} from '@atmo-dev/kit/streamplace';
+	import { profileQuery } from '#lib/prefetch.js';
+	import { query } from '#lib/state/query.svelte.js';
+	import { session } from '#lib/state/session.svelte.js';
 	import { appEnabled } from '../index.js';
-	import { isLive } from './api.js';
+	import { current } from './api.js';
 	import { streamplace } from './index.js';
 	import { channelHref, LIVESTREAM } from './links.js';
-	import { nodeSignal } from './moderation.js';
+	import { listed, nodeSignal, streamVerdict, withTimeout } from './moderation.js';
+
+	/** The node's live list stops here; past it a live account may be missing from it. */
+	const LIST_LIMIT = 100;
 
 	/**
 	 * On a profile: a link to the account's channel while they are live. Asked only of accounts
@@ -14,29 +25,32 @@
 		$props();
 
 	let streams = $derived(!!collections?.includes(LIVESTREAM));
+	// The profile page's own answer, cached: hidden or muted accounts get no Live link.
+	let profile = $derived(query(...profileQuery(actor)));
+	let shown = $derived(
+		!!profile.data && listed(streamVerdict(current(profile.data), session.moderation))
+	);
 	let stream = $state.raw<LivestreamView>();
 	$effect(() => {
 		stream = undefined;
-		if (!streams || !appEnabled(streamplace)) return;
-		let current = true;
-		isLive(did)
-			.then(async (found) => {
-				if (found) return found;
-				// The live list stops at 100; past that a stream that has not ended may still be on.
+		if (!streams || !shown || !appEnabled(streamplace)) return;
+		let alive = true;
+		withTimeout(getLiveStreamsCached())
+			.then(async (list) => {
+				const found = list.find((entry) => entry.author.did === did);
+				if (found || list.length < LIST_LIMIT) return found;
+				// A full list may leave a live account out: their own record says whether it ended.
 				const latest = await getLivestream(did, { signal: nodeSignal() });
-				const recent =
-					latest?.record.lastSeenAt &&
-					Date.now() - Date.parse(latest.record.lastSeenAt) < 5 * 60_000;
-				return latest && !latest.record.endedAt && recent ? latest : undefined;
+				return latest && !latest.record.endedAt ? latest : undefined;
 			})
-			.then((found) => current && (stream = found))
+			.then((found) => alive && (stream = found))
 			.catch(() => {});
-		return () => (current = false);
+		return () => (alive = false);
 	});
 	let viewers = $derived(stream?.viewerCount?.count ?? 0);
 </script>
 
-{#if stream}
+{#if stream && shown}
 	<a
 		href={channelHref(actor)}
 		class="mx-4 mb-3 flex items-center gap-2 rounded-ui border line px-3 py-2 text-sm hover:recess"

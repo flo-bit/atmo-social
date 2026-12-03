@@ -10,6 +10,11 @@ const alice = { did: 'did:plc:alice', handle: 'alice.test', displayName: 'Alice'
 const streamer = { did: 'did:plc:streamer', handle: 'streamer.test', displayName: 'Streamer' };
 const blocked = { did: 'did:plc:blocked', handle: 'blocked.test', displayName: 'Blocked' };
 const muted = { did: 'did:plc:muted', handle: 'muted.test', displayName: 'Muted' };
+const adult = { did: 'did:plc:adult', handle: 'adult.test', displayName: 'Adult' };
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const labels = {
+	[adult.did]: [{ src: LABELER, uri: adult.did, val: 'porn', cts: '2026-01-01T00:00:00Z' }]
+};
 const date = '2026-11-18T12:00:00.000Z';
 const thumb = { $type: 'blob', ref: { $link: 'bafkreithumb' }, mimeType: 'image/jpeg', size: 1 };
 const viewers = {
@@ -17,8 +22,12 @@ const viewers = {
 	[muted.did]: { muted: true }
 };
 const profileOf = (did) => {
-	const person = [alice, streamer, blocked, muted].find((p) => p.did === did || p.handle === did);
-	return person && { ...person, labels: [], viewer: viewers[person.did] ?? {} };
+	const person = [alice, streamer, blocked, muted, adult].find(
+		(p) => p.did === did || p.handle === did
+	);
+	return (
+		person && { ...person, labels: labels[person.did] ?? [], viewer: viewers[person.did] ?? {} }
+	);
 };
 const livestream = (person, title = `${person.displayName} live`) => ({
 	uri: `at://${person.did}/place.stream.livestream/one`,
@@ -65,7 +74,13 @@ async function login() {
  * A browser with everything mocked. `live` is who the node says is live; `hang` makes the node
  * never answer; `posts` are what a thread read returns, by rkey.
  */
-async function open({ signedIn = true, live = [streamer], hang = false, posts = {} } = {}) {
+async function open({
+	signedIn = true,
+	live = [streamer],
+	hang = false,
+	posts = {},
+	failProfiles = false
+} = {}) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({
 		viewport: { width: 1200, height: 900 },
@@ -87,7 +102,27 @@ async function open({ signedIn = true, live = [streamer], hang = false, posts = 
 			}
 			if (nsid === 'place.stream.live.getLiveUsers')
 				return json(route, { streams: live.map((person) => livestream(person)) });
-			if (nsid === 'place.stream.media.getVideoList') return json(route, { videos: [] });
+			if (nsid === 'place.stream.media.getVideoList') {
+				const person = profileOf(url.searchParams.get('repo'));
+				return json(route, {
+					videos: person
+						? [
+								{
+									uri: `at://${person.did}/place.stream.video/v1`,
+									cid: 'bafy',
+									author: { did: person.did, handle: person.handle },
+									record: {
+										$type: 'place.stream.video',
+										title: `${person.displayName} video`,
+										createdAt: date,
+										durationMs: 60_000,
+										thumb
+									}
+								}
+							]
+						: []
+				});
+			}
 			return route.fulfill({ status: 404, body: '' });
 		}
 		if (url.hostname === 'cdn.bsky.app' || url.hostname.endsWith('.invalid') === false) {
@@ -100,17 +135,21 @@ async function open({ signedIn = true, live = [streamer], hang = false, posts = 
 			return json(route, { uri: `at://${alice.did}/${body.collection}/three`, cid: 'bafy' });
 		}
 		if (nsid === 'com.atproto.repo.describeRepo')
-			return json(route, { collections: ['app.bsky.feed.post', 'place.stream.livestream'] });
+			return json(route, {
+				collections: ['app.bsky.feed.post', 'place.stream.livestream', 'place.stream.video']
+			});
 		if (url.hostname === 'plc.directory')
 			return json(route, {
 				service: [{ id: '#atproto_pds', serviceEndpoint: 'https://pds.fixture.invalid' }]
 			});
 		if (nsid === 'app.bsky.actor.getProfile')
 			return json(route, profileOf(url.searchParams.get('actor')) ?? streamer);
-		if (nsid === 'app.bsky.actor.getProfiles')
+		if (nsid === 'app.bsky.actor.getProfiles') {
+			if (failProfiles) return route.fulfill({ status: 500, body: '' });
 			return json(route, {
 				profiles: url.searchParams.getAll('actors').map(profileOf).filter(Boolean)
 			});
+		}
 		if (nsid === 'app.bsky.feed.getPostThread') {
 			const rkey = url.searchParams.get('uri').split('/').at(-1);
 			return json(route, {
@@ -262,6 +301,63 @@ test('a node that never answers ends in a calm error, not a spinner', async () =
 		// The channel goes on without the node's answer and lets the socket decide.
 		await page.goto(`${base}/profile/streamer.test/live`);
 		await page.getByRole('heading', { name: 'Chat' }).waitFor({ timeout: 15_000 });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('an adult-labelled streamer shows nothing of theirs, and nothing is asked before Show', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: false, live: [streamer, adult] });
+	try {
+		// Their profile: no Live link, and the Streamplace section is a notice, not pictures.
+		await page.goto(`${base}/profile/adult.test`);
+		await page.getByRole('radio', { name: 'Streamplace' }).click();
+		await page.locator('[data-stream-gate="hidden"]').waitFor();
+		assert.equal(await page.locator('main img[src*="bafkreithumb"]').count(), 0);
+		assert.equal(await page.getByRole('link', { name: /Adult live/ }).count(), 0);
+
+		// Their channel and video pages: the notice, and no request to stream.place at all.
+		const before = state.node.length;
+		await page.goto(`${base}/profile/adult.test/live`);
+		await page.locator('[data-stream-gate="hidden"]').waitFor();
+		await page.goto(`${base}/profile/adult.test/video/v1`);
+		await page.locator('[data-stream-gate="hidden"]').waitFor();
+		await page.waitForTimeout(500);
+		const asked = state.node.slice(before).filter((path) => !path.endsWith('getLiveUsers'));
+		assert.deepEqual(asked, []);
+
+		// A muted channel: nothing asked until Show, then the channel is read.
+		const { browser: second, page: muting, state: seen } = await open({ live: [muted] });
+		try {
+			await muting.goto(`${base}/profile/muted.test/live`);
+			await muting.getByRole('button', { name: 'Show' }).waitFor();
+			await muting.waitForTimeout(500);
+			assert.equal(seen.node.filter((path) => path.startsWith('/api/livestream/')).length, 0);
+			await muting.getByRole('button', { name: 'Show' }).click();
+			await muting.getByRole('heading', { name: 'Chat' }).waitFor();
+			assert.ok(seen.node.some((path) => path.startsWith('/api/livestream/')));
+		} finally {
+			await second.close();
+		}
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a stream link whose author cannot be looked up shows no picture', async () => {
+	const { browser, page, errors } = await open({
+		signedIn: false,
+		failProfiles: true,
+		posts: { open: linkPost('open') }
+	});
+	try {
+		await page.goto(`${base}/profile/streamer.test/post/open`);
+		const card = page.locator('[data-stream-embed="row"]');
+		await card.waitFor();
+		assert.equal(await card.locator('img').count(), 0);
+		assert.equal(await card.locator('button').count(), 0);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

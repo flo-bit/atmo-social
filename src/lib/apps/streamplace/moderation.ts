@@ -51,6 +51,16 @@ export function streamVerdict(profile: unknown, options: ModerationOptions): Str
 	}
 }
 
+/**
+ * The verdict for a list that keeps every item, as an account's own profile does: what would
+ * be left out is covered instead, never shown.
+ */
+export function kept(verdict: StreamVerdict): StreamVerdict {
+	return listed(verdict)
+		? verdict
+		: { ...verdict, cover: verdict.cover ?? verdict.hidden ?? verdict.muted };
+}
+
 /** Whether a list shows the account's stream or video at all. */
 export const listed = (verdict: StreamVerdict) => !verdict.hidden && !verdict.muted;
 

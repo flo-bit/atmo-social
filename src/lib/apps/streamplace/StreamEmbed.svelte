@@ -81,7 +81,8 @@
 	});
 
 	// The streamer as the app view knows them, for the viewer's blocks and mutes and their labels.
-	let profile = $state.raw<Parameters<typeof current>[0] | null>();
+	// `null`: the app view does not know them; `false`: the lookup failed, so nothing is shown.
+	let profile = $state.raw<Parameters<typeof current>[0] | null | false>();
 	$effect(() => {
 		const did = shown?.kind === 'video' ? shown.video.author.did : shown?.stream.author.did;
 		profile = undefined;
@@ -89,11 +90,17 @@
 		let alive = true;
 		authorsOf([did]).then(
 			(found) => alive && (profile = found.get(did) ?? null),
-			() => alive && (profile = null)
+			() => alive && (profile = false)
 		);
 		return () => (alive = false);
 	});
-	let verdict = $derived(profile ? streamVerdict(current(profile), session.moderation) : {});
+	let verdict = $derived(
+		profile === false
+			? { cover: 'Unavailable' }
+			: profile
+				? streamVerdict(current(profile), session.moderation)
+				: {}
+	);
 	// The post's own media gate counts as much as the account's: a covered post shows no picture.
 	let covered = $derived(!!external?.().covered);
 	let form = $derived(streamCard(verdict, covered));
@@ -214,7 +221,7 @@
 					<span class="mt-0.5 block truncate text-xs muted"
 						>{meta}{#if shown.kind === 'channel' && !playable}&nbsp;· {live
 								? 'Live'
-								: 'Offline'}{/if}{#if form === 'row' && verdict.cover}&nbsp;· {verdict.cover}{/if}</span
+								: 'Offline'}{/if}{#if form === 'row' && verdict.cover && profile !== false}&nbsp;· {verdict.cover}{/if}</span
 					>
 				</span>
 			</a>
