@@ -192,6 +192,30 @@ const tiledDocument = (who) => ({
 		].join('\n\n')
 	}
 });
+/** A post on atmo.blog with lines that are links to a Bluesky post and profile. */
+const LINKED = '3klinkedaaaaa';
+const linkedDocument = (who) => ({
+	...ownDocument(who),
+	path: `/article/${LINKED}`,
+	title: `${who.displayName} links`,
+	content: {
+		$type: 'blog.atmo.content.markdown',
+		text: [
+			'Top of the post',
+			...Array.from({ length: 40 }, (_, index) => `Paragraph ${index} of a long post.`),
+			'A post:',
+			`https://bsky.app/profile/${poster.handle}/post/embedded`,
+			'The same by its address:',
+			`at://${poster.did}/app.bsky.feed.post/second`,
+			'A muted one:',
+			`https://bsky.app/profile/${muted.handle}/post/quiet`,
+			'A profile:',
+			`https://bsky.app/profile/${poster.handle}`,
+			`In a sentence: [a feed](https://bsky.app/profile/${poster.handle}/feed/abc), [a tag](https://bsky.app/hashtag/protists), [settings](https://bsky.app/settings) and [elsewhere](https://example.com/page).`,
+			'End of the post'
+		].join('\n\n')
+	}
+});
 /** Posts on atmo.blog that name the Bluesky post announcing them; its replies are the comments. */
 const COMMENTED = {
 	'3kcommentaaaa': 'talk',
@@ -395,6 +419,8 @@ async function open({
 		lookups: [],
 		/** Threads asked for, by the post's key; replies written; whether a thread read fails. */
 		threads: [],
+		/** Posts asked for one by one, for cards in articles. */
+		posts: [],
 		writes: [],
 		written: [],
 		failThread: true,
@@ -467,9 +493,11 @@ async function open({
 						? ownDocument(who)
 						: rkey === TILED
 							? tiledDocument(who)
-							: COMMENTED[rkey]
-								? commentedDocument(who, rkey)
-								: document(who)
+							: rkey === LINKED
+								? linkedDocument(who)
+								: COMMENTED[rkey]
+									? commentedDocument(who, rkey)
+									: document(who)
 					: collection === 'site.standard.publication'
 						? rkey === '3own'
 							? ownPublication(who)
@@ -548,12 +576,34 @@ async function open({
 				return json(route, { error: 'NotFound', message: 'Post not found' }, 400);
 			if (rkey === 'failing' && state.failThread)
 				return json(route, { error: 'InternalServerError', message: 'Down' }, 500);
+			if (['embedded', 'second'].includes(rkey))
+				return json(route, {
+					thread: threadNode(comment(poster, rkey, `Embedded post ${rkey}`))
+				});
 			if (['talk', 'failing', 'long'].includes(rkey))
 				return json(route, { thread: commentThread(rkey, state) });
 			return json(route, {
 				thread: { $type: 'app.bsky.feed.defs#threadViewPost', post: posts[rkey], replies: [] }
 			});
 		}
+		if (nsid === 'app.bsky.feed.getPosts') {
+			const uris = url.searchParams.getAll('uris');
+			state.posts.push(...uris);
+			return json(route, {
+				posts: uris.flatMap((uri) => {
+					const [, , did, , rkey] = uri.split('/');
+					const who = find(did);
+					if (!who || rkey === 'missing') return [];
+					return [
+						comment(who, rkey, `Embedded post ${rkey}`, {
+							author: { ...who, labels: labels[who.did] ?? [], viewer: viewers[who.did] ?? {} }
+						})
+					];
+				})
+			});
+		}
+		if (nsid === 'app.bsky.feed.getFeedGenerator')
+			return json(route, { error: 'InvalidRequest', message: 'could not find feed' }, 400);
 		if (nsid === 'app.bsky.unspecced.getPostThreadV2') return json(route, { thread: [] });
 		if (nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
@@ -575,7 +625,10 @@ async function open({
 	});
 	const errors = [];
 	const page = await context.newPage();
-	page.on('pageerror', (error) => errors.push(String(error)));
+	page.on('pageerror', (error) => {
+		if (process.env.DEBUG) console.log(error.stack);
+		errors.push(String(error));
+	});
 	await page.goto(`${base}/favicon.svg`);
 	const stored = signedIn ? await login() : null;
 	await page.evaluate((stored) => {
@@ -1234,6 +1287,84 @@ test('comments: none for a deleted announcement, another account’s post or no 
 			errors.filter((error) => !/500|Down|NotFound|Post not found/.test(error)),
 			[]
 		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a post or profile linked on its own line is this app’s card and opens here, in the same tab', async () => {
+	const { browser, page, state, errors } = await open();
+	const context = page.context();
+	try {
+		await page.goto(reader(clean, LINKED));
+		await page.getByText('Top of the post').waitFor();
+		const card = page.locator('[data-post-embed]').first();
+		await card.waitFor({ state: 'attached' });
+		// Far below: still the link it was written as, and nothing asked.
+		assert.equal(await card.getAttribute('data-post-embed'), 'link');
+		await page.waitForTimeout(1000);
+		assert.deepEqual(state.posts, [], 'a post was read before its line was near');
+
+		await card.scrollIntoViewIfNeeded();
+		await page.locator('[data-post-embed="card"]').first().waitFor({ timeout: 60_000 });
+		await card.getByText('Embedded post embedded').waitFor();
+		// The app's own card, as a quoted post is.
+		assert.equal(await card.locator('[data-quote]').count(), 1);
+		await shot(page, 'reader-post-embed');
+
+		// By its at-URI alone on a line, too.
+		const second = page.locator('[data-post-embed]').nth(1);
+		await second.scrollIntoViewIfNeeded();
+		await second.getByText('Embedded post second').waitFor();
+		// A muted author's post is covered, as a quoted post would be.
+		const quiet = page.locator('[data-post-embed]').nth(2);
+		await quiet.scrollIntoViewIfNeeded();
+		await quiet.getByRole('button', { name: 'Show' }).waitFor();
+		assert.equal(await quiet.getByText('Embedded post quiet').count(), 0);
+
+		// A profile: a card that leads to the profile here.
+		const profile = page.locator('[data-profile-embed="card"]');
+		await profile.scrollIntoViewIfNeeded();
+		assert.equal(await profile.getByRole('link').getAttribute('href'), '/profile/poster.test');
+		assert.equal(await profile.getByRole('link').getAttribute('target'), null);
+
+		// Links in a sentence: pages this app has open here; the rest stay ordinary links out.
+		const feed = page.getByRole('link', { name: 'a feed' });
+		await feed.hover();
+		assert.equal(await feed.getAttribute('href'), '/profile/poster.test/feed/abc');
+		assert.equal(await feed.getAttribute('target'), null);
+		const tag = page.getByRole('link', { name: 'a tag' });
+		await tag.focus();
+		assert.equal(await tag.getAttribute('href'), '/hashtag/protists');
+		for (const name of ['settings', 'elsewhere']) {
+			const out = page.getByRole('link', { name, exact: true });
+			await out.hover();
+			assert.match(await out.getAttribute('href'), /^https:\/\//);
+			assert.equal(await out.getAttribute('target'), '_blank');
+		}
+
+		// A press on the card's words opens the thread here: same tab, no new window.
+		await card.scrollIntoViewIfNeeded();
+		await card.getByText('Embedded post embedded').click();
+		await page.waitForURL(/\/profile\/poster\.test\/post\/embedded$/);
+		await page.locator('[data-thread-focus]').getByText('Embedded post embedded').waitFor();
+		assert.equal(context.pages().length, 1, 'a new window opened');
+		// And Back returns to the article.
+		await page.goBack();
+		await page.waitForURL(new RegExp(`/blog/${LINKED}$`));
+
+		// With the modifier key, a new tab of this app.
+		const opened = context.waitForEvent('page');
+		await page
+			.locator('[data-post-embed="card"]')
+			.first()
+			.getByText('Embedded post embedded')
+			.click({ modifiers: ['ControlOrMeta'] });
+		const tab = await opened;
+		assert.match(tab.url(), new RegExp(`^${base}/profile/poster\\.test/post/embedded$`));
+		assert.match(page.url(), new RegExp(`/blog/${LINKED}$`));
+		assert.ok(!state.hosts.includes('bsky.app'), 'bsky.app was opened');
+		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
 	}

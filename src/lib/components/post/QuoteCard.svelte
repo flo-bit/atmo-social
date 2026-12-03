@@ -27,7 +27,8 @@
 		if ((event.target as HTMLElement).closest('a,button,video,[data-no-nav]')) return;
 		if (getSelection()?.toString()) return;
 		event.stopPropagation();
-		void goto(href);
+		if (event.metaKey || event.ctrlKey) window.open(href, '_blank');
+		else void goto(href);
 	}
 </script>
 

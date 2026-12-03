@@ -7,6 +7,7 @@
 	import type { StandardSiteDocument } from '@standard-reader/renderer-core';
 	import type { Snippet } from 'svelte';
 	import { leftOut } from './left-out.js';
+	import { profileHref } from '#lib/util/uri.js';
 	import { resolveExternalHref } from './links.js';
 	import {
 		COLUMN_SIZES,
@@ -277,12 +278,7 @@
 {/snippet}
 {#snippet mention({ did, children }: Of<Shared['mention']>)}
 	{#if did && /^did:[a-z]+:[A-Za-z0-9._:%-]+$/.test(did)}
-		<a
-			href="https://bsky.app/profile/{did}"
-			target="_blank"
-			rel="noopener noreferrer nofollow ugc"
-			class={linkClass}>{@render children()}</a
-		>
+		<a href={profileHref(did)} class={linkClass}>{@render children()}</a>
 	{:else}{@render children()}{/if}
 {/snippet}
 

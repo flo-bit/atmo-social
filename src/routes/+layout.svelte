@@ -15,6 +15,7 @@
 		PullToRefresh,
 		swipeBack,
 		createActorSearch,
+		setLinkEmbeds,
 		type IconRailItem
 	} from '@atmo-dev/kit';
 	import {
@@ -31,6 +32,7 @@
 		UserRound
 	} from '@sketchyicons/svelte';
 	import { appEnabled, optionalApps } from '#lib/apps/index.js';
+	import { appLinkEmbeds } from '#lib/embeds/index.js';
 	import { auth } from '#lib/atproto.js';
 	import { hasUnsentMessages } from '#lib/chat.js';
 	import { publications } from '#lib/state/publications.svelte.js';
@@ -73,6 +75,8 @@
 
 	let { children }: LayoutProps = $props();
 
+	// Links shown as what they point to are this app's cards wherever Kit draws text.
+	setLinkEmbeds({ embeds: appLinkEmbeds });
 	const small = new MediaQuery('(width < 40rem)', false);
 	const searchActors = createActorSearch();
 

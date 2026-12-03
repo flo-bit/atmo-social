@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from '@atmo-dev/kit';
 	import { EventView } from '@atmo-dev/kit/events';
@@ -32,16 +31,6 @@
 	// Shared links point at the event's public page, which has a preview image.
 	let canonical = $derived(`${EVENTS_HOST}/p/${actor}/e/${rkey}`);
 
-	// The event UI links tags and mentions to bsky.app, whose paths are this app's too.
-	function stay(event: MouseEvent) {
-		const link = (event.target as Element | null)?.closest?.('a[href^="https://bsky.app/"]');
-		if (!(link instanceof HTMLAnchorElement) || event.metaKey || event.ctrlKey || event.shiftKey)
-			return;
-		event.preventDefault();
-		const url = new URL(link.href);
-		void goto(url.pathname + url.search);
-	}
-
 	// An event brings its own colors; the app's return when leaving.
 	$effect(() => () => queueMicrotask(restoreTheme));
 </script>
@@ -50,8 +39,7 @@
 
 {#if data}
 	{#key data.eventData.uri}
-		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-		<div onclick={stay}>
+		<div>
 			<EventView
 				{data}
 				adapter={eventAdapter}

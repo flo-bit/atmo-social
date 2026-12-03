@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { blueskyLinkPreview, defaultLinkEmbeds } from '@atmo-dev/kit';
-	import { linkEmbeds } from '#lib/apps/index.js';
+	import { blueskyLinkPreview } from '@atmo-dev/kit';
+	import { appLinkEmbeds } from '#lib/embeds/index.js';
 	import {
 		Channel,
 		StreamChat,
@@ -43,8 +43,7 @@
 	// Links in chat look as they do in posts; channel links open here.
 	const embeds = [
 		streamLinkEmbed({ href: channelHref }),
-		...linkEmbeds.filter((embed) => embed.id !== 'streamplace'),
-		...defaultLinkEmbeds
+		...appLinkEmbeds.filter((embed) => embed.id !== 'streamplace')
 	];
 	const chatModeration = moderateChat(channel);
 	$effect(() => {

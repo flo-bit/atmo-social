@@ -8,7 +8,7 @@ import { prefetch, seed } from './state/query.svelte.js';
 import { session } from './state/session.svelte.js';
 import { noteHiddenReplies } from './state/shadow.svelte.js';
 import type { PostView, Profile } from './types.js';
-import { actorId, atUri, parseAtUri } from './util/uri.js';
+import { actorId, atUri, localHref, parseAtUri } from './util/uri.js';
 
 /*
  * Everything that makes navigation feel instant lives here:
@@ -279,7 +279,23 @@ export function navigateOnIntent(root: HTMLElement) {
 		(event.target as Element | null)?.closest?.('a[href^="/"], [data-prefetch]') ?? null;
 	const href = (el: Element) => el.getAttribute('data-prefetch') ?? el.getAttribute('href') ?? '';
 
+	// A link to a page this app has too (a profile, post, feed, list, starter pack, hashtag or
+	// search on Bluesky or a client with the same paths) is made a link to that page before it
+	// is used: wherever it was drawn, by this app or a library, it then opens here, in this
+	// tab, and in a new tab of this app with a modifier key or the middle button.
+	const keep = (event: Event) => {
+		const link = (event.target as Element | null)?.closest?.('a[href^="https://"]');
+		if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download')) return;
+		// Not text being written: an editor's links are its content, saved as they are.
+		if (link.isContentEditable) return;
+		const local = localHref(link.href);
+		if (!local) return;
+		link.setAttribute('href', local);
+		link.removeAttribute('target');
+		link.removeAttribute('rel');
+	};
 	const over = (event: Event) => {
+		keep(event);
 		const el = target(event);
 		if (el === current) return;
 		current = el;
@@ -287,10 +303,12 @@ export function navigateOnIntent(root: HTMLElement) {
 		if (el) timer = setTimeout(() => prefetchHref(href(el)), 50);
 	};
 	const now = (event: Event) => {
+		keep(event);
 		const el = target(event);
 		if (el) prefetchHref(href(el));
 	};
 	const press = (event: MouseEvent) => {
+		keep(event);
 		const link = (event.target as Element | null)?.closest?.('a[href^="/"]');
 		if (
 			!(link instanceof HTMLAnchorElement) ||
@@ -318,6 +336,9 @@ export function navigateOnIntent(root: HTMLElement) {
 	root.addEventListener('touchstart', now, { passive: true });
 	root.addEventListener('focusin', now, { passive: true });
 	root.addEventListener('mousedown', press);
+	// Before anything else hears the click, the middle button's included.
+	root.addEventListener('click', keep, true);
+	root.addEventListener('auxclick', keep, true);
 	root.addEventListener('click', click, true);
 	return () => {
 		clearTimeout(timer);
@@ -325,6 +346,8 @@ export function navigateOnIntent(root: HTMLElement) {
 		root.removeEventListener('touchstart', now);
 		root.removeEventListener('focusin', now);
 		root.removeEventListener('mousedown', press);
+		root.removeEventListener('click', keep, true);
+		root.removeEventListener('auxclick', keep, true);
 		root.removeEventListener('click', click, true);
 	};
 }

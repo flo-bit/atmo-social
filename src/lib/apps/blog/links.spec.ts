@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	documentRef,
-	hostOf,
-	matchBlogLink,
-	readerHref,
-	resolveExternalHref,
-	staysHere
-} from './links.js';
+import { documentRef, hostOf, matchBlogLink, readerHref, resolveExternalHref } from './links.js';
 
 const match = (url: string) => matchBlogLink(new URL(url));
 const did = 'did:plc:44ybard66vv44zksje25o7dz';
@@ -118,17 +111,6 @@ describe('addresses', () => {
 	it('builds the reader’s address', () => {
 		expect(readerHref('flo-bit.dev', '3k')).toBe('/profile/flo-bit.dev/blog/3k');
 		expect(readerHref('did:plc:abc', '3k')).toBe('/profile/did%3Aplc%3Aabc/blog/3k');
-	});
-
-	it('keeps only links to bsky.app profiles and posts in the app', () => {
-		expect(staysHere('https://bsky.app/profile/alice.test')).toBe('/profile/alice.test');
-		expect(staysHere('https://bsky.app/profile/alice.test/post/3k?x=1')).toBe(
-			'/profile/alice.test/post/3k?x=1'
-		);
-		expect(staysHere('https://bsky.app/settings')).toBeUndefined();
-		expect(staysHere('https://bsky.app/')).toBeUndefined();
-		expect(staysHere('https://bsky.app.evil.example/profile/a')).toBeUndefined();
-		expect(staysHere('nonsense')).toBeUndefined();
 	});
 
 	it('names a site without www', () => {

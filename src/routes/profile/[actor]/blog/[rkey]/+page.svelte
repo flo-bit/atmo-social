@@ -1,15 +1,14 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Avatar, Button, defaultLinkEmbeds } from '@atmo-dev/kit';
+	import { Avatar, Button } from '@atmo-dev/kit';
 	import { ArticleView, PublicationIcon, imageCid, publicationUrl } from '@atmo-dev/kit/articles';
-	import { linkEmbeds } from '#lib/apps/index.js';
+	import { appLinkEmbeds } from '#lib/embeds/index.js';
 	import { coverSize, loadBody, loadPost } from '#lib/apps/blog/api.js';
 	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
 	import Comments from '#lib/apps/blog/Comments.svelte';
 	import { commentsPost } from '#lib/apps/blog/comments.js';
 	import { COVER_SIZES, blobImage, firstImage, imageUrl } from '#lib/apps/blog/images.js';
-	import { hostOf, staysHere } from '#lib/apps/blog/links.js';
+	import { hostOf } from '#lib/apps/blog/links.js';
 	import { blogVerdict, revealed } from '#lib/apps/blog/moderation.js';
 	import { showsText } from '#lib/apps/blog/records.js';
 	import MathStyles from '#lib/apps/blog/MathStyles.svelte';
@@ -88,19 +87,8 @@
 	let announcement = $derived(post ? commentsPost(post.did, post.bskyPost) : null);
 	let commented = $derived(shown && !!body && !!announcement);
 	let hasMath = $derived(!!body && Object.keys(body.math).length > 0);
-	// Links on their own line as what they point to: this app's, then the kit's.
-	const embeds = [...linkEmbeds, ...defaultLinkEmbeds];
-
-	// Mentions and embedded posts link to bsky.app, whose profile paths are this app's too.
-	function stay(event: MouseEvent) {
-		const link = (event.target as Element | null)?.closest?.('a[href^="https://bsky.app/"]');
-		if (!(link instanceof HTMLAnchorElement) || event.metaKey || event.ctrlKey || event.shiftKey)
-			return;
-		const here = staysHere(link.href);
-		if (!here) return;
-		event.preventDefault();
-		void goto(here);
-	}
+	// Links on their own line as what they point to, this app's own cards (`lib/embeds`).
+	const embeds = appLinkEmbeds;
 </script>
 
 <PageHeader title={(open && post?.publicationName) || 'Blog'} />
@@ -125,8 +113,7 @@
 			<Button variant="secondary" size="sm" onclick={() => (clicked = true)}>Show</Button>
 		</div>
 	{:else if data && post && publication}
-		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-		<div onclick={stay}>
+		<div>
 			<ArticleView
 				article={post}
 				content={body?.kind === 'markdown' ? body.content : undefined}
