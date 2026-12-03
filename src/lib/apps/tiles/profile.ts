@@ -15,7 +15,8 @@ export const tiles: AtmoApp = {
 	page: '/apps',
 	label: 'Mini-apps',
 	icon: Blocks,
-	description: 'Small apps and games: the ones you installed, and an account’s own on its profile.',
+	description:
+		'Small apps and games: popular and new ones, the ones you installed, and an account’s own on its profile.',
 	linkEmbeds: [tileLine],
 	profile: {
 		collections: [TILE_COLLECTION],

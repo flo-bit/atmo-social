@@ -100,7 +100,7 @@ pnpm test:notifications # the notifications screens, same way, with a busy fixtu
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
-pnpm test:tiles    # the mini-apps library, install buttons and the Saved tab, same way
+pnpm test:tiles    # the mini-apps library, Popular and New, install buttons and the Saved tab, same way
 pnpm test:chat     # chat against pnpm dev and a pretend chat service that checks every request
                    # against the lexicons; no real account. About five minutes.
 pnpm build        # static build in build/
@@ -511,7 +511,7 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
 - **Uninstalling asks nothing.** The notice that follows offers **Undo**, which writes the same
   record again under its own key, in the repository of the account it was uninstalled from and
   only while that account is signed in. The notice goes when the account changes or signs out.
-- **The library** (`/apps`, "Mini-apps" in the navigation) shows the installed mini-apps as
+- **The library** (`/apps`, "Mini-apps" in the navigation; its **Installed** tab, signed in only) shows the installed mini-apps as
   apps on a phone: icons four across (five where there is room) with the name under each (the
   manifest's `short_name`, else its `name`), latest installed first. The icon is the biggest
   bitmap the manifest declares, a monochrome mask only when there is nothing else, through the
@@ -534,6 +534,33 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
   page. Under a warning that can be clicked through, the library shows the name without the
   icon, and the page covers the picture as a card in a post does.
 - Nothing of a mini-app runs before it is opened, and it stops when the page changes.
+
+### Popular and New, from apps.atmo.tools
+
+The Mini-apps page also has **Popular** and **New**, for everyone, signed out too (the first
+tab then). They are the public lists of [apps.atmo.tools](https://apps.atmo.tools)
+(`tools.atmo.apps.listPopular` and `listNew`, `store.ts`), asked by the reader's browser (GET,
+no cookies, 24 a page, eight seconds an answer) and kept in memory for the session; **Show
+more** asks for the next page with the store's cursor. Each row has the icon (else the
+screenshot), the name, the author and the number of installs, opens the mini-app's own page
+(which waits for Play), and has the install button.
+
+- Only what names its mini-app by its author's DID, with that DID as the author, is listed;
+  only pictures from Bluesky's image CDN are shown.
+- **Nothing of a mini-app** (name, pictures, the author's name) is shown before its author's
+  moderation for this reader is known (`entry.ts`): the author is looked up when the row comes
+  near the window, through the lookups mini-app cards make (`accounts.svelte.ts`: gathered,
+  25 a `getProfiles`, two at a time, paused after a 429), and the reader's label preferences
+  have to be in. A blocked, blocking, muted or hidden author's mini-app is left out; one under a
+  warning is covered; one whose author could not be looked up stays covered.
+- The author is named as the app view names them, not as the store does: their display name
+  where a list of accounts would show it, else their handle.
+- **The store's covered stubs** (`covered: true`, with `labels`) stay covered: their labels are
+  weighed by the reader's settings as if Bluesky's moderation service had put them on the
+  account, so explicit adult content (and any adult label while adult content is off) is left
+  out, and the rest is covered and named after its label. Nothing is asked to uncover them.
+- If apps.atmo.tools is down or limits the reader (60 requests a minute), Popular and New say
+  so with Try again; Installed is unaffected.
 
 Not included: posting a mini-app, reporting a mini-app, and labels on the tile record itself.
 
