@@ -25,8 +25,13 @@ const rsvp = (status: string, event?: Indexed, subject = event?.uri) => ({
 	},
 	event
 });
-const entry = (name: string, startsAt: string, status: Answered['status'] = 'going'): Answered => ({
-	event: { uri: uri(name), name, startsAt } as FlatEventRecord,
+const entry = (
+	name: string,
+	startsAt: string,
+	status: Answered['status'] = 'going',
+	more: Record<string, string> = {}
+): Answered => ({
+	event: { uri: uri(name), name, startsAt, ...more } as FlatEventRecord,
 	status
 });
 const names = (entries: Answered[]) => entries.map((item) => item.event.name);
@@ -56,6 +61,10 @@ describe('answered', () => {
 		expect(answered([rsvp('going', undefined, uri('gone'))])).toEqual([]);
 		expect(answered([rsvp('going', { ...indexed('a', ''), value: {} })])).toEqual([]);
 	});
+
+	it('leaves out an event whose start is not a date', () => {
+		expect(answered([rsvp('going', indexed('a', 'garbage'))])).toEqual([]);
+	});
 });
 
 describe('byDate', () => {
@@ -74,18 +83,61 @@ describe('byDate', () => {
 	});
 
 	it('counts an event under way as upcoming until it ends', () => {
-		const running = {
-			event: flatEnd('running', '2026-12-03T08:00:00Z', '2026-12-03T20:00:00Z'),
-			status: 'going' as const
-		};
-		const started = entry('started', '2026-12-03T08:00:00Z');
-		const { upcoming, past } = byDate([running, started], now);
+		const running = entry('running', '2026-12-03T08:00:00Z', 'going', {
+			endsAt: '2026-12-03T20:00:00Z'
+		});
+		const over = entry('over', '2026-12-03T08:00:00Z', 'going', { endsAt: '2026-12-03T09:00:00Z' });
+		const { upcoming, past } = byDate([running, over], now);
 		expect(names(upcoming)).toEqual(['running']);
-		expect(names(past)).toEqual(['started']);
+		expect(names(past)).toEqual(['over']);
+	});
+
+	it('takes an event without an end to last six hours from its start', () => {
+		const { upcoming, past } = byDate(
+			[
+				entry('just-started', '2026-12-03T11:00:00Z'),
+				entry('this-morning', '2026-12-03T06:30:00Z'),
+				entry('last-night', '2026-12-03T05:30:00Z'),
+				entry('bad-end', '2026-12-03T11:30:00Z', 'going', { endsAt: 'later' })
+			],
+			now
+		);
+		expect(names(upcoming)).toEqual(['this-morning', 'just-started', 'bad-end']);
+		expect(names(past)).toEqual(['last-night']);
+	});
+
+	it('lists no event that was called off or put off', () => {
+		const status = (name: string) => ({ status: `community.lexicon.calendar.event#${name}` });
+		const { upcoming, past } = byDate(
+			[
+				entry('on', '2027-01-01T10:00:00Z', 'going', status('scheduled')),
+				entry('rescheduled', '2027-01-02T10:00:00Z', 'going', status('rescheduled')),
+				entry('cancelled', '2027-01-03T10:00:00Z', 'going', status('cancelled')),
+				entry('postponed', '2027-01-04T10:00:00Z', 'going', status('postponed')),
+				entry('was-cancelled', '2026-01-01T10:00:00Z', 'going', status('cancelled'))
+			],
+			now
+		);
+		expect(names(upcoming)).toEqual(['on', 'rescheduled']);
+		expect(past).toEqual([]);
+	});
+
+	it('keeps its order when a start is not a date, and leaves that event out', () => {
+		const { upcoming, past } = byDate(
+			[
+				entry('c', '2027-03-01T10:00:00Z'),
+				entry('broken', 'garbage'),
+				entry('a', '2027-01-01T10:00:00Z'),
+				entry('old', '2026-01-01T10:00:00Z'),
+				entry('also-broken', 'soon'),
+				entry('b', '2027-02-01T10:00:00Z')
+			],
+			now
+		);
+		expect(names(upcoming)).toEqual(['a', 'b', 'c']);
+		expect(names(past)).toEqual(['old']);
 	});
 });
-const flatEnd = (name: string, startsAt: string, endsAt: string) =>
-	({ uri: uri(name), name, startsAt, endsAt }) as FlatEventRecord;
 
 describe('withLocal', () => {
 	const listed = [entry('a', '2027-01-01T10:00:00Z'), entry('b', '2027-01-02T10:00:00Z')];

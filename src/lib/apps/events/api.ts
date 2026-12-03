@@ -136,16 +136,29 @@ export function flatten(record: Indexed): FlatEventRecord | null {
 export const eventHref = (actor: string, rkey: string) =>
 	`/profile/${encodeURIComponent(actor)}/event/${encodeURIComponent(rkey)}`;
 
-/** Over: its end has passed, or its start when it names no end. */
-export const eventPast = (event: FlatEventRecord, now = Date.now()) =>
-	Date.parse(event.endsAt ?? event.startsAt) < now;
+/** How long an event that names no end is taken to last. */
+const ASSUMED_LENGTH = 6 * 3600_000;
+
+/**
+ * Over: its end has passed. An event that names no end (or an unreadable one) is taken to
+ * last six hours, so that an evening meetup is not "past" while it is happening.
+ */
+export function eventPast(event: FlatEventRecord, now = Date.now()) {
+	const end = Date.parse(event.endsAt ?? '');
+	return (Number.isFinite(end) ? end : Date.parse(event.startsAt) + ASSUMED_LENGTH) < now;
+}
+
+/** Called off or put off: not something to turn up to. */
+export const eventOff = (event: FlatEventRecord) =>
+	/#(cancelled|postponed)$/.test((event as { status?: string }).status ?? '');
 
 export type Answered = { event: FlatEventRecord; status: RsvpStatus };
 
 /**
  * One entry per event from an account's answers, as the index lists them (latest answer
  * first). An account can hold several answers to one event; the latest counts. Answers of
- * "not going", and to events the index no longer has, are left out.
+ * "not going", to events the index no longer has, and to events whose start is not a date,
+ * are left out.
  */
 export function answered(rsvps: (Rsvp & { event?: Indexed })[]): Answered[] {
 	const seen = new Set<string>();
@@ -156,7 +169,8 @@ export function answered(rsvps: (Rsvp & { event?: Indexed })[]): Answered[] {
 		seen.add(uri);
 		const status = rsvp.value?.status?.split('#')[1];
 		const event = rsvp.event && flatten(rsvp.event);
-		if (event && (status === 'going' || status === 'interested')) found.push({ event, status });
+		if (!event || !Number.isFinite(Date.parse(event.startsAt))) continue;
+		if (status === 'going' || status === 'interested') found.push({ event, status });
 	}
 	return found;
 }
@@ -182,16 +196,18 @@ export function withLocal(entries: Answered[], local: Map<string, LocalAnswer>):
 	return [...added, ...kept];
 }
 
-/** What is coming (or under way), soonest first, and what has been, latest first. */
+/**
+ * What is coming (or under way), soonest first, and what has been, latest first. Events
+ * called off or put off are in neither, and nor is one whose start is not a date.
+ */
 export function byDate<T extends { event: FlatEventRecord }>(entries: T[], now = Date.now()) {
 	const starts = (entry: T) => Date.parse(entry.event.startsAt);
+	const dated = entries.filter((entry) => Number.isFinite(starts(entry)) && !eventOff(entry.event));
 	return {
-		upcoming: entries
+		upcoming: dated
 			.filter((entry) => !eventPast(entry.event, now))
 			.sort((a, b) => starts(a) - starts(b)),
-		past: entries
-			.filter((entry) => eventPast(entry.event, now))
-			.sort((a, b) => starts(b) - starts(a))
+		past: dated.filter((entry) => eventPast(entry.event, now)).sort((a, b) => starts(b) - starts(a))
 	};
 }
 

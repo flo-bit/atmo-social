@@ -58,7 +58,11 @@
 		<div class="flex items-baseline justify-between gap-3 px-4 pt-5 pb-2">
 			<Subheading id="events-upcoming">Upcoming</Subheading>
 			{#if more}
-				<a href="/events/going" class="text-sm font-medium action hover:underline">See all</a>
+				<a
+					href="/events/going"
+					aria-label="See all your events"
+					class="text-sm font-medium action hover:underline">See all</a
+				>
 			{/if}
 		</div>
 		{#each shown as { event } (event.uri)}
@@ -69,7 +73,10 @@
 					{more ? 'Nothing coming up' : 'Events you are going to appear here'}
 				</p>
 			{:else if mine.error}
-				<p class="px-4 pb-5 text-sm muted">{mine.error}</p>
+				<p class="flex items-center justify-between gap-3 px-4 pb-5 text-sm muted">
+					{mine.error}
+					<Button variant="secondary" size="sm" onclick={() => mine.reload()}>Try again</Button>
+				</p>
 			{:else}
 				<div class="border-t line px-4 py-3" aria-hidden="true">
 					<div
