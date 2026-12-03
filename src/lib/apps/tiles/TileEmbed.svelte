@@ -18,7 +18,8 @@
 		warning,
 		noOverride = false,
 		presentation,
-		known
+		known,
+		looked
 	}: {
 		pointer: TilePointer;
 		external: External;
@@ -33,19 +34,30 @@
 		 * looked up again, and the card is never shown before its moderation is known.
 		 */
 		known?: AppBskyActorDefs.ProfileViewDetailed;
+		/**
+		 * The author's lookup where the caller has made it itself (a line of an article, which
+		 * waits for it before asking for the card). Not made again here.
+		 */
+		looked?: { data?: AppBskyActorDefs.ProfileViewDetailed; error?: string | null };
 	} = $props();
 
 	// The author is looked up by the DID in the pointer, which is also the only account the
 	// tile is loaded from: the name shown and the moderation applied are that account's.
 	let given = $derived(known?.did === pointer.did ? known : undefined);
 	let lookup = $derived(
-		given
+		given || looked
 			? undefined
 			: query(`tile-author:${session.did ?? ''}:${pointer.did}`, () =>
 					get('app.bsky.actor.getProfile', { actor: pointer.did })
 				)
 	);
-	let author = $derived({ data: given ?? lookup?.data, error: lookup?.error });
+	let author = $derived(
+		given
+			? { data: given, error: undefined }
+			: looked
+				? { data: looked.data?.did === pointer.did ? looked.data : undefined, error: looked.error }
+				: { data: lookup?.data, error: lookup?.error }
+	);
 	// A block or mute made in this session counts at once, before the profile is read again.
 	let profile = $derived.by(() => {
 		const data = author.data;

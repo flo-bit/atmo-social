@@ -32,7 +32,37 @@ const bridged = person('bridged', { handle: 'example.com.web.brid.gy' });
 const mirror = person('mirror');
 /** A clean account whose post labels itself adult. */
 const selfLabelled = person('selflabelled');
+// Authors of mini-apps (tiles); a tile is only read from a DID of the real shape.
+const tileDid = (letter) => `did:plc:${letter.repeat(24)}`;
+const tiler = {
+	did: 'did:plc:izttpdp3l6vss5crelt5kcux',
+	handle: 'tiler.test',
+	displayName: 'Tiler'
+};
+const tilerBlocked = { did: tileDid('b'), handle: 'tilerblocked.test', displayName: 'Blocked' };
+const tilerBroken = { did: tileDid('c'), handle: 'tilerbroken.test', displayName: 'Broken' };
+const tilerAdult = { did: tileDid('d'), handle: 'tileradult.test', displayName: 'Adult' };
+/** The server their records are on: a public name, as Kit asks no other. */
+const TILE_PDS = 'tiles.fixture-host.org';
+const tileUri = (who) => `at://${who.did}/ing.dasl.masl/3n3p2o7y7g22o`;
+const TILE_SHOT = 'bafkreibmowpffr6mk4p5r7nsnalpafawjig4aqe3wmhqiiyvthub3whruq';
+const tileRecord = (who) => ({
+	$type: 'ing.dasl.masl',
+	tile: {
+		name: `Anatomy of a Protist by ${who.displayName}`,
+		description: 'The parts of a cell.',
+		screenshots: [{ src: '/shot.png' }],
+		resources: {
+			'/': { src: { $type: 'blob', ref: { $link: TILE_SHOT }, mimeType: 'text/html' } },
+			'/shot.png': { src: { $type: 'blob', ref: { $link: TILE_SHOT }, mimeType: 'image/png' } }
+		}
+	}
+});
 const people = [
+	tiler,
+	tilerBlocked,
+	tilerBroken,
+	tilerAdult,
 	alice,
 	poster,
 	clean,
@@ -50,9 +80,13 @@ const label = (who, val, src = LABELER) => ({ src, uri: who.did, val, cts: date 
 const labels = {
 	[hidden.did]: [label(hidden, '!hide')],
 	[noauth.did]: [label(noauth, '!no-unauthenticated', noauth.did)],
-	[adult.did]: [label(adult, 'porn')]
+	[adult.did]: [label(adult, 'porn')],
+	[tilerAdult.did]: [label(tilerAdult, 'porn')]
 };
-const viewers = { [muted.did]: { muted: true } };
+const viewers = {
+	[muted.did]: { muted: true },
+	[tilerBlocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` }
+};
 const find = (id) => people.find((who) => who.did === id || who.handle === id);
 const profileOf = (id) => {
 	const who = find(id);
@@ -131,6 +165,32 @@ const ownDocument = (who, { content = true } = {}) => ({
 	...(content
 		? { content: { $type: 'blog.atmo.content.markdown', text: `Markdown of ${who.displayName}` } }
 		: {})
+});
+/** A post on atmo.blog with lines that are mini-apps, far below its start. */
+const TILED = '3ktileaaaaaaa';
+const tiledDocument = (who) => ({
+	...ownDocument(who),
+	path: `/article/${TILED}`,
+	title: `${who.displayName} with mini-apps`,
+	content: {
+		$type: 'blog.atmo.content.markdown',
+		text: [
+			'Top of the post',
+			...Array.from({ length: 40 }, (_, index) => `Paragraph ${index} of a long post.`),
+			'Here it is:',
+			tileUri(tiler),
+			'Blocked:',
+			tileUri(tilerBlocked),
+			'Broken:',
+			tileUri(tilerBroken),
+			'Adult:',
+			tileUri(tilerAdult),
+			// A handle is never resolved, and a sentence is not a line.
+			'at://tiler.test/ing.dasl.masl/3n3p2o7y7g22o',
+			`See ${tileUri(tiler)} inline.`,
+			'End of the post'
+		].join('\n\n')
+	}
 });
 /** As atmo.blog's index lists it: no content, with its publication. */
 const indexed = (who, own = false) => ({
@@ -237,7 +297,7 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 		serviceWorkers: 'block'
 	});
 	const state = {
-		failProfile: [broken.did],
+		failProfile: [broken.did, tilerBroken.did],
 		failProfiles: false,
 		index: 'ok',
 		listed: [clean],
@@ -246,6 +306,9 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 		images: [],
 		records: [],
 		hosts: [],
+		/** Accounts asked of the DID directory, and of the app view one at a time. */
+		directory: [],
+		lookups: [],
 		...initial
 	};
 	const json = (route, value, status = 200, headers = {}) =>
@@ -266,6 +329,11 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 		if (url.hostname === 'cdn.bsky.app') {
 			state.images.push(decodeURIComponent(url.pathname));
 			return route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
+		}
+		if (url.hostname === TILE_PDS) {
+			const who = find(url.searchParams.get('repo'));
+			state.records.push(`${who?.handle}:tile`);
+			return json(route, { uri: tileUri(who), cid: 'bafy', value: tileRecord(who) });
 		}
 		if (url.hostname === 'atmo.blog') {
 			if (state.index === 'busy')
@@ -307,7 +375,9 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 				collection === 'site.standard.document'
 					? rkey === OWN
 						? ownDocument(who)
-						: document(who)
+						: rkey === TILED
+							? tiledDocument(who)
+							: document(who)
 					: collection === 'site.standard.publication'
 						? rkey === '3own'
 							? ownPublication(who)
@@ -341,12 +411,24 @@ async function open({ signedIn = false, prefs = [], posts = {}, feed = [], ...in
 				]
 			});
 		}
-		if (url.hostname === 'plc.directory')
+		if (url.hostname === 'plc.directory') {
+			const did = decodeURIComponent(url.pathname.slice(1));
+			state.directory.push(did);
 			return json(route, {
-				service: [{ id: '#atproto_pds', serviceEndpoint: 'https://pds.fixture.invalid' }]
+				id: did,
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint:
+							did.length === 32 ? `https://${TILE_PDS}` : 'https://pds.fixture.invalid'
+					}
+				]
 			});
+		}
 		if (nsid === 'app.bsky.actor.getProfile') {
 			const who = find(url.searchParams.get('actor'));
+			state.lookups.push(who?.handle);
 			if (who === gone)
 				return json(
 					route,
@@ -811,6 +893,91 @@ test('a card asks nothing until it is near the screen, and nothing again when se
 		await page.waitForTimeout(500);
 		assert.equal(reads().length, first, 'the author’s server was asked again');
 		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a line that is a mini-app is its card, asked for only when near, and only of an author who may be shown', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	const tileReads = () => state.records.filter((read) => read.endsWith(':tile'));
+	const tileAuthors = () => state.lookups.filter((handle) => handle?.startsWith('tiler'));
+	try {
+		await page.goto(reader(clean, TILED));
+		await page.getByText('Top of the post').waitFor();
+		// The lines are in the page, far below, as they were written.
+		const line = (who) => page.locator(`[data-tile-line="${tileUri(who)}"]`);
+		await line(tiler).waitFor({ state: 'attached' });
+		assert.match(await line(tiler).innerText(), /^at:\/\//);
+		await page.waitForTimeout(1200);
+		assert.deepEqual(tileAuthors(), [], 'a mini-app’s author was looked up before it was near');
+		assert.deepEqual(tileReads(), [], 'a mini-app’s card was read before it was near');
+		assert.ok(!state.directory.some((did) => did.length === 32), 'the directory was asked early');
+
+		await line(tiler).scrollIntoViewIfNeeded();
+		const card = line(tiler).locator('[data-tile]');
+		await card.getByText('Anatomy of a Protist by Tiler').waitFor({ timeout: 60_000 });
+		await card.getByText('The parts of a cell.').waitFor();
+		await card.getByRole('button', { name: /^Play mini-app by @tiler\.test/ }).waitFor();
+		await card.locator('img').waitFor();
+		assert.ok(
+			state.images.some((path) => path.includes(tiler.did) && path.includes(TILE_SHOT)),
+			'no picture'
+		);
+		assert.deepEqual(tileReads(), ['tiler.test:tile']);
+		await shot(page, 'reader-mini-app');
+
+		// Blocked: named, with the reason; nothing of theirs is read or shown.
+		await line(tilerBlocked).scrollIntoViewIfNeeded();
+		const blockedCard = line(tilerBlocked).locator('[data-tile]');
+		await blockedCard
+			.getByText(/blocked/i)
+			.first()
+			.waitFor();
+		assert.equal(
+			await blockedCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
+			0
+		);
+		assert.equal(await blockedCard.locator('img').count(), 0);
+
+		// A lookup that failed stays covered.
+		await line(tilerBroken).scrollIntoViewIfNeeded();
+		const brokenCard = line(tilerBroken).locator('[data-tile]');
+		await brokenCard.getByText('The author’s account is unavailable.').waitFor();
+		assert.equal(
+			await brokenCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
+			0
+		);
+		assert.equal(await brokenCard.locator('img').count(), 0);
+
+		// Adult content is off: no way to it, and nothing of theirs.
+		await line(tilerAdult).scrollIntoViewIfNeeded();
+		const adultCard = line(tilerAdult).locator('[data-tile]');
+		await adultCard.waitFor();
+		assert.equal(
+			await adultCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
+			0
+		);
+		assert.equal(await adultCard.locator('img').count(), 0);
+
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		await settle(page);
+		assert.deepEqual(tileReads(), ['tiler.test:tile'], 'a held-back author’s server was asked');
+		assert.deepEqual(
+			state.directory.filter((did) => did.length === 32),
+			[tiler.did]
+		);
+		assert.ok(!state.images.some((path) => /did:plc:(b|c|d){24}/.test(path)));
+		// A handle, and an at-URI inside a sentence, stay text.
+		assert.equal(await page.locator('[data-tile]').count(), 4);
+		await page.getByText('at://tiler.test/ing.dasl.masl/3n3p2o7y7g22o').waitFor();
+		// Nothing of a mini-app runs before Play.
+		assert.ok(!state.hosts.some((host) => host.endsWith('webtil.es')), 'the loader was asked');
+		assert.equal(await page.locator('iframe').count(), 0);
+		assert.deepEqual(
+			errors.filter((error) => !/500|Internal Server Error/.test(error)),
+			[]
+		);
 	} finally {
 		await browser.close();
 	}

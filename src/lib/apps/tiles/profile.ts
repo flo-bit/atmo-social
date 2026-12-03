@@ -3,13 +3,18 @@ import { TILE_COLLECTION, parseTilePointer, type TilePointer } from '@atmo-dev/k
 import { pdsOf, type RepoRecord } from '#lib/pages/data.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
 import type { AtmoApp } from '../types.js';
+import { tileLine } from './line.js';
 
-/** The mini-apps an account has published, on its profile. */
+/**
+ * The mini-apps an account has published, on its profile, and a mini-app named by a line of
+ * an article (its at-URI alone on the line).
+ */
 export const tiles: AtmoApp = {
 	id: 'tiles',
 	label: 'Mini-apps',
 	icon: Blocks,
 	description: 'Small apps and games an account has published, on its profile.',
+	linkEmbeds: [tileLine],
 	profile: {
 		collections: [TILE_COLLECTION],
 		sections: [{ id: 'tiles', label: 'Mini-apps' }],

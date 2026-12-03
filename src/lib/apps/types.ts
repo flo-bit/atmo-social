@@ -20,7 +20,7 @@ export type AtmoApp = {
 	icon: IconNode;
 	/** One line for the settings page. */
 	description?: string;
-	/** Links in posts shown as this app's content. Always on. */
+	/** Links in posts and articles shown as this app's content. Always on. */
 	linkEmbeds?: LinkEmbedDefinition[];
 	/** Its own page, e.g. `/events` (a route under `src/routes`), linked from the navigation. */
 	page?: string;

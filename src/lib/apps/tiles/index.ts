@@ -10,9 +10,10 @@ import { causeLabel } from '#lib/moderation.js';
 /**
  * Mini-apps (DASL web tiles, https://dasl.ing/tiles.html) played inside posts.
  *
- * A tile is not matched by its link, so it is not an `AtmoApp` link embed: mu posts one as an
- * ordinary link card with a pointer to the tile's record beside it (`external.tile`), which
- * the app view leaves out of its own view of the card. It is read from the post record here.
+ * In a post a tile is not matched by its link: mu posts one as an ordinary link card with a
+ * pointer to the tile's record beside it (`external.tile`), which the app view leaves out of
+ * its own view of the card. It is read from the post record here. In an article it is a line
+ * that is only the tile's at-URI, which is a link embed (`line.ts`).
  */
 
 /**

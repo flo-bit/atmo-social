@@ -368,6 +368,26 @@ guide has the security model). This app adds the pointer, the author and moderat
   There the first play shows a short note once, with "Run anyway". Where mini-apps cannot run
   at all (third-party storage blocked, an old browser) the card says so.
 
+In a blog post, a line that is nothing but a mini-app's at-URI
+(`at://<did>/ing.dasl.masl/<rkey>`) is shown as its card and plays in place, as on atmo.blog
+(`line.ts`, `TileLine.svelte`; an `AtmoApp` link embed matched with Kit's `matchAtUri`). The
+card is the same player on the same host, with the same moderation as a card in a post.
+
+- Only a DID is accepted; a handle, or an at-URI inside a sentence, stays text.
+- atmo.blog reads the card on its server. This app has none, so the reader's browser does,
+  and only when the line comes near the screen. First the author is looked up on the app
+  view. Only if their mini-app may be shown without a warning does the browser ask
+  `plc.directory` (or the `did:web` host) for the author's server, and that server for the
+  one record (Kit's `loadTileCard`); the picture then comes from the image CDN. So a blog
+  post with a mini-app makes the browser contact a server its author chose, which learns
+  the reader's address, once the line is near. The card is kept for the session.
+- A blocked, muted, hidden or labelled author's server is never asked: the card names the
+  author and the reason, with nothing of theirs. The same when the author cannot be looked
+  up. Until the author is known, and when there is no such record, the line stays as written.
+- This is for posts written on atmo.blog (Markdown). Posts from other apps (Leaflet, pckt,
+  Offprint) have no block that names a mini-app, and none is made up: an at-URI in their text
+  stays text.
+
 An account's own mini-apps are also listed on its profile, under **Mini-apps** (an `AtmoApp`
 profile section, `src/lib/apps/tiles/profile.ts`), for accounts that have `ing.dasl.masl`
 records. Each card is the same player with the same moderation, and opens over the page.
