@@ -123,7 +123,9 @@ test('a mini-app is installed from a post, shows in the library, opens and is un
 		await button(header, false).waitFor();
 		await page.getByRole('button', { name: 'Back' }).click();
 		await page.waitForURL('**/apps');
-		await page.getByText('Install a mini-app with the download button on its card.').waitFor();
+		await page
+			.getByText('Install a mini-app from Popular or New, or with the download button on its card.')
+			.waitFor();
 		assert.equal(state.listings, 1);
 		assert.deepEqual(errors, []);
 	} finally {
