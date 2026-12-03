@@ -72,18 +72,20 @@
 </script>
 
 {#if streams?.length}
-	<div class="grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2">
-		{#each streams as stream, index (stream.uri)}
-			{@const covered = !!stream.verdict.cover}
-			<StreamCard
-				stream={covered ? coveredStream(stream) : stream}
-				href={channelHref(stream.author.handle || stream.author.did)}
-				eager={index < 4}
-				thumbnail={covered ? COVERED : undefined}
-				preview={!covered}
-				prefetch={!covered}
-			/>
-		{/each}
+	<div class="@container">
+		<div class="grid gap-x-4 gap-y-6 p-4 @md:grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-4">
+			{#each streams as stream, index (stream.uri)}
+				{@const covered = !!stream.verdict.cover}
+				<StreamCard
+					stream={covered ? coveredStream(stream) : stream}
+					href={channelHref(stream.author.handle || stream.author.did)}
+					eager={index < 4}
+					thumbnail={covered ? COVERED : undefined}
+					preview={!covered}
+					prefetch={!covered}
+				/>
+			{/each}
+		</div>
 	</div>
 {:else if streams}
 	<div class="flex flex-col items-center gap-3 px-6 py-16 text-center muted">

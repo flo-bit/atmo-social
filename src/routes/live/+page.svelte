@@ -11,9 +11,9 @@
 	let tab = $state('live');
 </script>
 
-<PageHeader title="Live" root />
+<PageHeader title="Video" root />
 
-<Tabs items={tabs} bind:value={tab} label="Live" class="tabs-bar">
+<Tabs items={tabs} bind:value={tab} label="Video" class="tabs-bar">
 	{#snippet children(value)}
 		{#if value === tab}
 			{#if value === 'videos'}

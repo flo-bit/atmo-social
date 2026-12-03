@@ -308,7 +308,7 @@ test('an adult-labelled streamer shows nothing of theirs, and nothing is asked b
 	try {
 		// Their profile: no Live link, and the Streamplace section is a notice, not pictures.
 		await page.goto(`${base}/profile/adult.test`);
-		await page.getByRole('radio', { name: 'Streamplace' }).click();
+		await page.getByRole('radio', { name: 'Video' }).click();
 		await page.locator('[data-stream-gate="hidden"]').waitFor();
 		assert.equal(await page.locator('main img[src*="bafkreithumb"]').count(), 0);
 		assert.equal(await page.getByRole('link', { name: /Adult live/ }).count(), 0);

@@ -332,6 +332,8 @@
 		/^\/profile\/[^/]+\/((event|blog)\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
 			(PAGES_ENABLED && /^\/pages\/[^/]+\/?$/.test(path))
 	);
+	// The video page shows three or four cards side by side.
+	let wider = $derived(/^\/live\/?$/.test(path));
 	$effect(() => {
 		if (!immersive) return hideChromeOnScroll();
 	});
@@ -460,7 +462,11 @@
 
 <div class={bare ? '' : 'sm:pl-18'}>
 	<main
-		class="mx-auto min-h-dvh w-full {wide ? 'max-w-4xl' : 'max-w-[600px]'} {settings.hidePostLines
+		class="mx-auto min-h-dvh w-full {wider
+			? 'max-w-7xl'
+			: wide
+				? 'max-w-4xl'
+				: 'max-w-[600px]'} {settings.hidePostLines
 			? ''
 			: 'border-x line max-sm:border-x-0'} {immersive || bare
 			? ''

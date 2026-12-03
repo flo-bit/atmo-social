@@ -9,15 +9,19 @@
 	let pager = $derived(videoList(did));
 </script>
 
-<div class="grid gap-x-4 gap-y-6 p-4 empty:hidden sm:grid-cols-2">
-	{#each pager.items as video (video.uri)}
-		{@const covered = !!video.verdict.cover}
-		<VideoCard
-			video={covered ? coveredStream(video) : video}
-			href={videoHref(video.author.handle || video.author.did, rkeyOf(video.uri))}
-			showAuthor={!did}
-			prefetch={!covered}
-		/>
-	{/each}
+<div class="@container">
+	<div
+		class="grid gap-x-4 gap-y-6 p-4 empty:hidden @md:grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-4"
+	>
+		{#each pager.items as video (video.uri)}
+			{@const covered = !!video.verdict.cover}
+			<VideoCard
+				video={covered ? coveredStream(video) : video}
+				href={videoHref(video.author.handle || video.author.did, rkeyOf(video.uri))}
+				showAuthor={!did}
+				prefetch={!covered}
+			/>
+		{/each}
+	</div>
 </div>
 <InfiniteList {pager} {empty} />
