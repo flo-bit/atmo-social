@@ -80,11 +80,12 @@ async function open({
 	hang = false,
 	posts = {},
 	failProfiles = false,
-	mobile = false
+	mobile = false,
+	viewport
 } = {}) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({
-		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+		viewport: viewport ?? (mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 }),
 		hasTouch: mobile,
 		isMobile: mobile,
 		serviceWorkers: 'block'
@@ -410,8 +411,35 @@ test('on a phone the channel fits the screen: the message box in view, no bottom
 			});
 			await page.waitForTimeout(200);
 			await inView(500);
+			// The page is no taller than what can be seen: there is nothing to pan into.
+			assert.ok(
+				(await page.evaluate(() => document.querySelector('main').offsetHeight)) <= 500,
+				'the page is taller than the channel'
+			);
+			// Where the browser pans what is seen under the keyboard, the channel follows.
+			await page.evaluate(() => {
+				Object.defineProperty(window.visualViewport, 'offsetTop', {
+					value: 120,
+					configurable: true
+				});
+				window.visualViewport.dispatchEvent(new Event('scroll'));
+			});
+			await page.waitForTimeout(100);
+			const panned = await field.boundingBox();
+			assert.ok(
+				panned.y >= 120 && panned.y + panned.height <= 620,
+				`panned, the field is at ${panned.y}`
+			);
+			await page.evaluate(() => {
+				delete window.visualViewport.offsetTop;
+				window.visualViewport.dispatchEvent(new Event('scroll'));
+			});
+			await page.waitForTimeout(100);
+			// The player gives way too: never more than two fifths of the room.
+			const player = await page.locator('[data-channel-player]').boundingBox();
+			assert.ok(player.height <= (500 - 57) * 0.4 + 1, `the player is ${player.height}px tall`);
 			// The player stays; the title makes room for the chat.
-			assert.ok(await page.locator('[data-channel] .aspect-video').isVisible());
+			assert.ok(await page.locator('[data-channel-player]').isVisible());
 			assert.equal(await page.getByRole('heading', { name: 'Streamer live' }).isVisible(), false);
 			await page.evaluate(() => {
 				delete window.visualViewport.height;
@@ -443,12 +471,43 @@ test('on a wide screen the channel is as before: chat beside the player, New pos
 		await page.goto(`${base}/profile/streamer.test/live`);
 		await page.getByRole('heading', { name: 'Chat' }).waitFor();
 		const chat = await page.getByRole('region', { name: 'Chat' }).boundingBox();
-		const player = await page.locator('[data-channel] .aspect-video').boundingBox();
+		const player = await page.locator('[data-channel-player]').boundingBox();
 		assert.ok(chat.x >= player.x + player.width - 1, 'the chat is not beside the player');
 		assert.equal(Math.round(chat.height), 900 - 56);
 		assert.equal(await page.getByRole('button', { name: 'New post' }).count(), 1);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
+	}
+});
+
+test('a phone on its side has the chat beside the player, both in view', async () => {
+	for (const viewport of [
+		{ width: 844, height: 390 },
+		{ width: 932, height: 430 }
+	]) {
+		const { browser, page, errors } = await open({ mobile: true, viewport });
+		try {
+			await page.goto(`${base}/profile/streamer.test/live`);
+			await page.getByRole('heading', { name: 'Chat' }).waitFor();
+			const field = page.getByRole('textbox', { name: 'Chat message' });
+			await field.waitFor();
+			await page.waitForTimeout(300);
+			const box = await field.boundingBox();
+			assert.ok(box.y + box.height <= viewport.height, `the field ends at ${box.y + box.height}`);
+			const chat = await page.getByRole('region', { name: 'Chat' }).boundingBox();
+			const player = await page.locator('[data-channel-player]').boundingBox();
+			assert.ok(chat.x >= player.x + player.width - 1, 'the chat is not beside the player');
+			assert.ok(player.y + player.height <= viewport.height, 'the player does not fit');
+			assert.ok(player.height > 150, `the player is ${player.height}px tall`);
+			assert.equal(
+				await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+				0,
+				'the page scrolls'
+			);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
 	}
 });

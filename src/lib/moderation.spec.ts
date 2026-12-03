@@ -5,7 +5,8 @@ vi.mock('@atcute/bluesky-moderation', async (original) => {
 	return { ...actual, moderatePost: vi.fn(actual.moderatePost) };
 });
 import { moderatePost } from '@atcute/bluesky-moderation';
-import { leftOut, postUi } from './moderation.js';
+import { leftOut, postUi, profileListed, replyUi, shutOut } from './moderation.js';
+import { clearShadows, currentAuthor, currentPost, patchProfile } from './state/shadow.svelte.js';
 import { parsePrefs } from './state/prefs.js';
 
 const view = () => ({
@@ -161,5 +162,139 @@ describe('labels from Bluesky’s labeler', () => {
 		const other = labelled('porn');
 		other.labels[0].src = 'did:plc:someoneelse';
 		expect(state(other, signedOut())).toMatchObject({ filtered: false, mediaCovered: false });
+	});
+});
+
+describe('replies, quoted posts and profile cards', () => {
+	const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+	const t = (name: string) => `app.bsky.actor.defs#${name}`;
+	const label = (val: string, uri: string, src = LABELER) => ({
+		src,
+		uri,
+		val,
+		cts: '2026-01-01T00:00:00Z'
+	});
+	const by = (author: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+		const post = view();
+		return { ...post, author: { ...post.author, ...author }, ...extra };
+	};
+	const signedOut = { viewerDid: undefined, prefs: parsePrefs([]).moderation };
+	const signedIn = (prefs: unknown[] = []) => ({
+		viewerDid: 'did:plc:viewer' as any,
+		prefs: parsePrefs(prefs as any).moderation
+	});
+	const adultOn = signedIn([
+		{ $type: t('adultContentPref'), enabled: true },
+		{ $type: t('contentLabelPref'), label: 'porn', visibility: 'warn' }
+	]);
+	const muted = by({ viewer: { muted: true } });
+	const blocked = by({ viewer: { blocking: 'at://did:plc:viewer/app.bsky.graph.block/b' } });
+	const blocking = by({ viewer: { blockedBy: true } });
+	const adultAuthor = by({ labels: [label('porn', 'did:plc:author')] });
+	const adultPost = by({}, { labels: [label('porn', view().uri)] });
+	const hide = by({}, { labels: [label('!hide', view().uri)] });
+	const noAuth = by({ labels: [label('!no-unauthenticated', 'did:plc:author', 'did:plc:author')] });
+	const warned = by({}, { labels: [label('!warn', view().uri)] });
+
+	it('opened on its own page a post is never filtered: that is why a list is asked', () => {
+		for (const post of [muted, blocked, adultAuthor, hide])
+			expect(postUi(post, 'view', signedIn()).filters).toEqual([]);
+	});
+
+	it('shuts out what there is no way past, and not what is only muted', () => {
+		const options = signedIn();
+		expect(shutOut(view(), options)).toBeUndefined();
+		expect(shutOut(blocked, options)).toBeDefined();
+		expect(shutOut(blocking, options)).toBeDefined();
+		expect(shutOut(hide, options)).toBeDefined();
+		// Adult content is off: on the post, or on its author.
+		expect(shutOut(adultPost, options)).toBeDefined();
+		expect(shutOut(adultAuthor, options)).toBeDefined();
+		expect(shutOut(noAuth, signedOut)).toBeDefined();
+		expect(shutOut(noAuth, options)).toBeUndefined();
+		expect(shutOut(muted, options)).toBeUndefined();
+		expect(shutOut(warned, options)).toBeUndefined();
+		// With adult content on and set to warn, it is covered, not shut out.
+		expect(shutOut(adultPost, adultOn)).toBeUndefined();
+	});
+
+	it('drops a reply that is shut out, covers a muted or warned one, and leaves the rest', () => {
+		const options = signedIn();
+		for (const post of [blocked, blocking, hide, adultPost, adultAuthor])
+			expect(replyUi(post, options)).toBeNull();
+		expect(replyUi(view(), options)?.blurs).toEqual([]);
+		// A muted account's reply: covered, with a way to show it.
+		const quiet = replyUi(muted, options)!;
+		expect(quiet.blurs).toHaveLength(1);
+		expect(quiet.noOverride).toBe(false);
+		// Asked for by itself it is only marked, as before.
+		expect(postUi(muted, 'view', options).blurs).toEqual([]);
+		const warning = replyUi(warned, options)!;
+		expect(warning.blurs).toHaveLength(1);
+		expect(warning.noOverride).toBe(false);
+	});
+
+	it('covers a reply with a muted word', () => {
+		const options = signedIn([
+			{
+				$type: t('mutedWordsPref'),
+				items: [{ id: '1', value: 'hello', targets: ['content'], actorTarget: 'all' }]
+			}
+		]);
+		const ui = replyUi(view(), options)!;
+		expect(ui.blurs).toHaveLength(1);
+		expect(ui.noOverride).toBe(false);
+	});
+
+	it('counts a block or mute made in this session at once', () => {
+		clearShadows();
+		const post = view();
+		const options = signedIn();
+		expect(currentPost(post)).toBe(post);
+		expect(shutOut(currentPost(post), options)).toBeUndefined();
+		patchProfile('did:plc:author', { muted: true });
+		const now = currentPost(post);
+		expect(now).not.toBe(post);
+		// The same object while nothing changes, so that decisions on it stay cached.
+		expect(currentPost(post)).toBe(now);
+		expect(replyUi(now, options)?.blurs).toHaveLength(1);
+		patchProfile('did:plc:author', { blocking: 'at://did:plc:viewer/app.bsky.graph.block/b' });
+		expect(shutOut(currentPost(post), options)).toBeDefined();
+		// Unblocked and unmuted again in the same session.
+		patchProfile('did:plc:author', { blocking: null, muted: false });
+		expect(replyUi(currentPost(post), options)?.blurs).toEqual([]);
+		clearShadows();
+		expect(currentAuthor(post.author)).toBe(post.author);
+	});
+
+	it('shows a profile as a card only when a list of accounts would show it as it is', () => {
+		const profile = (extra: Record<string, unknown> = {}) => ({
+			did: 'did:plc:author',
+			handle: 'author.test',
+			labels: [],
+			viewer: {},
+			...extra
+		});
+		const options = signedIn();
+		expect(profileListed(profile(), options)).toBe(true);
+		expect(profileListed(profile({ viewer: { muted: true } }), options)).toBe(false);
+		expect(profileListed(profile({ viewer: { blocking: 'at://x/y/z' } }), options)).toBe(false);
+		expect(profileListed(profile({ viewer: { blockedBy: true } }), options)).toBe(false);
+		expect(profileListed(profile({ labels: [label('!hide', 'did:plc:author')] }), options)).toBe(
+			false
+		);
+		expect(profileListed(profile({ labels: [label('porn', 'did:plc:author')] }), options)).toBe(
+			false
+		);
+		expect(
+			profileListed(
+				profile({
+					labels: [label('!no-unauthenticated', 'did:plc:author', 'did:plc:author')]
+				}),
+				signedOut
+			)
+		).toBe(false);
+		// Not decided is not a pass.
+		expect(profileListed(null, options)).toBe(false);
 	});
 });

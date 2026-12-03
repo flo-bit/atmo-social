@@ -113,71 +113,69 @@
 			<Button variant="secondary" size="sm" onclick={() => (clicked = true)}>Show</Button>
 		</div>
 	{:else if data && post && publication}
-		<div>
-			<ArticleView
-				article={post}
-				content={body?.kind === 'markdown' ? body.content : undefined}
-				subtitle={post.description}
-				{cover}
-				{imageSrc}
-				code={body?.code}
-				math={body?.math}
-				{embeds}
-			>
-				{#snippet byline()}
-					<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-						<a
-							href={publicationHref(handle, publication.rkey)}
-							class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
-						>
-							{#if publication.icon}
-								<PublicationIcon
-									name={publication.name}
-									src={imageUrl(post.did, publication.icon, 'icon')}
-									size={28}
-								/>
-							{/if}
-							<span class="truncate">{publication.name}</span>
-						</a>
-						<span class="muted">by</span>
-						<a
-							href={profileHref(handle)}
-							class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
-						>
-							<Avatar name={handle} src={author?.avatar} size={24} />
-							<span class="truncate">{author?.displayName || handle}</span>
-						</a>
-					</span>
-				{/snippet}
-				{#if !shown}
-					<p class="muted">
-						{data.inline === 'here' && post.readable
-							? 'The author has this post read on its own site.'
-							: 'This post can only be read on its own site.'}
-					</p>
-				{:else if text?.error}
-					<p class="text-sm muted">{text.error}</p>
-					<Button class="mt-4" variant="secondary" onclick={() => text?.reload()}>Try again</Button>
-				{:else if !text?.data && text?.data !== null}
-					<Spinner />
-				{:else if !body}
-					<p class="muted">This post can only be read on its own site.</p>
-				{:else if body.kind === 'external'}
-					{#if body.incomplete}
-						<p class="mb-8 text-sm muted">Parts of this post only show on {site}.</p>
-					{/if}
-					<StandardBody
-						document={body.document}
-						baseUrl={post.url}
-						{sizes}
-						lead={cover ? undefined : body.lead}
-						math={body.math}
-						code={body.code}
-						{embeds}
-					/>
+		<ArticleView
+			article={post}
+			content={body?.kind === 'markdown' ? body.content : undefined}
+			subtitle={post.description}
+			{cover}
+			{imageSrc}
+			code={body?.code}
+			math={body?.math}
+			{embeds}
+		>
+			{#snippet byline()}
+				<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+					<a
+						href={publicationHref(handle, publication.rkey)}
+						class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
+					>
+						{#if publication.icon}
+							<PublicationIcon
+								name={publication.name}
+								src={imageUrl(post.did, publication.icon, 'icon')}
+								size={28}
+							/>
+						{/if}
+						<span class="truncate">{publication.name}</span>
+					</a>
+					<span class="muted">by</span>
+					<a
+						href={profileHref(handle)}
+						class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
+					>
+						<Avatar name={handle} src={author?.avatar} size={24} />
+						<span class="truncate">{author?.displayName || handle}</span>
+					</a>
+				</span>
+			{/snippet}
+			{#if !shown}
+				<p class="muted">
+					{data.inline === 'here' && post.readable
+						? 'The author has this post read on its own site.'
+						: 'This post can only be read on its own site.'}
+				</p>
+			{:else if text?.error}
+				<p class="text-sm muted">{text.error}</p>
+				<Button class="mt-4" variant="secondary" onclick={() => text?.reload()}>Try again</Button>
+			{:else if !text?.data && text?.data !== null}
+				<Spinner />
+			{:else if !body}
+				<p class="muted">This post can only be read on its own site.</p>
+			{:else if body.kind === 'external'}
+				{#if body.incomplete}
+					<p class="mb-8 text-sm muted">Parts of this post only show on {site}.</p>
 				{/if}
-			</ArticleView>
-		</div>
+				<StandardBody
+					document={body.document}
+					baseUrl={post.url}
+					{sizes}
+					lead={cover ? undefined : body.lead}
+					math={body.math}
+					code={body.code}
+					{embeds}
+				/>
+			{/if}
+		</ArticleView>
 
 		<div class="mt-14 flex flex-wrap items-center gap-3">
 			<Button

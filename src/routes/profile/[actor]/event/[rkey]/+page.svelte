@@ -39,16 +39,14 @@
 
 {#if data}
 	{#key data.eventData.uri}
-		<div>
-			<EventView
-				{data}
-				adapter={eventAdapter}
-				viewer={eventViewer()}
-				pageUrl={new URL(canonical)}
-				shareUrlOverride={canonical}
-				loadAttendees={() => loadAttendees(data.eventData.uri)}
-			/>
-		</div>
+		<EventView
+			{data}
+			adapter={eventAdapter}
+			viewer={eventViewer()}
+			pageUrl={new URL(canonical)}
+			shareUrlOverride={canonical}
+			loadAttendees={() => loadAttendees(data.eventData.uri)}
+		/>
 	{/key}
 {:else if event.error}
 	<div class="flex flex-col items-center gap-4 px-6 py-16 text-center">

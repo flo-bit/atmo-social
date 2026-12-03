@@ -61,7 +61,31 @@ const tileRecord = (who) => ({
 		}
 	}
 });
+/** Accounts with an avatar and a banner, to see whether either is asked for. */
+const pictured = (name) => {
+	const who = person(name);
+	return {
+		...who,
+		avatar: `https://cdn.bsky.app/img/avatar/plain/${who.did}/avatar@jpeg`,
+		banner: `https://cdn.bsky.app/img/banner/plain/${who.did}/banner@jpeg`
+	};
+};
+const pFine = pictured('pfine');
+const pBlocked = pictured('pblocked');
+const pBlocking = pictured('pblocking');
+const pMuted = pictured('pmuted');
+const pHidden = pictured('phidden');
+const pAdult = pictured('padult');
+const pNoauth = pictured('pnoauth');
+const shut = [pBlocked, pBlocking, pMuted, pHidden, pAdult];
 const people = [
+	pFine,
+	pBlocked,
+	pBlocking,
+	pMuted,
+	pHidden,
+	pAdult,
+	pNoauth,
 	tiler,
 	tilerBlocked,
 	tilerBroken,
@@ -85,11 +109,17 @@ const labels = {
 	[hidden.did]: [label(hidden, '!hide')],
 	[noauth.did]: [label(noauth, '!no-unauthenticated', noauth.did)],
 	[adult.did]: [label(adult, 'porn')],
-	[tilerAdult.did]: [label(tilerAdult, 'porn')]
+	[tilerAdult.did]: [label(tilerAdult, 'porn')],
+	[pHidden.did]: [label(pHidden, '!hide')],
+	[pAdult.did]: [label(pAdult, 'porn')],
+	[pNoauth.did]: [label(pNoauth, '!no-unauthenticated', pNoauth.did)]
 };
 const viewers = {
 	[muted.did]: { muted: true },
-	[tilerBlocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` }
+	[tilerBlocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` },
+	[pBlocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/c` },
+	[pBlocking.did]: { blockedBy: true },
+	[pMuted.did]: { muted: true }
 };
 const find = (id) => people.find((who) => who.did === id || who.handle === id);
 const profileOf = (id) => {
@@ -215,6 +245,12 @@ const linkedDocument = (who) => ({
 			`https://bsky.app/profile/${muted.handle}/post/quiet`,
 			'A profile:',
 			`https://bsky.app/profile/${poster.handle}`,
+			'Profiles that get no card:',
+			...[pFine, ...shut, pNoauth].map((who) => `https://bsky.app/profile/${who.handle}`),
+			'Posts there is no way to show:',
+			...[pAdult, pBlocked, pHidden].map(
+				(who) => `https://bsky.app/profile/${who.handle}/post/pictured`
+			),
 			`In a sentence: [a feed](https://bsky.app/profile/${poster.handle}/feed/abc), [a tag](https://bsky.app/hashtag/protists), [settings](https://bsky.app/settings) and [elsewhere](https://example.com/page).`,
 			'End of the post'
 		].join('\n\n')
@@ -226,7 +262,10 @@ const COMMENTED = {
 	'3kcommentbbbb': 'deleted',
 	'3kcommentcccc': 'failing',
 	'3kcommentdddd': 'long',
-	'3kcommenteeee': 'foreign'
+	'3kcommenteeee': 'foreign',
+	'3kcommentffff': 'moderated',
+	'3kcommentgggg': 'hiddenroot',
+	'3kcommenthhhh': 'adultroot'
 };
 const announcementUri = (who, name) => `at://${who.did}/app.bsky.feed.post/${name}`;
 const commentedDocument = (who, rkey) => ({
@@ -247,6 +286,18 @@ const commentedDocument = (who, rkey) => ({
 		cid: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
 	}
 });
+/** A picture in a post, on the image CDN under its author's DID. */
+const photo = (who, name) => ({
+	$type: 'app.bsky.embed.images#view',
+	images: [
+		{
+			thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${who.did}/${name}@jpeg`,
+			fullsize: `https://cdn.bsky.app/img/feed_fullsize/plain/${who.did}/${name}@jpeg`,
+			alt: '',
+			aspectRatio: { width: 4, height: 3 }
+		}
+	]
+});
 const threadNode = (view, replies = []) => ({
 	$type: 'app.bsky.feed.defs#threadViewPost',
 	post: view,
@@ -264,6 +315,50 @@ const comment = (who, rkey, text, extra = {}) => ({
 /** The announcement's thread, by its name; `state.written` are replies made in the test. */
 function commentThread(name, state) {
 	const root = comment(clean, name, 'I wrote a post', { replyCount: 4, likeCount: 5 });
+	const as = (who) => ({ ...who, labels: labels[who.did] ?? [], viewer: viewers[who.did] ?? {} });
+	if (name === 'hiddenroot')
+		return threadNode({ ...root, labels: [{ ...label(clean, '!hide'), uri: root.uri }] }, [
+			threadNode(comment(poster, 'h1', 'Under a hidden announcement'))
+		]);
+	if (name === 'adultroot')
+		return threadNode({ ...root, labels: [{ ...label(clean, 'porn'), uri: root.uri }] }, [
+			threadNode(comment(poster, 'h2', 'Under an adult announcement'))
+		]);
+	if (name === 'moderated')
+		return threadNode(root, [
+			threadNode(comment(poster, 'm1', 'An ordinary reply', { likeCount: 9 })),
+			// Covered until Show, with nothing of it drawn or asked for.
+			threadNode(
+				comment(pMuted, 'm2', 'A muted reply', {
+					author: as(pMuted),
+					embed: photo(pMuted, 'reply')
+				}),
+				[threadNode(comment(poster, 'm2a', 'Under the muted reply'))]
+			),
+			threadNode(
+				comment(poster, 'm3', 'A warned reply', {
+					labels: [{ ...label(poster, '!warn'), uri: `at://${poster.did}/app.bsky.feed.post/m3` }],
+					embed: photo(poster, 'warned')
+				})
+			),
+			// Not there at all, with what is under them.
+			threadNode(
+				comment(pAdult, 'm4', 'An adult reply', {
+					author: as(pAdult),
+					embed: photo(pAdult, 'reply')
+				}),
+				[threadNode(comment(poster, 'm4a', 'Under the adult reply'))]
+			),
+			threadNode(comment(pBlocked, 'm5', 'A blocked reply', { author: as(pBlocked) })),
+			threadNode(comment(pBlocking, 'm6', 'A blocking reply', { author: as(pBlocking) })),
+			threadNode(comment(pHidden, 'm7', 'A hidden reply', { author: as(pHidden) })),
+			threadNode(
+				comment(poster, 'm8', 'A reply labelled adult', {
+					labels: [{ ...label(poster, 'porn'), uri: `at://${poster.did}/app.bsky.feed.post/m8` }],
+					embed: photo(poster, 'adult')
+				})
+			)
+		]);
 	if (name === 'long')
 		return threadNode(
 			root,
@@ -278,8 +373,8 @@ function commentThread(name, state) {
 			threadNode(comment(clean, 'c2', 'The author answers'))
 		]),
 		threadNode(comment(alice, 'c3', 'A second comment', { likeCount: 1 })),
-		// As on the thread page: a blocked account's reply is not there, and one by an account
-		// moderators have hidden is covered with no way to show it.
+		// As on the thread page: a blocked account's reply is not there, nor one by an account
+		// moderators have hidden.
 		{
 			$type: 'app.bsky.feed.defs#blockedPost',
 			uri: `at://${muted.did}/app.bsky.feed.post/c4`,
@@ -456,6 +551,9 @@ async function open({
 			return route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
 		}
 		if (url.hostname === TILE_PDS) {
+			// Only the record is served. A request for the mini-app's files is noted and never
+			// answered, so a mini-app that was started stays starting.
+			if (nsid !== 'com.atproto.repo.getRecord') return void state.records.push('tile-file');
 			const who = find(url.searchParams.get('repo'));
 			state.records.push(`${who?.handle}:tile`);
 			return json(route, { uri: tileUri(who), cid: 'bafy', value: tileRecord(who) });
@@ -616,7 +714,7 @@ async function open({
 				return json(route, {
 					thread: threadNode(comment(poster, rkey, `Embedded post ${rkey}`))
 				});
-			if (['talk', 'failing', 'long'].includes(rkey))
+			if (['talk', 'failing', 'long', 'moderated', 'hiddenroot', 'adultroot'].includes(rkey))
 				return json(route, { thread: commentThread(rkey, state) });
 			return json(route, {
 				thread: { $type: 'app.bsky.feed.defs#threadViewPost', post: posts[rkey], replies: [] }
@@ -632,7 +730,8 @@ async function open({
 					if (!who || rkey === 'missing') return [];
 					return [
 						comment(who, rkey, `Embedded post ${rkey}`, {
-							author: { ...who, labels: labels[who.did] ?? [], viewer: viewers[who.did] ?? {} }
+							author: { ...who, labels: labels[who.did] ?? [], viewer: viewers[who.did] ?? {} },
+							...(rkey === 'pictured' ? { embed: photo(who, 'embedded') } : {})
 						})
 					];
 				})
@@ -1229,10 +1328,10 @@ test('comments are under the post: read near its end, moderated, and answered in
 		await section.getByText('A first comment').waitFor();
 		await section.getByText('The author answers').waitFor();
 		await section.getByText('A second comment').waitFor();
-		assert.equal(await section.locator('article').count(), 4);
+		// A reply by an account moderators have hidden is not there, as on the thread page.
+		assert.equal(await section.locator('article').count(), 3);
 		assert.equal(await section.getByText('A hidden comment').count(), 0);
-		const covered = section.locator(`article[data-post-uri$="/c5"]`);
-		assert.equal(await covered.getByRole('button', { name: 'Show' }).count(), 0);
+		assert.equal(await section.locator('article[data-post-uri$="/c5"]').count(), 0);
 		// Each reply is the app's own: it can be liked, reposted and answered.
 		const first = section.locator('article', { hasText: 'A first comment' }).first();
 		assert.equal(await first.getByRole('button', { name: /^Like/ }).count(), 1);
@@ -1389,7 +1488,7 @@ test('a post or profile linked on its own line is this app’s card and opens he
 		assert.equal(await quiet.getByText('Embedded post quiet').count(), 0);
 
 		// A profile: a card that leads to the profile here.
-		const profile = page.locator('[data-profile-embed="card"]');
+		const profile = page.locator('[data-profile-embed="card"]').first();
 		await profile.scrollIntoViewIfNeeded();
 		assert.equal(await profile.getByRole('link').getAttribute('href'), '/profile/poster.test');
 		assert.equal(await profile.getByRole('link').getAttribute('target'), null);
@@ -1408,6 +1507,14 @@ test('a post or profile linked on its own line is this app’s card and opens he
 			assert.match(await out.getAttribute('href'), /^https:\/\//);
 			assert.equal(await out.getAttribute('target'), '_blank');
 		}
+
+		// A link element given another address afterwards (components reuse them) is an
+		// ordinary link out again, with what was taken from it.
+		await feed.evaluate((node) => node.setAttribute('href', 'https://example.com/later'));
+		await feed.hover();
+		assert.equal(await feed.getAttribute('href'), 'https://example.com/later');
+		assert.equal(await feed.getAttribute('target'), '_blank');
+		assert.match(await feed.getAttribute('rel'), /noopener/);
 
 		// A press on the card's words opens the thread here: same tab, no new window.
 		await card.scrollIntoViewIfNeeded();
@@ -1605,6 +1712,218 @@ test('subscribing writes one record to the reader’s account, lasts a reload, a
 			errors.filter((error) => !/500|Down/.test(error)),
 			[]
 		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a mini-app in a post starts only on Play, and stops when the reader leaves the page', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	// The loading server is not reached from a test: it is held, so the mini-app stays starting.
+	const loader = [];
+	await page.route(/webtil\.es/, (route) => void loader.push(route.request().url()));
+	const line = page.locator(`[data-tile-line="${tileUri(tiler)}"]`);
+	const frames = () => page.locator('[data-tile] iframe').count();
+	try {
+		await page.goto(reader(clean, TILED));
+		await page.getByText('Top of the post').waitFor();
+		await line.scrollIntoViewIfNeeded();
+		const play = line.getByRole('button', { name: /^Play mini-app by @tiler\.test/ });
+		await play.waitFor({ timeout: 60_000 });
+		await settle(page);
+		assert.deepEqual(loader, [], 'the loading server was asked before Play');
+		assert.equal(await frames(), 0);
+		const before = state.records.filter((read) => read === 'tiler.test:tile').length;
+
+		await play.click();
+		// Running, or starting: the bar with its stop button, and the tile's record read again
+		// by the loader itself.
+		await line.getByRole('button', { name: 'Stop mini-app' }).waitFor({ timeout: 30_000 });
+		for (let tries = 0; tries < 50 && !loader.length; tries++) await page.waitForTimeout(100);
+		assert.ok(
+			state.records.filter((read) => read === 'tiler.test:tile').length > before,
+			'the loader did not read the record'
+		);
+		assert.ok(loader.length > 0, 'the loading server was not asked after Play');
+		assert.equal(await frames(), 1);
+
+		// Leaving the page stops it: nothing of it is left on the next page, or on the way back.
+		await page.evaluate(() => scrollTo(0, 0));
+		await page.locator('article a[href="/profile/clean.test"]').first().click();
+		await page.waitForURL(/\/profile\/clean\.test$/);
+		assert.equal(await page.locator('iframe').count(), 0);
+		assert.equal(await page.getByRole('button', { name: 'Stop mini-app' }).count(), 0);
+		await page.goBack();
+		await page.getByText('Top of the post').waitFor();
+		await line.scrollIntoViewIfNeeded();
+		await line.getByRole('button', { name: /^Play mini-app/ }).waitFor();
+		assert.equal(await page.locator('iframe').count(), 0);
+		assert.equal(await page.getByRole('button', { name: 'Stop mini-app' }).count(), 0);
+		assert.deepEqual(
+			errors.filter((error) => !/500|Internal Server Error|webtil|Failed to fetch/.test(error)),
+			[]
+		);
+	} finally {
+		await browser.close();
+	}
+});
+
+/** Pictures of `who` asked of the CDN, of any kind. */
+const asked = (state, who) => state.images.filter((path) => path.includes(who.did));
+
+test('a profile link is a card only for an account a list would show; no picture of any other is asked for', async () => {
+	for (const signedIn of [true, false]) {
+		const { browser, page, state, errors } = await open({ signedIn });
+		try {
+			await page.goto(reader(clean, LINKED));
+			await page.getByText('Top of the post').waitFor();
+			await page.getByText('End of the post').scrollIntoViewIfNeeded();
+			const line = (who) =>
+				page
+					.locator('[data-profile-embed]', { hasText: who.handle })
+					.or(page.locator('[data-profile-embed]', { hasText: who.displayName }));
+			// The one a list would show: its card, with its avatar; a card never needs the banner.
+			const fine = page.locator('[data-profile-embed="card"]', { hasText: 'Pfine' });
+			await fine.waitFor({ timeout: 60_000 });
+			assert.equal(await fine.getByRole('link').getAttribute('href'), '/profile/pfine.test');
+			for (let tries = 0; tries < 30 && !asked(state, pFine).length; tries++)
+				await page.waitForTimeout(100);
+			assert.ok(
+				asked(state, pFine).some((path) => path.includes('/avatar/')),
+				'no avatar'
+			);
+			// Every lookup has been answered by now.
+			for (const who of [...shut, pNoauth])
+				for (let tries = 0; tries < 50 && !state.lookups.includes(who.handle); tries++)
+					await page.waitForTimeout(100);
+			await settle(page);
+			assert.ok(!asked(state, pFine).some((path) => path.includes('/banner/')), 'a banner');
+			// Blocked either way, muted, hidden by moderators, adult while that is off: the link
+			// as it was written, and nothing of theirs requested.
+			const refused = signedIn ? shut : [pHidden, pAdult, pNoauth];
+			for (const who of refused) {
+				assert.ok(state.lookups.includes(who.handle), `${who.handle} was not looked up`);
+				const written = line(who);
+				assert.equal(await written.getAttribute('data-profile-embed'), 'link', who.handle);
+				assert.match(await written.innerText(), /^https:\/\/bsky\.app\/profile\//);
+				assert.deepEqual(asked(state, who), [], `${who.handle}: pictures asked for`);
+			}
+			// Signed in, an account that only asks for sign-in is shown.
+			if (signedIn)
+				await page.locator('[data-profile-embed="card"]', { hasText: 'Pnoauth' }).waitFor();
+			await shot(page, `reader-profile-links-${signedIn ? 'in' : 'out'}`);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+});
+
+test('an embedded post there is no way to show has no Show, opens nothing, and asks for no picture', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.goto(reader(clean, LINKED));
+		await page.getByText('Top of the post').waitFor();
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		for (const [who, reason] of [
+			[pAdult, 'Adult content'],
+			[pBlocked, 'Blocked account'],
+			[pHidden, 'Hidden by moderators']
+		]) {
+			const card = page.locator(`[data-post-embed]:has([data-quote]):has-text("${reason}")`);
+			await card.first().waitFor({ timeout: 60_000 });
+			assert.equal(await card.count(), 1, reason);
+			assert.equal(await card.getByRole('button', { name: 'Show' }).count(), 0, reason);
+			assert.equal(await card.getByText('Embedded post pictured').count(), 0, reason);
+			assert.equal(await card.locator('img').count(), 0, reason);
+			// A press on the cover opens nothing.
+			await card.locator('[data-quote]').click();
+			await page.waitForTimeout(200);
+			assert.match(page.url(), new RegExp(`/blog/${LINKED}$`), reason);
+			assert.deepEqual(asked(state, who), [], `${who.handle}: pictures asked for`);
+		}
+		// A muted author's is covered, with a Show: that one can be read.
+		await page
+			.locator('[data-post-embed]', { hasText: 'Muted account' })
+			.getByRole('button', { name: 'Show' })
+			.click();
+		await page.locator('[data-post-embed]').getByText('Embedded post quiet').waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('replies there is no way to show are left out, muted and warned ones covered: under a blog post and on the thread page', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	const check = async (root, name) => {
+		await root.getByText('An ordinary reply').waitFor();
+		await settle(page);
+		// Blocked either way, hidden by moderators, adult while that is off: not there, nor
+		// what was written under them.
+		for (const text of [
+			'An adult reply',
+			'Under the adult reply',
+			'A blocked reply',
+			'A blocking reply',
+			'A hidden reply',
+			'A reply labelled adult'
+		])
+			assert.equal(await root.getByText(text).count(), 0, `${name}: ${text}`);
+		for (const rkey of ['m4', 'm4a', 'm5', 'm6', 'm7', 'm8'])
+			assert.equal(await root.locator(`article[data-post-uri$="/${rkey}"]`).count(), 0, rkey);
+		// Muted, and under a label that warns: there, covered, with nothing drawn or asked for.
+		for (const [rkey, reason, text] of [
+			['m2', 'Muted account', 'A muted reply'],
+			['m3', 'Content warning', 'A warned reply']
+		]) {
+			const reply = root.locator(`article[data-post-uri$="/${rkey}"]`);
+			await reply.getByText(reason).waitFor();
+			assert.equal(await reply.getByText(text).count(), 0, `${name}: ${text} is shown`);
+			assert.equal(await reply.locator('img[src*="feed_"]').count(), 0, `${name}: ${rkey} picture`);
+		}
+		assert.ok(
+			!state.images.some((path) => /\/(reply|warned|adult)@jpeg/.test(path)),
+			`${name}: a covered or left-out picture was asked for: ${state.images.join(' ')}`
+		);
+		// What was said under a muted reply is not the muted account's.
+		await root.getByText('Under the muted reply').waitFor();
+		// One click shows it, with its picture.
+		const quiet = root.locator('article[data-post-uri$="/m2"]');
+		await quiet.getByRole('button', { name: 'Show' }).click();
+		await quiet.getByText('A muted reply').waitFor();
+		for (
+			let tries = 0;
+			tries < 30 && !state.images.some((path) => path.includes('/reply@jpeg'));
+			tries++
+		)
+			await page.waitForTimeout(100);
+		assert.ok(state.images.some((path) => path.includes(`${pMuted.did}/reply@jpeg`)));
+		state.images.length = 0;
+	};
+	try {
+		await page.goto(commented('moderated'));
+		await page.getByText('End of the post').scrollIntoViewIfNeeded();
+		await check(page.locator('[data-blog-comments]'), 'comments');
+		await shot(page, 'reader-comments-moderated');
+
+		await page.goto(`${base}/profile/clean.test/post/moderated`);
+		await check(page.locator('[data-thread-view]'), 'thread');
+		await shot(page, 'thread-moderated');
+
+		// An announcement there is no way to show: no comments section, and no way to act on it.
+		for (const name of ['hiddenroot', 'adultroot']) {
+			state.threads.length = 0;
+			await page.goto(commented(name));
+			await page.getByText('End of the post').scrollIntoViewIfNeeded();
+			for (let tries = 0; tries < 50 && !state.threads.length; tries++)
+				await page.waitForTimeout(100);
+			assert.deepEqual(state.threads, [name]);
+			await page.locator('[data-blog-comments]').waitFor({ state: 'detached' });
+			assert.equal(await page.getByText(/^Under a/).count(), 0, name);
+			assert.equal(await page.locator('[data-post-actions]').count(), 0, name);
+		}
+		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
 	}

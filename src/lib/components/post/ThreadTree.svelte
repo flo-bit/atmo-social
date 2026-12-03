@@ -128,6 +128,7 @@
 					hidden={chain.length - 1 - step + (total(below) || unloaded)}
 					onfold={(event) => toggle(event, reply.uri)}
 					{onreply}
+					reply
 				/>
 			{/each}
 			{#if cut >= 0}

@@ -69,22 +69,36 @@
 
 	// On a phone the page is as tall as what can be seen of the window, so the message box is
 	// always in view: above the home indicator, and above the keyboard when that is open. The
-	// phone's bottom bar is not shown on this page (see the layout).
+	// phone's bottom bar is not shown on this page (see the layout). A phone on its side is
+	// wider than a phone and far too short for the player above the chat: there the chat
+	// stands beside the player, in the same height.
 	const phone = new MediaQuery('(width < 40rem)', false);
+	const low = new MediaQuery('(width >= 40rem) and (width < 64rem) and (height < 32rem)', false);
+	let fitted = $derived(phone.current || low.current);
 	let frame = $state<HTMLElement>();
 	let keyboard = $state(false);
 	$effect(() => {
 		const node = frame;
-		if (!phone.current || !node) return;
+		if (!fitted || !node) return;
 		const viewport = window.visualViewport;
 		const fit = () => {
 			const visible = viewport?.height ?? innerHeight;
 			const open = keyboardOpen(innerHeight, visible);
 			keyboard = open;
 			const top = node.getBoundingClientRect().top + scrollY;
+			// A chat that was at its newest message stays there when its room changes.
+			const list = node.querySelector<HTMLElement>('[aria-label="Chat"] .overflow-y-auto');
+			const atEnd = !!list && list.scrollHeight - list.scrollTop - list.clientHeight < 48;
 			node.style.setProperty('--channel-height', `${channelHeight(visible, top)}px`);
-			// Browsers pan the window to bring a focused field into view. It already is.
-			if (open && (viewport?.offsetTop || scrollY)) scrollTo(0, 0);
+			if (list && atEnd) requestAnimationFrame(() => (list.scrollTop = list.scrollHeight));
+			// Browsers pan the window to bring a focused field into view. It already is: the page
+			// is put back, and where the browser pans what is seen without scrolling the page
+			// (iOS, under the keyboard) the channel goes along with it.
+			if (open && scrollY) scrollTo(0, 0);
+			node.style.setProperty(
+				'--channel-shift',
+				`${open ? Math.round(viewport?.offsetTop ?? 0) : 0}px`
+			);
 		};
 		fit();
 		viewport?.addEventListener('resize', fit);
@@ -95,6 +109,7 @@
 			viewport?.removeEventListener('scroll', fit);
 			removeEventListener('resize', fit);
 			node.style.removeProperty('--channel-height');
+			node.style.removeProperty('--channel-shift');
 			keyboard = false;
 		};
 	});
@@ -113,10 +128,19 @@
 <div
 	bind:this={frame}
 	data-channel
-	class="max-sm:flex max-sm:h-(--channel-height,calc(100dvh-3.5rem-1px-env(safe-area-inset-top))) max-sm:flex-col max-sm:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]"
+	style:transform={keyboard ? 'translateY(var(--channel-shift, 0px))' : undefined}
+	class="{low.current
+		? 'grid h-(--channel-height,calc(100dvh-3.5rem-1px)) grid-cols-[minmax(0,1fr)_18rem] overflow-hidden'
+		: ''} max-sm:flex max-sm:h-(--channel-height,calc(100dvh-3.5rem-1px-env(safe-area-inset-top))) max-sm:flex-col max-sm:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]"
 >
-	<div class="min-w-0 max-sm:shrink-0">
-		<div class="aspect-video bg-black max-sm:max-h-[40dvh] max-sm:w-full">
+	<div class="min-w-0 max-sm:shrink-0 {low.current ? 'flex min-h-0 flex-col' : ''}">
+		<!-- Never more than two fifths of the room: with the keyboard open the chat needs the rest. -->
+		<div
+			class="bg-black max-sm:max-h-[calc(var(--channel-height,100dvh)*0.4)] max-sm:w-full {low.current
+				? 'min-h-0 flex-1'
+				: 'aspect-video'}"
+			data-channel-player
+		>
 			{#if playing}
 				<StreamPlayer
 					user={did}
@@ -142,7 +166,7 @@
 			{/if}
 		</div>
 		<!-- With the keyboard open there is little room: the chat gets the title's. -->
-		<div class="flex items-start gap-3 px-4 py-3 {keyboard ? 'max-sm:hidden' : ''}">
+		<div class="flex items-start gap-3 px-4 py-3 {keyboard ? 'hidden' : ''}">
 			<UserAvatar {profile} size={40} />
 			<div class="min-w-0 flex-1">
 				{#if record?.title}
@@ -176,7 +200,9 @@
 		set in a size at which phones do not zoom in on a field that gets focus.
 	-->
 	<div
-		class="border-t line page max-sm:min-h-0 max-sm:flex-1 sm:h-[70dvh] lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:border-t-0 lg:border-l max-sm:[&_textarea]:text-base {keyboard
+		class="line page max-sm:min-h-0 max-sm:flex-1 max-sm:border-t lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:border-l max-sm:[&_textarea]:text-base {low.current
+			? 'h-full min-h-0 border-l [&_textarea]:text-base'
+			: 'sm:max-lg:h-[70dvh] sm:max-lg:border-t'} {keyboard
 			? ''
 			: 'max-sm:pb-[env(safe-area-inset-bottom)]'}"
 	>

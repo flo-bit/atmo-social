@@ -5,6 +5,7 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
+	import { whenNear } from '#lib/util/near.js';
 	import TileEmbed from './TileEmbed.svelte';
 	import { tileVerdict } from './index.js';
 	import { tileCard } from './line.js';
@@ -16,18 +17,6 @@
 	let { ref: pointer, fallback }: LinkEmbedProps<TilePointer> = $props();
 
 	let seen = $state(false);
-	function inView(node: HTMLElement) {
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (!entries.some((entry) => entry.isIntersecting)) return;
-				seen = true;
-				observer.disconnect();
-			},
-			{ rootMargin: '200px 0px' }
-		);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}
 
 	// The same lookup, under the same key, as a mini-app card in a post makes.
 	let lookup = $derived(
@@ -64,7 +53,7 @@
 	let settled = $derived(!!lookup && (!!lookup.data || !!lookup.error));
 </script>
 
-<div {@attach inView} data-tile-line={pointer.uri}>
+<div {@attach whenNear(() => (seen = true))} data-tile-line={pointer.uri}>
 	{#if !settled || (allowed && !card)}
 		<!-- Not known yet, or no such mini-app: the line as it was written. -->
 		{@render fallback()}

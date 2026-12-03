@@ -323,6 +323,9 @@
 	// Conversations and stream channels use the full height, so the bar would cover the
 	// message field.
 	let immersive = $derived(/^\/(messages\/.+|profile\/[^/]+\/live\/?$)/.test(path));
+	// A channel is as tall as what can be seen of the window (the keyboard takes from that):
+	// the page must not be taller, or there would be empty room to scroll into.
+	let fitted = $derived(/^\/profile\/[^/]+\/live\/?$/.test(path));
 	// Nor is a new post offered over a video being watched.
 	let watching = $derived(immersive || /^\/profile\/[^/]+\/video\/[^/]+\/?$/.test(path));
 	// Event pages lay out in two columns and need more room than a feed.
@@ -469,7 +472,9 @@
 
 <div class={bare ? '' : 'sm:pl-18'}>
 	<main
-		class="mx-auto min-h-dvh w-full {wider
+		class="mx-auto w-full {fitted
+			? 'sm:min-h-dvh [@media(height<32rem)]:min-h-0'
+			: 'min-h-dvh'} {wider
 			? 'max-w-7xl'
 			: wide
 				? 'max-w-4xl'

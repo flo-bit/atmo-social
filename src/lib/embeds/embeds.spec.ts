@@ -34,6 +34,12 @@ describe('links shown as what they point to', () => {
 		});
 	});
 
+	it('matches the sites whose links open here, the same ones as plain links', () => {
+		expect(match('https://deer.social/profile/alice.test/post/3kabc')?.embed).toBe(postEmbed);
+		expect(match('https://www.bsky.app/profile/alice.test')?.embed).toBe(profileEmbed);
+		expect(match('http://bsky.app/profile/alice.test')).toBeNull();
+	});
+
 	it('leaves feeds, lists, other sites and look-alikes as links', () => {
 		expect(match('https://bsky.app/profile/alice.test/feed/abc')).toBeNull();
 		expect(match('https://bsky.app/profile/alice.test/lists/abc')).toBeNull();

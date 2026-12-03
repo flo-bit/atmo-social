@@ -49,13 +49,19 @@ const APPS = new Set([
 	'deer.social'
 ]);
 
+/**
+ * The paths those apps and this one share, and this app has a page for (`src/routes`,
+ * `src/params.ts`). Anything else there (their settings, a bare `/profile`) is not ours.
+ */
+const ROUTES =
+	/^\/(profile\/[^/]+(\/(post\/[^/]+(\/(thread|liked-by|reposted-by|quotes))?|feed\/[^/]+|lists\/[^/]+|followers|follows|known-followers))?|hashtag\/[^/]+|starter-pack\/[^/]+\/[^/]+|search)\/?$/;
+
 /** Map links to those apps to in-app routes so shared links stay inside the client. */
 export function localHref(url: string): string | undefined {
 	try {
 		const u = new URL(url);
 		if (!APPS.has(u.hostname.replace(/^www\./, ''))) return;
-		if (/^\/(profile|hashtag|starter-pack|search)(\/|$)/.test(u.pathname))
-			return u.pathname + u.search;
+		if (ROUTES.test(u.pathname)) return u.pathname + u.search;
 	} catch {
 		/* not a URL */
 	}

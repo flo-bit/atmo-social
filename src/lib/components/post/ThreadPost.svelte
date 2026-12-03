@@ -18,7 +18,8 @@
 		folded = false,
 		hidden = 0,
 		onfold,
-		onreply
+		onreply,
+		reply = false
 	}: {
 		post: AppBskyFeedDefs.PostView;
 		/** Position in the author's own thread. */
@@ -34,6 +35,8 @@
 		/** Fold the post and what is below it, or bring them back. */
 		onfold?: (event: MouseEvent) => void;
 		onreply?: () => void;
+		/** Among the replies to a post, not above it: see `ThreadReply`. */
+		reply?: boolean;
 	} = $props();
 
 	let created = $derived((post.record as { createdAt?: string }).createdAt ?? post.indexedAt);
@@ -93,7 +96,7 @@
 			{#if isReplyHidden(post.uri)}
 				<p class="text-xs muted">Hidden by the thread's author</p>
 			{/if}
-			<ThreadReply {post} {thread} />
+			<ThreadReply {post} {thread} {reply} />
 			<PostActions {post} {onreply} />
 		</div>
 	{/if}

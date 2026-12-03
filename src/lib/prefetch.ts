@@ -6,7 +6,8 @@ import { feedPager } from './feeds.js';
 import { notificationPager } from './notifications/feed.svelte.js';
 import { prefetch, seed } from './state/query.svelte.js';
 import { session } from './state/session.svelte.js';
-import { noteHiddenReplies } from './state/shadow.svelte.js';
+import { profileListed, profileUi } from './moderation.js';
+import { currentAuthor, noteHiddenReplies } from './state/shadow.svelte.js';
 import type { PostView, Profile } from './types.js';
 import { actorId, atUri, localHref, parseAtUri } from './util/uri.js';
 
@@ -105,13 +106,24 @@ export const threadQuery = (actor: string, rkey: string) =>
 			return { ...thread, numbers };
 		}
 	] as const;
+/** Whether an account's banner may be asked for ahead of its profile being opened. */
+function bannerShown(profile: AppBskyActorDefs.ProfileViewDetailed): boolean {
+	if (!session.prefsReady) return false;
+	const now = currentAuthor(profile);
+	return (
+		profileListed(now, session.moderation) &&
+		!profileUi(now, 'media', session.moderation).blurs.length
+	);
+}
 export const profileQuery = (actor: string) =>
 	[
 		`profile:${actor}`,
 		async (): Promise<AppBskyActorDefs.ProfileViewDetailed> => {
 			const profile = await get('app.bsky.actor.getProfile', { actor });
-			// Decode the banner now; it is the largest late-arriving element of a profile.
-			if (profile.banner) new Image().src = profile.banner;
+			// Decode the banner now; it is the largest late-arriving element of a profile. Only
+			// one the profile page would show: not before the reader's moderation is known, and
+			// not a blocked, muted or labelled account's, whoever asked for the profile.
+			if (profile.banner && bannerShown(profile)) new Image().src = profile.banner;
 			return profile;
 		}
 	] as const;
@@ -283,16 +295,35 @@ export function navigateOnIntent(root: HTMLElement) {
 	// search on Bluesky or a client with the same paths) is made a link to that page before it
 	// is used: wherever it was drawn, by this app or a library, it then opens here, in this
 	// tab, and in a new tab of this app with a modifier key or the middle button.
+	const kept = new WeakMap<HTMLAnchorElement, { target: string | null; rel: string | null }>();
 	const keep = (event: Event) => {
-		const link = (event.target as Element | null)?.closest?.('a[href^="https://"]');
+		const link = (event.target as Element | null)?.closest?.('a[href]');
 		if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download')) return;
 		// Not text being written: an editor's links are its content, saved as they are.
 		if (link.isContentEditable) return;
-		const local = localHref(link.href);
-		if (!local) return;
+		const href = link.getAttribute('href') ?? '';
+		const was = kept.get(link);
+		if (!href.startsWith('https://')) {
+			// A link made local here, still so; or one that was given another address since, by
+			// a component that reuses the element: it gets back what was taken from it.
+			if (was && !href.startsWith('/')) restore(link, was);
+			return;
+		}
+		const local = localHref(href);
+		if (!local) {
+			if (was) restore(link, was);
+			return;
+		}
+		if (!was)
+			kept.set(link, { target: link.getAttribute('target'), rel: link.getAttribute('rel') });
 		link.setAttribute('href', local);
 		link.removeAttribute('target');
 		link.removeAttribute('rel');
+	};
+	const restore = (link: HTMLAnchorElement, was: { target: string | null; rel: string | null }) => {
+		kept.delete(link);
+		if (was.target !== null) link.setAttribute('target', was.target);
+		if (was.rel !== null) link.setAttribute('rel', was.rel);
 	};
 	const over = (event: Event) => {
 		keep(event);

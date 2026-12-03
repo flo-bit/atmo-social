@@ -1,11 +1,6 @@
-import {
-	klipyLinkEmbed,
-	parseSocialPostUrl,
-	parseSocialProfileUrl,
-	youtubeLinkEmbed,
-	type LinkEmbedDefinition
-} from '@atmo-dev/kit';
+import { klipyLinkEmbed, youtubeLinkEmbed, type LinkEmbedDefinition } from '@atmo-dev/kit';
 import { linkEmbeds } from '#lib/apps/index.js';
+import { localHref } from '#lib/util/uri.js';
 
 /**
  * Links shown as what they point to, outside posts: in articles, stream chat and wherever Kit
@@ -16,6 +11,10 @@ import { linkEmbeds } from '#lib/apps/index.js';
 
 export type PostRef = { actor: string; rkey: string };
 
+/** The link's path in this app, for the sites whose links open here (`localHref`), without its query. */
+const local = (url: URL) =>
+	url.protocol === 'https:' ? (localHref(url.href)?.split('?')[0] ?? '') : '';
+
 /**
  * A post, by a link to it on Bluesky or a client with the same paths, or by its at-URI alone
  * on a line (`at://<did or handle>/app.bsky.feed.post/<rkey>`).
@@ -24,8 +23,8 @@ export const postEmbed: LinkEmbedDefinition<PostRef> = {
 	id: 'post',
 	label: 'post',
 	match: (url) => {
-		const found = parseSocialPostUrl(url.href);
-		return found ? { actor: found.actor, rkey: found.rkey } : null;
+		const [, actor, rkey] = /^\/profile\/([^/]+)\/post\/([^/]+)\/?$/.exec(local(url)) ?? [];
+		return actor && rkey ? { actor: decodeURIComponent(actor), rkey } : null;
 	},
 	matchAtUri: ({ authority, collection, rkey }) =>
 		collection === 'app.bsky.feed.post' ? { actor: authority, rkey } : null,
@@ -36,7 +35,10 @@ export const postEmbed: LinkEmbedDefinition<PostRef> = {
 export const profileEmbed: LinkEmbedDefinition<{ actor: string }> = {
 	id: 'profile',
 	label: 'profile',
-	match: (url) => parseSocialProfileUrl(url.href),
+	match: (url) => {
+		const [, actor] = /^\/profile\/([^/]+)\/?$/.exec(local(url)) ?? [];
+		return actor ? { actor: decodeURIComponent(actor) } : null;
+	},
 	load: () => import('./ProfileCard.svelte')
 };
 

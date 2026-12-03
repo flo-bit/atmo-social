@@ -2,10 +2,10 @@ import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { errorMessage, get } from './api.js';
 import type { Reply } from './components/post/ThreadTree.svelte';
-import { postUi } from './moderation.js';
+import { shutOut } from './moderation.js';
 import { THREAD_DEPTH } from './prefetch.js';
 import { session } from './state/session.svelte.js';
-import { isDeleted, isReplyHidden } from './state/shadow.svelte.js';
+import { currentPost, isDeleted, isReplyHidden } from './state/shadow.svelte.js';
 import { toast } from './state/toast.svelte.js';
 import type { ThreadView } from './state/ui.svelte.js';
 
@@ -23,8 +23,9 @@ const CHAIN = 5;
 
 /**
  * The replies under a post, as `ThreadTree` draws them: for the thread page, and for the
- * comments under a blog post. Deleted replies, replies the reader's moderation leaves out and
- * (until asked for) replies the thread's author hid are dropped; the rest are ordered by the
+ * comments under a blog post. Deleted replies, replies there is no way to show the reader
+ * (blocked either way, hidden by a label, adult content while that is off) and, until asked
+ * for, replies the thread's author hid are dropped; the rest are ordered by the
  * reader's setting, the author's and the reader's own first, and nested under the post they
  * answer or, in the linear view, followed straight down. Replies below the loaded depth are
  * fetched where they are asked for.
@@ -70,14 +71,13 @@ export class ReplyTree {
 
 	#ordered(replies: unknown[] | undefined, op: string): ThreadNode[] {
 		const sort = session.prefs.threadSort;
-		const visible = (replies ?? [])
-			.filter(isThread)
-			.filter(
-				(r) =>
-					!isDeleted(r.post.uri) &&
-					(this.showHidden || !isReplyHidden(r.post.uri)) &&
-					!postUi(r.post, 'view', session.moderation).filters.length
-			);
+		const visible = (replies ?? []).filter(isThread).filter(
+			(r) =>
+				!isDeleted(r.post.uri) &&
+				(this.showHidden || !isReplyHidden(r.post.uri)) &&
+				// Left out with everything below it; what is only covered stays (`replyUi`).
+				!shutOut(currentPost(r.post), session.moderation)
+		);
 		const rank = (r: ThreadNode) =>
 			r.post.author.did === op ? 0 : r.post.author.did === session.did ? 1 : 2;
 		return visible.sort((a, b) => {

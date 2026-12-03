@@ -132,3 +132,38 @@ export function profileState(profile: Profile) {
 				: adjust(profile.followersCount, viewer?.following, following)
 	};
 }
+
+type Viewed = { did: string; viewer?: Record<string, unknown> };
+const viewed = new WeakMap<object, { shadow: ProfileShadow; result: object }>();
+/**
+ * An account with the blocks and mutes made in this session laid over what the server said,
+ * for moderation: they count at once, before the view is read again. The same object comes
+ * back while nothing changed, so that decisions made on it stay cached.
+ */
+export function currentAuthor<T extends Viewed>(author: T): T {
+	const shadow = profiles.get(author.did);
+	if (!shadow || (shadow.blocking === undefined && shadow.muted === undefined)) return author;
+	const hit = viewed.get(author);
+	if (hit?.shadow === shadow) return hit.result as T;
+	const result = {
+		...author,
+		viewer: {
+			...author.viewer,
+			...(shadow.blocking !== undefined ? { blocking: shadow.blocking ?? undefined } : {}),
+			...(shadow.muted !== undefined ? { muted: shadow.muted } : {})
+		}
+	};
+	viewed.set(author, { shadow, result });
+	return result;
+}
+/** A post whose author is as `currentAuthor` has them. */
+export function currentPost<T extends { author: Viewed }>(post: T): T {
+	const author = currentAuthor(post.author);
+	if (author === post.author) return post;
+	const hit = viewed.get(post);
+	const shadow = profiles.get(author.did)!;
+	if (hit?.shadow === shadow) return hit.result as T;
+	const result = { ...post, author };
+	viewed.set(post, { shadow, result });
+	return result;
+}

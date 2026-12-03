@@ -5,7 +5,8 @@
 	import { seedPost } from '#lib/prefetch.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { isDeleted } from '#lib/state/shadow.svelte.js';
+	import { postUi } from '#lib/moderation.js';
+	import { currentPost, isDeleted } from '#lib/state/shadow.svelte.js';
 	import { whenNear } from '#lib/util/near.js';
 	import type { PostRef } from './index.js';
 
@@ -24,8 +25,9 @@
 						uris: [`at://${did}/app.bsky.feed.post/${ref.rkey}`] as any
 					});
 					const post = posts[0] ?? null;
-					// The thread page opens with it.
-					if (post) seedPost(post);
+					// The thread page opens with it, unless it is one a list would leave out.
+					if (post && !postUi(currentPost(post), 'list', session.moderation).filters.length)
+						seedPost(post);
 					return post;
 				})
 			: undefined
@@ -39,6 +41,6 @@
 
 <div {@attach whenNear(() => (seen = true))} data-post-embed={record ? 'card' : 'link'}>
 	{#if record}
-		<div class="not-prose my-6 font-sans"><QuoteCard {record} /></div>
+		<div class="not-prose font-sans"><QuoteCard {record} /></div>
 	{:else}{@render fallback()}{/if}
 </div>

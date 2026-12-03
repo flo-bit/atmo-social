@@ -50,6 +50,44 @@ describe('uri', () => {
 			);
 		expect(localHref('https://example.com/profile/a')).toBeUndefined();
 	});
+	it('keeps only links to pages this app has', () => {
+		const here = [
+			'/profile/a.test',
+			'/profile/a.test/',
+			'/profile/a.test/post/3k',
+			'/profile/a.test/post/3k/thread',
+			'/profile/a.test/post/3k/liked-by',
+			'/profile/a.test/post/3k/reposted-by',
+			'/profile/a.test/post/3k/quotes',
+			'/profile/a.test/feed/abc',
+			'/profile/a.test/lists/abc',
+			'/profile/a.test/followers',
+			'/profile/a.test/follows',
+			'/profile/a.test/known-followers',
+			'/hashtag/protists',
+			'/starter-pack/a.test/abc',
+			'/search'
+		];
+		for (const path of here) expect(localHref(`https://bsky.app${path}`), path).toBe(path);
+		expect(localHref('https://bsky.app/search?q=cats')).toBe('/search?q=cats');
+		const elsewhere = [
+			'/profile',
+			'/profile/',
+			'/hashtag',
+			'/starter-pack',
+			'/starter-pack/a.test',
+			'/profile/a.test/lists',
+			'/profile/a.test/feed',
+			'/profile/a.test/post',
+			'/profile/a.test/post/3k/nonsense',
+			'/profile/a.test/blog/3k',
+			'/settings',
+			'/intent/compose',
+			'/'
+		];
+		for (const path of elsewhere)
+			expect(localHref(`https://bsky.app${path}`), path).toBeUndefined();
+	});
 	it('opens pasted DIDs, at:// URIs and links', () => {
 		const did = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 		const enc = encodeURIComponent(did);

@@ -6,12 +6,12 @@
 	import ThreadTree from '#lib/components/post/ThreadTree.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
-	import { postUi } from '#lib/moderation.js';
+	import { shutOut } from '#lib/moderation.js';
 	import { THREAD_DEPTH, threadQuery } from '#lib/prefetch.js';
 	import { publications } from '#lib/state/publications.svelte.js';
 	import { query, seed } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { isDeleted } from '#lib/state/shadow.svelte.js';
+	import { currentPost, isDeleted } from '#lib/state/shadow.svelte.js';
 	import {
 		anchorReplyKey,
 		inlineReply,
@@ -20,8 +20,9 @@
 		startReply,
 		threadViews
 	} from '#lib/state/ui.svelte.js';
-	import { ReplyTree } from '#lib/thread-replies.svelte.js';
-	import { postHref } from '#lib/util/uri.js';
+	import { ReplyTree, isThread, postTime, type ThreadNode } from '#lib/thread-replies.svelte.js';
+	import { whenNear } from '#lib/util/near.js';
+	import { actorId, postHref } from '#lib/util/uri.js';
 	import { COMMENTS_STEP, loadComments } from './comments.js';
 
 	// The comments under a blog post: the replies to the Bluesky post that announced it, drawn
@@ -32,26 +33,18 @@
 	let { post }: { post: { uri: string; did: string; rkey: string } } = $props();
 
 	let seen = $state(false);
-	function near(node: HTMLElement) {
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (!entries.some((entry) => entry.isIntersecting)) return;
-				seen = true;
-				observer.disconnect();
-			},
-			{ rootMargin: '600px 0px' }
-		);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}
 
 	let thread = $derived.by(() => {
 		if (!seen) return undefined;
 		const [key, read] = threadQuery(post.did, post.rkey);
 		return query(`blog:comments:${post.uri}`, async () => {
 			const found = await loadComments(read);
-			// The thread page opens with what was read here, and reads it again.
-			if (found) seed(key, found);
+			// The thread page opens with what was read here, and reads it again; it is reached
+			// by the author's handle.
+			if (found) {
+				seed(key, found);
+				seed(threadQuery(actorId(found.thread.post.author), post.rkey)[0], found);
+			}
 			return found;
 		});
 	});
@@ -61,13 +54,31 @@
 	});
 	let root = $derived(thread?.data ?? undefined);
 	let announcement = $derived(root?.thread.post);
-	// An announcement the reader's moderation leaves out, or one deleted in this session.
+	// No section for an announcement deleted in this session, or one there is no way to show
+	// the reader (its author blocked either way, hidden by a label, adult content while that
+	// is off). A muted author's is not such a one: the reader chose Show to read the post.
 	let gone = $derived(
 		thread?.data === null ||
 			(!!announcement &&
-				(isDeleted(announcement.uri) ||
-					postUi(announcement, 'view', session.moderation).filters.length > 0))
+				(isDeleted(announcement.uri) || !!shutOut(currentPost(announcement), session.moderation)))
 	);
+	// Positions in the author's own thread, on from the announcement (as the thread page).
+	let numbers = $derived.by(() => {
+		const known = root?.numbers ?? {};
+		const from = root && known[root.thread.post.uri];
+		if (!root || !from) return known;
+		const out = { ...known };
+		let node: ThreadNode | undefined = root.thread;
+		for (let index = from.index + 1; node && index <= from.count; index++) {
+			const author: string = node.post.author.did;
+			node = ((node.replies ?? []) as unknown[])
+				.filter(isThread)
+				.filter((reply) => reply.post.author.did === author)
+				.sort((a, b) => postTime(a.post) - postTime(b.post))[0];
+			if (node) out[node.post.uri] = { index, count: from.count };
+		}
+		return out;
+	});
 
 	const replies = new ReplyTree(
 		() => root?.thread,
@@ -91,7 +102,12 @@
 </script>
 
 {#if !gone}
-	<section aria-labelledby="comments-heading" class="mt-14" data-blog-comments {@attach near}>
+	<section
+		aria-labelledby="comments-heading"
+		class="mt-14"
+		data-blog-comments
+		{@attach whenNear(() => (seen = true), 600)}
+	>
 		<div class="flex items-baseline justify-between gap-4">
 			<h2 id="comments-heading" class="text-xl font-semibold tracking-tight">Comments</h2>
 			<a {href} class="text-sm hover-action muted">Open thread</a>
@@ -120,7 +136,7 @@
 							<span class="text-[15px] muted">Write a comment</span>
 						</button>
 					{/if}
-				{:else if session.ready}
+				{:else if session.ready && !session.signedIn}
 					<p class="border-b line px-4 py-3 text-sm muted">
 						<button
 							type="button"
@@ -134,7 +150,7 @@
 				{#if shown.length}
 					<ThreadTree
 						replies={shown}
-						numbers={root?.numbers}
+						{numbers}
 						loading={replies.fetching}
 						onmore={replies.more}
 						onpreload={replies.preload}

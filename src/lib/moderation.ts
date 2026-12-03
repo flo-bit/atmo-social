@@ -87,6 +87,62 @@ export function profileUi(
 	}
 }
 
+/**
+ * Causes there is no way past: a block either way, and a label that hides (moderators' `!hide`,
+ * `!no-unauthenticated` signed out, adult content while that is off, a label the reader set to
+ * hide). Mutes, muted words and a post the reader hid are not: those cover, with a Show.
+ */
+const HARD: number[] = [
+	ModerationCauseType.Blocking,
+	ModerationCauseType.BlockedBy,
+	ModerationCauseType.Label
+];
+const MUTES: number[] = [ModerationCauseType.MutedPermanent, ModerationCauseType.MutedTemporary];
+
+/**
+ * Why a post is not shown at all where a list would leave it out, if for a reason there is no
+ * way past. A post opened on its own page (`'view'`) is never filtered by the library, so
+ * this goes by what a list does.
+ */
+export function shutOut(post: unknown, options: ModerationOptions): ModerationCause | undefined {
+	return postUi(post, 'list', options).filters.find((cause) => HARD.includes(cause.type));
+}
+
+/**
+ * How a reply is shown under the post it answers, as in Bluesky's own app:
+ * - `null`: not at all (`shutOut`);
+ * - covered until Show, with nothing of it drawn or requested before: a muted account's, one
+ *   with a muted word, one under a label that warns, one the reader hid;
+ * - otherwise as it is.
+ * Opened on its own page a muted account's post is only marked, so its cover is added here.
+ */
+export function replyUi(post: unknown, options: ModerationOptions): DisplayRestrictions | null {
+	const list = postUi(post, 'list', options);
+	if (list.filters.some((cause) => HARD.includes(cause.type))) return null;
+	const view = postUi(post, 'view', options);
+	const mutes = list.filters.filter(
+		(cause) => MUTES.includes(cause.type) && !view.blurs.includes(cause)
+	);
+	return mutes.length ? { ...view, blurs: [...mutes, ...view.blurs] } : view;
+}
+
+/**
+ * Whether a profile may be shown as a card in running text: not when a list of accounts would
+ * leave it out (blocked, muted, hidden by a label) or cover it.
+ */
+export function profileListed(profile: unknown, options: ModerationOptions): boolean {
+	try {
+		const ui = getDisplayRestrictions(
+			moderateProfile(profile as any, options),
+			DisplayContext.ProfileList
+		);
+		return !ui.filters.length && !ui.blurs.length;
+	} catch {
+		// Not decided is not a pass.
+		return false;
+	}
+}
+
 const labelNames: Record<string, string> = {
 	porn: 'Adult content',
 	sexual: 'Sexually suggestive',
