@@ -11,6 +11,7 @@
 	import { isAppOn } from '../enabled.js';
 	import type { External } from '../external.js';
 	import { tileHost } from './host.js';
+	import { headerHeight, installTop } from './place.js';
 	import TileInstallButton from './TileInstallButton.svelte';
 	import { tilePicture, tiles, tileVerdict } from './index.js';
 
@@ -21,8 +22,7 @@
 		install = true,
 		noOverride = false,
 		presentation,
-		known,
-		looked
+		known
 	}: {
 		pointer: TilePointer;
 		external: External;
@@ -39,29 +39,20 @@
 		 * looked up again, and the card is never shown before its moderation is known.
 		 */
 		known?: AppBskyActorDefs.ProfileViewDetailed;
-		/**
-		 * The author's lookup where the caller has made it itself (a line of an article, which
-		 * waits for it before asking for the card). Not made again here.
-		 */
-		looked?: { data?: AppBskyActorDefs.ProfileViewDetailed; error?: string | null };
 	} = $props();
 
 	// The author is looked up by the DID in the pointer, which is also the only account the
 	// tile is loaded from: the name shown and the moderation applied are that account's.
 	let given = $derived(known?.did === pointer.did ? known : undefined);
 	let lookup = $derived(
-		given || looked
+		given
 			? undefined
 			: query(`tile-author:${session.did ?? ''}:${pointer.did}`, () =>
 					get('app.bsky.actor.getProfile', { actor: pointer.did })
 				)
 	);
 	let author = $derived(
-		given
-			? { data: given, error: undefined }
-			: looked
-				? { data: looked.data?.did === pointer.did ? looked.data : undefined, error: looked.error }
-				: { data: lookup?.data, error: lookup?.error }
+		given ? { data: given, error: undefined } : { data: lookup?.data, error: lookup?.error }
 	);
 	// A block or mute made in this session counts at once, before the profile is read again.
 	let profile = $derived.by(() => {
@@ -81,25 +72,18 @@
 	// place of the picture, before and after, so there is nothing to hold.
 	let holding = $derived(!!external.thumb && !author.data && !author.error && !warning);
 	// Kit's player has no place for a button of the app's. Until it has, the install button sits
-	// on the card's last line, and under a mini-app running in place. One over the page covers
-	// it: the button is back when that is closed. Not offered for a mini-app that may not run,
-	// nor with the Mini-apps app switched off, when there is no library to find it in.
+	// on the line that names the author (`installTop`), and under a mini-app running in place.
+	// One over the page covers it: the button is back when that is closed. Not offered for a
+	// mini-app that may not run, nor with the Mini-apps app switched off, when there is no
+	// library to find it in.
 	let installable = $derived(install && verdict.playable && isAppOn(settings.appsOff, tiles));
 	let running = $state(false);
-	// The button sits on the line that names the author, wherever that is in the card: Kit
-	// may add a line under it (why the mini-app could not start). At the card's foot if the line
-	// cannot be found. Centred on the line's text, which ends the line: 7px above its bottom.
 	let frame = $state<HTMLElement>();
 	let top = $state<number>();
 	$effect(() => {
 		const node = frame;
 		if (!node || !installable || running) return;
-		const place = () => {
-			const credit = node.querySelector<HTMLElement>('[data-tile] span.border-t');
-			top = credit
-				? credit.getBoundingClientRect().bottom - node.getBoundingClientRect().top - 7 - 16
-				: undefined;
-		};
+		const place = () => (top = installTop(node));
 		const observer = new ResizeObserver(place);
 		observer.observe(node);
 		place();
@@ -108,12 +92,7 @@
 	const small = new MediaQuery('(width < 40rem)', false);
 	// The bar of a running mini-app stops under the page's own top bar, while that is shown.
 	let header = $state(0);
-	function measure() {
-		const shown = [
-			...document.querySelectorAll<HTMLElement>('[data-page-header], [data-top-bar]')
-		].find((node) => node.getClientRects().length > 0);
-		header = shown?.offsetHeight ?? 0;
-	}
+	const measure = () => (header = headerHeight());
 </script>
 
 <!-- Measured again when the window changes, e.g. a phone turned on its side. -->

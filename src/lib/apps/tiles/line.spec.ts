@@ -1,45 +1,63 @@
-import { describe, expect, it, vi } from 'vitest';
-import { resolveLinkEmbed } from '@atmo-dev/kit';
-import { linkEmbeds } from '../index.js';
-import { tileCard, tileLine } from './line.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveLinkEmbed, type LinkEmbedDefinition } from '@atmo-dev/kit';
+import type { TileLinkEmbedRef } from '@atmo-dev/kit/tiles';
+import { parsePrefs } from '#lib/state/prefs.js';
+
+const viewer = 'did:plc:viewerviewerviewerviewer';
+const session = vi.hoisted(() => ({
+	did: 'did:plc:viewerviewerviewerviewer' as string | null,
+	prefsReady: true,
+	moderation: {} as any
+}));
+vi.mock('#lib/state/session.svelte.js', () => ({ session }));
+const lookUp = vi.hoisted(() => vi.fn());
+vi.mock('./authors.js', () => ({ lookUp }));
+
+const { linkEmbeds } = await import('../index.js');
+const { rememberAccount } = await import('./accounts.svelte.js');
+const {
+	TILE_CARD_ENDPOINT,
+	chatTileEmbed,
+	loadTileCard,
+	tileCardEmbed,
+	tileCardVerdict,
+	tileLine
+} = await import('./line.js');
+session.moderation = { viewerDid: viewer, prefs: parsePrefs([]).moderation };
 
 const did = 'did:plc:izttpdp3l6vss5crelt5kcux';
-const uri = `at://${did}/ing.dasl.masl/3n3p2o7y7g22o`;
-const picture = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
-const json = (value: unknown, status = 200) =>
-	new Response(JSON.stringify(value), {
-		status,
-		headers: { 'content-type': 'application/json' }
-	});
-const directory = {
-	id: did,
-	service: [
-		{
-			id: '#atproto_pds',
-			type: 'AtprotoPersonalDataServer',
-			serviceEndpoint: 'https://pds.example-host.org'
-		}
-	]
+const rkey = '3n3p2o7y7g22o';
+const uri = `at://${did}/ing.dasl.masl/${rkey}`;
+const pointer = { uri, did, rkey };
+const card = {
+	title: 'Anatomy of a Protist',
+	description: 'Parts of a cell.',
+	image: `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/bafkreishot@jpeg`,
+	author: { did }
 };
-const record = {
-	value: {
-		$type: 'ing.dasl.masl',
-		tile: {
-			name: 'Anatomy of a Protist',
-			description: 'Parts of a cell.',
-			screenshots: [{ src: '/shot.png' }],
-			resources: {
-				'/shot.png': { src: { ref: { $link: picture }, mimeType: 'image/png' } }
-			}
-		}
-	}
-};
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+/** The options an embed gives a link it matches. */
+const optionsOf = (embed: LinkEmbedDefinition, link = uri) =>
+	(resolveLinkEmbed(link, [embed])!.ref as TileLinkEmbedRef).options;
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const profile = (who: string, extra: Record<string, unknown> = {}) =>
+	({ did: who, handle: `${who.slice(-4)}.test`, labels: [], viewer: {}, ...extra }) as any;
+const labelled = (who: string, val: string) =>
+	profile(who, { labels: [{ src: LABELER, uri: who, val, cts: '2026-01-01T00:00:00Z' }] });
 
-describe('a line that is a mini-app', () => {
+beforeEach(() => {
+	lookUp.mockImplementation(async (who: string) => profile(who));
+});
+afterEach(() => {
+	vi.unstubAllGlobals();
+	lookUp.mockReset();
+});
+
+describe('a mini-app named by its at-URI', () => {
 	it('is matched among the app’s embeds by its at-URI alone, with a DID', () => {
 		expect(resolveLinkEmbed(uri, linkEmbeds)).toMatchObject({
 			embed: tileLine,
-			ref: { uri, did, rkey: '3n3p2o7y7g22o' }
+			ref: { pointer }
 		});
 		// A handle would have to be resolved, and could name another account each time.
 		expect(resolveLinkEmbed('at://robin.berjon.com/ing.dasl.masl/abc', linkEmbeds)).toBeNull();
@@ -51,36 +69,115 @@ describe('a line that is a mini-app', () => {
 		expect(tileLine.requests).toBe('app');
 	});
 
-	it('reads the card from the directory and the author’s server, once, without the app view', async () => {
-		const asked: string[] = [];
-		const fetch = vi.fn(async (input: RequestInfo | URL) => {
-			const url = new URL(String(input));
-			asked.push(url.hostname);
-			return url.hostname === 'plc.directory' ? json(directory) : json(record);
-		}) as unknown as typeof globalThis.fetch;
-		const pointer = { uri, did, rkey: '3n3p2o7y7g22o' };
-		const card = await tileCard(pointer, fetch);
-		expect(card).toMatchObject({
-			title: 'Anatomy of a Protist',
-			description: 'Parts of a cell.',
-			image: `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/${picture}@jpeg`
-		});
-		expect(asked).toEqual(['plc.directory', 'pds.example-host.org']);
-		// Seen again: nothing is asked.
-		expect(await tileCard(pointer, fetch)).toBe(card);
-		expect(asked).toHaveLength(2);
+	it('is full size in articles and small in descriptions, and keeps its room in a chat', () => {
+		expect(optionsOf(tileLine).compact).toBeUndefined();
+		expect(optionsOf(tileCardEmbed).compact).toBe(true);
+		expect(tileLine.compactHeight).toBe(56);
+		// One component for every such embed.
+		expect(tileCardEmbed.load).toBe(tileLine.load);
+	});
+});
+
+describe('loadTileCard', () => {
+	it('asks the app’s own endpoint and no one else, once a session', async () => {
+		const fetch = vi.fn(async () => Response.json(card));
+		vi.stubGlobal('fetch', fetch);
+		expect(await loadTileCard(pointer)).toMatchObject({ title: card.title, image: card.image });
+		expect(await loadTileCard(pointer)).toMatchObject({ title: card.title });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(String((fetch.mock.calls[0] as unknown[])[0])).toBe(
+			`${TILE_CARD_ENDPOINT}?uri=${encodeURIComponent(uri)}`
+		);
 	});
 
-	it('does not keep a failure, and says when there is no such mini-app', async () => {
-		const pointer = { uri: `at://${did}/ing.dasl.masl/other`, did, rkey: 'other' };
-		let down = true;
-		const fetch = vi.fn(async (input: RequestInfo | URL) => {
-			const url = new URL(String(input));
-			if (url.hostname === 'plc.directory') return json(directory);
-			return down ? json({}, 500) : json({ error: 'RecordNotFound' }, 400);
-		}) as unknown as typeof globalThis.fetch;
-		await expect(tileCard(pointer, fetch)).rejects.toThrow();
-		down = false;
-		expect(await tileCard(pointer, fetch)).toBeNull();
+	it('names the author by the handle the reader’s own lookup has', async () => {
+		const other = { ...pointer, uri: `at://${did}/ing.dasl.masl/named`, rkey: 'named' };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json({ ...card, author: { did, handle: 'old.test' } }))
+		);
+		rememberAccount(profile(did, { handle: 'robin.test' }));
+		expect((await loadTileCard(other))?.author).toEqual({ did, handle: 'robin.test' });
+	});
+
+	it('says when there is no such mini-app, and does not keep a failure', async () => {
+		const other = { ...pointer, uri: `at://${did}/ing.dasl.masl/other`, rkey: 'other' };
+		let status = 502;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json(null, { status }))
+		);
+		await expect(loadTileCard(other)).rejects.toThrow();
+		status = 404;
+		expect(await loadTileCard(other)).toBeNull();
+	});
+});
+
+describe('tileCardVerdict', () => {
+	const writer = 'did:plc:writerwriterwriterwriter';
+	const verdict = tileCardVerdict();
+
+	it('is pending until the writer and the author are known, then shows the card', async () => {
+		const author = 'did:plc:authorauthorauthorauthor';
+		const tile = { uri: `at://${author}/ing.dasl.masl/x`, did: author, rkey: 'x' };
+		expect(verdict(tile, undefined, { by: writer })).toEqual({ pending: true });
+		await settle();
+		expect(verdict(tile, undefined, { by: writer })).toEqual({});
+		expect(lookUp.mock.calls.map(([who]) => who).sort()).toEqual([author, writer].sort());
+	});
+
+	it('goes by the author alone where nobody is named as the writer, or the reader wrote it', async () => {
+		const author = 'did:plc:authoronlyauthoronlyauth';
+		rememberAccount(profile(author));
+		const tile = { uri: `at://${author}/ing.dasl.masl/x`, did: author, rkey: 'x' };
+		expect(verdict(tile, undefined, {})).toEqual({});
+		expect(verdict(tile, undefined, { by: viewer })).toEqual({});
+		// The reader is not looked up.
+		await settle();
+		expect(lookUp).not.toHaveBeenCalled();
+	});
+
+	it('leaves the link as written for a hidden writer or author, and covers a warned one', () => {
+		const clean = 'did:plc:cleancleancleancleanclea';
+		const hidden = 'did:plc:hiddenhiddenhiddenhidden';
+		const warned = 'did:plc:warnedwarnedwarnedwarned';
+		rememberAccount(profile(clean));
+		rememberAccount(labelled(hidden, '!hide'));
+		rememberAccount(labelled(warned, '!warn'));
+		const tile = (author: string) => ({
+			uri: `at://${author}/ing.dasl.masl/x`,
+			did: author,
+			rkey: 'x'
+		});
+		expect(verdict(tile(clean), undefined, { by: hidden })).toEqual({ hidden: true });
+		expect(verdict(tile(hidden), undefined, { by: clean })).toEqual({ hidden: true });
+		expect(verdict(tile(warned), undefined, { by: clean })).toEqual({ warning: 'Content warning' });
+		expect(verdict(tile(clean), undefined, { by: warned })).toEqual({ warning: 'Content warning' });
+	});
+
+	it('reads the writer from where the place keeps them: a chat’s own checks', () => {
+		const author = 'did:plc:chatauthorchatauthorchat';
+		rememberAccount(profile(author));
+		const tile = { uri: `at://${author}/ing.dasl.masl/x`, did: author, rkey: 'x' };
+		const checked = new Map([['did:plc:sender', { warning: 'Rude' }]]);
+		const chat = tileCardVerdict((sender) => checked.get(sender));
+		expect(chat(tile, undefined, { by: 'did:plc:sender' })).toEqual({ warning: 'Rude' });
+		// A sender the chat has not checked yet is not known, never cleared.
+		expect(chat(tile, undefined, { by: 'did:plc:newcomer' })).toEqual({ pending: true });
+	});
+
+	it('takes the chat’s own checks in the chat’s embed: none yet, a profile, or a failure', () => {
+		const author = 'did:plc:chatauthorchatauthorchat';
+		const sender = 'did:plc:sendersendersendersender';
+		const tile = { uri: `at://${author}/ing.dasl.masl/x`, did: author, rkey: 'x' };
+		const senders = new Map<string, any>();
+		const embed = chatTileEmbed(senders);
+		const ask = () => optionsOf(embed, tile.uri).verdict!(tile, undefined, { by: sender });
+		expect(ask()).toEqual({ pending: true });
+		senders.set(sender, labelled(sender, '!warn'));
+		expect(ask()).toEqual({ warning: 'Content warning' });
+		senders.set(sender, null);
+		expect(ask()).toEqual({ hidden: true });
+		expect(optionsOf(embed, tile.uri).compact).toBe(true);
 	});
 });

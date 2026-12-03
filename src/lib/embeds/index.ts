@@ -1,5 +1,6 @@
 import { klipyLinkEmbed, youtubeLinkEmbed, type LinkEmbedDefinition } from '@atmo-dev/kit';
 import { linkEmbeds } from '#lib/apps/index.js';
+import { tileCardEmbed, tileLine } from '#lib/apps/tiles/line.js';
 import { localHref } from '#lib/util/uri.js';
 
 /**
@@ -48,4 +49,13 @@ export const appLinkEmbeds: readonly LinkEmbedDefinition[] = [
 	profileEmbed,
 	youtubeLinkEmbed,
 	klipyLinkEmbed
+];
+
+/**
+ * The same, for a description or a title (a video's, a stream's): a mini-app is the small card,
+ * which opens it over the page, rather than the full one an article has.
+ */
+export const descriptionLinkEmbeds: readonly LinkEmbedDefinition[] = [
+	tileCardEmbed,
+	...appLinkEmbeds.filter((embed) => embed !== tileLine)
 ];

@@ -47,6 +47,7 @@ const tiler = {
 const tilerBlocked = { did: tileDid('b'), handle: 'tilerblocked.test', displayName: 'Blocked' };
 const tilerBroken = { did: tileDid('c'), handle: 'tilerbroken.test', displayName: 'Broken' };
 const tilerAdult = { did: tileDid('d'), handle: 'tileradult.test', displayName: 'Adult' };
+const tilerWarned = { did: tileDid('e'), handle: 'tilerwarned.test', displayName: 'Warned' };
 /** The server their records are on: a public name, as Kit asks no other. */
 const TILE_PDS = 'tiles.fixture-host.org';
 const tileUri = (who) => `at://${who.did}/ing.dasl.masl/3n3p2o7y7g22o`;
@@ -92,6 +93,7 @@ const people = [
 	tilerBlocked,
 	tilerBroken,
 	tilerAdult,
+	tilerWarned,
 	alice,
 	poster,
 	clean,
@@ -113,6 +115,7 @@ const labels = {
 	[noauth.did]: [label(noauth, '!no-unauthenticated', noauth.did)],
 	[adult.did]: [label(adult, 'porn')],
 	[tilerAdult.did]: [label(tilerAdult, 'porn')],
+	[tilerWarned.did]: [label(tilerWarned, '!warn')],
 	[pHidden.did]: [label(pHidden, '!hide')],
 	[pAdult.did]: [label(pAdult, 'porn')],
 	[pNoauth.did]: [label(pNoauth, '!no-unauthenticated', pNoauth.did)]
@@ -222,6 +225,8 @@ const tiledDocument = (who) => ({
 			tileUri(tilerBroken),
 			'Adult:',
 			tileUri(tilerAdult),
+			'Warned:',
+			tileUri(tilerWarned),
 			// A handle is never resolved, and a sentence is not a line.
 			'at://tiler.test/ing.dasl.masl/3n3p2o7y7g22o',
 			`See ${tileUri(tiler)} inline.`,
@@ -532,9 +537,12 @@ async function open({
 		images: [],
 		records: [],
 		hosts: [],
-		/** Accounts asked of the DID directory, and of the app view one at a time. */
+		/** Accounts asked of the DID directory, of the app view one at a time, and together. */
 		directory: [],
 		lookups: [],
+		batched: [],
+		/** Mini-app cards asked of this app's own endpoint, by their author's handle. */
+		cards: [],
 		/** Threads asked for, by the post's key; replies written; whether a thread read fails. */
 		/** The reader's subscription records, newest first; deletes; cursors of a long document list. */
 		subscriptions: [],
@@ -730,11 +738,13 @@ async function open({
 			return json(route, profileOf(who?.did) ?? poster);
 		}
 		if (nsid === 'app.bsky.actor.getProfiles') {
+			const actors = url.searchParams.getAll('actors');
+			state.batched.push(...actors.map((did) => find(did)?.handle));
 			if (state.failProfiles) return json(route, { error: 'InternalServerError' }, 500);
-			// As the app view does: accounts it has taken down are simply not in the answer.
-			const profiles = url.searchParams
-				.getAll('actors')
-				.filter((did) => did !== gone.did)
+			// As the app view does: accounts it has taken down are simply not in the answer, and
+			// one it cannot read just now neither.
+			const profiles = actors
+				.filter((did) => did !== gone.did && did !== tilerBroken.did)
 				.map(profileOf)
 				.filter(Boolean);
 			return json(route, { profiles });
@@ -807,6 +817,20 @@ async function open({
 		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
 		if (nsid === 'chat.bsky.convo.getUnreadCounts') return json(route, { unreadAcceptedConvos: 0 });
 		return json(route, {});
+	});
+	// A mini-app's card, from this app's own endpoint, as the Worker reads it from the record.
+	await context.route(/\/api\/tile-card\?/, (route) => {
+		const uri = new URL(route.request().url()).searchParams.get('uri');
+		const who = find(uri.split('/')[2]);
+		state.cards.push(who?.handle);
+		if (!who) return json(route, null, 404);
+		const { tile } = tileRecord(who);
+		return json(route, {
+			title: tile.name,
+			description: tile.description,
+			image: `https://cdn.bsky.app/img/feed_thumbnail/plain/${who.did}/${TILE_SHOT}@jpeg`,
+			author: { did: who.did }
+		});
 	});
 	const errors = [];
 	const page = await context.newPage();
@@ -1263,7 +1287,8 @@ test('a card asks nothing until it is near the screen, and nothing again when se
 test('a line that is a mini-app is its card, asked for only when near, and only of an author who may be shown', async () => {
 	const { browser, page, state, errors } = await open({ signedIn: true });
 	const tileReads = () => state.records.filter((read) => read.endsWith(':tile'));
-	const tileAuthors = () => state.lookups.filter((handle) => handle?.startsWith('tiler'));
+	const tileAuthors = () =>
+		[...state.lookups, ...state.batched].filter((handle) => handle?.startsWith('tiler'));
 	try {
 		await page.goto(reader(clean, TILED));
 		await page.getByText('Top of the post').waitFor();
@@ -1273,8 +1298,7 @@ test('a line that is a mini-app is its card, asked for only when near, and only 
 		assert.match(await line(tiler).innerText(), /^at:\/\//);
 		await page.waitForTimeout(1200);
 		assert.deepEqual(tileAuthors(), [], 'a mini-app’s author was looked up before it was near');
-		assert.deepEqual(tileReads(), [], 'a mini-app’s card was read before it was near');
-		assert.ok(!state.directory.some((did) => did.length === 32), 'the directory was asked early');
+		assert.deepEqual(state.cards, [], 'a mini-app’s card was asked for before it was near');
 
 		await line(tiler).scrollIntoViewIfNeeded();
 		const card = line(tiler).locator('[data-tile]');
@@ -1286,55 +1310,55 @@ test('a line that is a mini-app is its card, asked for only when near, and only 
 			state.images.some((path) => path.includes(tiler.did) && path.includes(TILE_SHOT)),
 			'no picture'
 		);
-		assert.deepEqual(tileReads(), ['tiler.test:tile']);
+		assert.ok(state.cards.includes('tiler.test'));
 		// It can be installed from here, as from a post.
 		await card.locator('xpath=..').getByRole('button', { name: 'Install mini-app' }).waitFor();
 		await shot(page, 'reader-mini-app');
 
-		// Blocked: named, with the reason; nothing of theirs is read or shown.
-		await line(tilerBlocked).scrollIntoViewIfNeeded();
-		const blockedCard = line(tilerBlocked).locator('[data-tile]');
-		await blockedCard
-			.getByText(/blocked/i)
-			.first()
-			.waitFor();
-		assert.equal(
-			await blockedCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
-			0
-		);
-		assert.equal(await blockedCard.locator('img').count(), 0);
-		assert.equal(await line(tilerBlocked).locator('[data-tile-install]').count(), 0);
+		// Blocked, a lookup that failed, adult content while that is off: the line as written,
+		// with nothing of theirs asked for.
+		for (const who of [tilerBlocked, tilerBroken, tilerAdult]) {
+			await line(who).scrollIntoViewIfNeeded();
+			for (let tries = 0; tries < 50 && !tileAuthors().includes(who.handle); tries++)
+				await page.waitForTimeout(100);
+			await page.waitForTimeout(500);
+			assert.equal(await line(who).innerText(), tileUri(who), `${who.handle} is not a line`);
+			assert.equal(await line(who).locator('[data-tile], [data-tile-install]').count(), 0);
+		}
 
-		// A lookup that failed stays covered.
-		await line(tilerBroken).scrollIntoViewIfNeeded();
-		const brokenCard = line(tilerBroken).locator('[data-tile]');
-		await brokenCard.getByText('The author’s account is unavailable.').waitFor();
-		assert.equal(
-			await brokenCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
-			0
+		// A label that warns: covered, with the reason and Show; nothing of it is asked for or
+		// shown before that, its words included, and then it is the card.
+		await line(tilerWarned).scrollIntoViewIfNeeded();
+		await line(tilerWarned).getByText('Content warning').waitFor();
+		await page.waitForTimeout(500);
+		assert.equal(await line(tilerWarned).locator('[data-tile], img').count(), 0);
+		assert.ok(!state.cards.includes('tilerwarned.test'), 'a covered card was asked for');
+		await line(tilerWarned).getByRole('button', { name: 'Show' }).click();
+		const warned = line(tilerWarned).locator('[data-tile]');
+		await warned.getByText('Anatomy of a Protist by Warned').waitFor();
+		await warned.locator('img').waitFor();
+		await warned.getByRole('button', { name: /^Play mini-app by @tilerwarned\.test/ }).waitFor();
+		assert.match(
+			await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''),
+			/^Play mini-app by @tilerwarned\.test/
 		);
-		assert.equal(await brokenCard.locator('img').count(), 0);
-
-		// Adult content is off: no way to it, and nothing of theirs.
-		await line(tilerAdult).scrollIntoViewIfNeeded();
-		const adultCard = line(tilerAdult).locator('[data-tile]');
-		await adultCard.waitFor();
-		assert.equal(
-			await adultCard.getByRole('button', { name: /^Play/, disabled: false }).count(),
-			0
-		);
-		assert.equal(await adultCard.locator('img').count(), 0);
 
 		await page.getByText('End of the post').scrollIntoViewIfNeeded();
 		await settle(page);
-		assert.deepEqual(tileReads(), ['tiler.test:tile'], 'a held-back author’s server was asked');
+		assert.deepEqual(
+			state.cards.sort(),
+			['tiler.test', 'tilerwarned.test'],
+			'a held-back author’s card was asked for'
+		);
+		// The browser asks neither the DID directory nor an author's server for a card.
+		assert.deepEqual(tileReads(), []);
 		assert.deepEqual(
 			state.directory.filter((did) => did.length === 32),
-			[tiler.did]
+			[]
 		);
 		assert.ok(!state.images.some((path) => /did:plc:(b|c|d){24}/.test(path)));
 		// A handle, and an at-URI inside a sentence, stay text.
-		assert.equal(await page.locator('[data-tile]').count(), 4);
+		assert.equal(await page.locator('[data-tile]').count(), 2);
 		await page.getByText('at://tiler.test/ing.dasl.masl/3n3p2o7y7g22o').waitFor();
 		// Nothing of a mini-app runs before Play.
 		assert.ok(!state.hosts.some((host) => host.endsWith('webtil.es')), 'the loader was asked');
