@@ -10,13 +10,13 @@
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { query } from '#lib/state/query.svelte.js';
 	import { onPullRefresh } from '#lib/state/ui.svelte.js';
-	import { answeredEvents, byDate, eventHref, withLocal } from './api.js';
+	import { answeredEvents, byDate, eventHref, eventOff, withLocal } from './api.js';
 	import { localAnswers } from './answers.svelte.js';
 
 	/**
 	 * The reader's own events. With `limit`, the compact section for the Events page: the next
 	 * few they are going to, and a link to the rest. Without, all of them under tabs: going,
-	 * interested, and the ones they went to.
+	 * interested, and the ones they went to, with those called off marked as such.
 	 */
 	let { did, limit }: { did: string; limit?: number } = $props();
 
@@ -26,11 +26,13 @@
 		return onPullRefresh(() => current.reload());
 	});
 	let all = $derived(mine.data && withLocal(mine.data, localAnswers(did)));
-	let dated = $derived(byDate(all ?? []));
+	// Called-off events stay in the reader's own lists, marked, so that they learn of it.
+	let dated = $derived(byDate(all ?? [], Date.now(), { off: true }));
 	let going = $derived(dated.upcoming.filter((entry) => entry.status === 'going'));
 	let interested = $derived(dated.upcoming.filter((entry) => entry.status === 'interested'));
 	let past = $derived(dated.past.filter((entry) => entry.status === 'going'));
-	let shown = $derived(going.slice(0, limit));
+	// What is coming up is what will take place.
+	let shown = $derived(going.filter((entry) => !eventOff(entry.event)).slice(0, limit));
 	// What the compact section leaves out.
 	let more = $derived(going.length - shown.length + interested.length + past.length > 0);
 	const tabs = [
@@ -92,8 +94,10 @@
 			{#if value === tab}
 				<div class="border-b line">
 					{#each lists[value].entries as { event }, index (event.uri)}
-						<div class="px-4 py-3 {index ? 'border-t line' : ''}">
+						{@const off = eventOff(event)}
+						<div class="px-4 py-3 {index ? 'border-t line' : ''}" data-event-off={off}>
 							<EventCard {event} href={eventHref(event.did, event.rkey)} />
+							{#if off}<p class="pt-2 text-sm font-medium muted">{off}</p>{/if}
 						</div>
 					{:else}
 						<p class="px-6 py-14 text-center text-sm muted">{lists[value].empty}</p>

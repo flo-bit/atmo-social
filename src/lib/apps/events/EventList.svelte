@@ -2,7 +2,7 @@
 	import { Subheading } from '@atmo-dev/kit';
 	import { EventCard } from '@atmo-dev/kit/events';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
-	import { eventHref, eventList, eventPast, type EventList } from './api.js';
+	import { eventHref, eventList, firstPast, type EventList } from './api.js';
 
 	let {
 		list,
@@ -11,7 +11,7 @@
 	}: { list: EventList; did?: string; empty?: string } = $props();
 	let pager = $derived(eventList(list, did));
 	// Answered events come upcoming first; the ones already over are set apart below.
-	let past = $derived(list === 'going' ? pager.items.findIndex(eventPast) : -1);
+	let past = $derived(list === 'going' ? firstPast(pager.items) : -1);
 </script>
 
 <InfiniteList {pager} key={(event) => event.uri} {empty}>

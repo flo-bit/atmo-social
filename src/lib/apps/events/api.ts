@@ -148,9 +148,22 @@ export function eventPast(event: FlatEventRecord, now = Date.now()) {
 	return (Number.isFinite(end) ? end : Date.parse(event.startsAt) + ASSUMED_LENGTH) < now;
 }
 
-/** Called off or put off: not something to turn up to. */
-export const eventOff = (event: FlatEventRecord) =>
-	/#(cancelled|postponed)$/.test((event as { status?: string }).status ?? '');
+/** What to say of an event that was called off or put off: not something to turn up to. */
+export function eventOff(event: FlatEventRecord): 'Cancelled' | 'Postponed' | undefined {
+	const status = (event as { status?: string }).status ?? '';
+	return status.endsWith('#cancelled')
+		? 'Cancelled'
+		: status.endsWith('#postponed')
+			? 'Postponed'
+			: undefined;
+}
+
+/**
+ * Where the events that are over begin in a list that has the coming ones first; -1 when
+ * none is over.
+ */
+export const firstPast = (events: FlatEventRecord[], now = Date.now()) =>
+	events.findIndex((event) => eventPast(event, now));
 
 export type Answered = { event: FlatEventRecord; status: RsvpStatus };
 
@@ -197,12 +210,19 @@ export function withLocal(entries: Answered[], local: Map<string, LocalAnswer>):
 }
 
 /**
- * What is coming (or under way), soonest first, and what has been, latest first. Events
- * called off or put off are in neither, and nor is one whose start is not a date.
+ * What is coming (or under way), soonest first, and what has been, latest first. An event
+ * whose start is not a date is in neither. Events called off or put off are left out too,
+ * unless `off` asks for them: they are for the reader's own list, where they are marked.
  */
-export function byDate<T extends { event: FlatEventRecord }>(entries: T[], now = Date.now()) {
+export function byDate<T extends { event: FlatEventRecord }>(
+	entries: T[],
+	now = Date.now(),
+	{ off = false } = {}
+) {
 	const starts = (entry: T) => Date.parse(entry.event.startsAt);
-	const dated = entries.filter((entry) => Number.isFinite(starts(entry)) && !eventOff(entry.event));
+	const dated = entries.filter(
+		(entry) => Number.isFinite(starts(entry)) && (off || !eventOff(entry.event))
+	);
 	return {
 		upcoming: dated
 			.filter((entry) => !eventPast(entry.event, now))

@@ -3,6 +3,8 @@ import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
 import {
 	answered,
 	byDate,
+	eventOff,
+	firstPast,
 	withLocal,
 	withViewerAnswer,
 	type Answered,
@@ -122,6 +124,25 @@ describe('byDate', () => {
 		expect(past).toEqual([]);
 	});
 
+	it('keeps them, in date order and named, for the reader’s own list', () => {
+		const status = (name: string) => ({ status: `community.lexicon.calendar.event#${name}` });
+		const entries = [
+			entry('on', '2027-01-02T10:00:00Z', 'going', status('scheduled')),
+			entry('cancelled', '2027-01-01T10:00:00Z', 'going', status('cancelled')),
+			entry('postponed', '2027-01-03T10:00:00Z', 'interested', status('postponed')),
+			entry('was-cancelled', '2026-01-01T10:00:00Z', 'going', status('cancelled'))
+		];
+		const { upcoming, past } = byDate(entries, now, { off: true });
+		expect(names(upcoming)).toEqual(['cancelled', 'on', 'postponed']);
+		expect(names(past)).toEqual(['was-cancelled']);
+		expect(upcoming.map((item) => eventOff(item.event))).toEqual([
+			'Cancelled',
+			undefined,
+			'Postponed'
+		]);
+		expect(eventOff(entry('plain', '2027-01-01T10:00:00Z').event)).toBeUndefined();
+	});
+
 	it('keeps its order when a start is not a date, and leaves that event out', () => {
 		const { upcoming, past } = byDate(
 			[
@@ -136,6 +157,36 @@ describe('byDate', () => {
 		);
 		expect(names(upcoming)).toEqual(['a', 'b', 'c']);
 		expect(names(past)).toEqual(['old']);
+	});
+});
+
+describe('firstPast', () => {
+	// As a profile's Going tab has them: what is coming, then what has been.
+	const listed = [
+		entry('tonight', '2026-12-03T18:00:00Z'),
+		entry('spring', '2027-04-29T07:00:00Z'),
+		entry('yesterday', '2026-12-02T18:00:00Z'),
+		entry('long-ago', '2026-01-01T10:00:00Z')
+	].map((item) => item.event);
+
+	it('finds where the events that are over begin', () => {
+		expect(firstPast(listed, now)).toBe(2);
+		expect(firstPast(listed.slice(2), now)).toBe(0);
+	});
+
+	it('finds none among events still to come', () => {
+		expect(firstPast(listed.slice(0, 2), now)).toBe(-1);
+		expect(firstPast([], now)).toBe(-1);
+	});
+
+	it('goes by the clock when no time is given, never by a place in the list', () => {
+		const real = Date.now;
+		Date.now = () => now;
+		try {
+			expect(firstPast(listed)).toBe(2);
+		} finally {
+			Date.now = real;
+		}
 	});
 });
 
