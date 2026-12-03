@@ -4,7 +4,7 @@ import { events } from './events/index.js';
 import { grain } from './grain/index.js';
 import { streamplace } from './streamplace/index.js';
 import { tangled } from './tangled/index.js';
-import { tiles } from './tiles/profile.js';
+import { tiles } from './tiles/index.js';
 import type { AtmoApp } from './types.js';
 
 /**

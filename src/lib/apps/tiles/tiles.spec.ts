@@ -272,6 +272,36 @@ describe('the card picture under a post warning that can be clicked through', ()
 	});
 });
 
+describe('the card picture while the author is not known', () => {
+	const options = { viewerDid: undefined, prefs: parsePrefs([]).moderation };
+	const picture = (v: TileVerdict) => tilePicture(v, 'thumb');
+
+	it('shows none before the author is known, or when they cannot be had, warning or not', () => {
+		// On a profile's grid there is no post, so no post warning: the account itself may
+		// be one whose pictures are covered, and that is not known yet.
+		expect(picture(tileVerdict(undefined, options))).toBeUndefined();
+		expect(picture(tileVerdict(null, options))).toBeUndefined();
+		expect(picture(tileVerdict(undefined, options, { warning: 'Graphic media' }))).toBeUndefined();
+	});
+
+	it('shows none for an author whose account is labelled adult or hidden', () => {
+		const label = (val: string) => ({
+			src: 'did:plc:ar7c4by46qjdydhdevvrndac',
+			uri: did,
+			val,
+			cts: '2026-01-01T00:00:00Z'
+		});
+		for (const val of ['porn', '!hide'])
+			expect(
+				picture(tileVerdict({ did, handle: 'a.test', labels: [label(val)] }, options))
+			).toBeUndefined();
+	});
+
+	it('shows it once the author is known and nothing covers it', () => {
+		expect(picture(tileVerdict({ did, handle: 'a.test', labels: [] }, options))).toBe('thumb');
+	});
+});
+
 describe('holdNavigation', () => {
 	it('lets a navigation through when no mini-app added history', () => {
 		running.dirty = () => false;

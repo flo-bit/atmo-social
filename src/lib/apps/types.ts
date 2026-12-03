@@ -1,7 +1,14 @@
+import type { AppBskyActorDefs } from '@atcute/bluesky';
 import type { Component } from 'svelte';
 import type { IconNode, LinkEmbedDefinition } from '@atmo-dev/kit';
 
-export type ProfileSectionProps = { did: string; mine: boolean; section: string };
+export type ProfileSectionProps = {
+	did: string;
+	mine: boolean;
+	section: string;
+	/** The account as the profile page has it, read as the viewer. */
+	profile?: AppBskyActorDefs.ProfileViewDetailed;
+};
 
 /**
  * Another Atmosphere app shown inside this one. Every part is optional; an app appears

@@ -175,7 +175,7 @@
 					{#if value === tab}
 						{#if app}
 							{#await app.profile!.load() then { default: Section }}
-								<Section did={data.did} {mine} section={value} />
+								<Section did={data.did} {mine} section={value} profile={data} />
 							{/await}
 						{:else if value in filters}
 							<PostFeed source={{ type: 'author', actor: data.did, filter: filters[value] }} />

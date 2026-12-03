@@ -67,17 +67,23 @@ export function tilePointer(record: unknown): TilePointer | null {
 export type TileVerdict = {
 	/** Whether the mini-app may be started at all. */
 	playable: boolean;
-	/** Why not, in the app's words. */
+	/**
+	 * Why not, in the app's words. Always given when a known author's mini-app is held back:
+	 * without one, the author is not known (not yet, or the lookup failed).
+	 */
 	reason?: string;
 	/** A warning to click through before it can be started. */
 	warning?: string;
 };
 
 /**
- * The picture a tile card may show: none while the mini-app is held back under a warning,
- * since the card then has no Show to uncover it with.
+ * The picture a tile card may show. None until the author's moderation is known, and none
+ * for good when it cannot be found out: the account may be one whose pictures are covered.
+ * None either while the mini-app is held back under a warning, since the card then has no
+ * Show to uncover it with.
  */
 export function tilePicture<T>(verdict: TileVerdict, thumb: T): T | undefined {
+	if (!verdict.playable && !verdict.reason) return undefined;
 	return verdict.playable || !verdict.warning ? thumb : undefined;
 }
 
@@ -129,3 +135,6 @@ export function tileVerdict(
 		return { playable: false, warning: cover };
 	}
 }
+
+/** The app that lists an account's own mini-apps on its profile. */
+export { tiles } from './profile.js';

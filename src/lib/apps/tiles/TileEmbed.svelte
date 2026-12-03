@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { AppBskyActorDefs } from '@atcute/bluesky';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { TilePlayer, type TilePointer, type TilePresentation } from '@atmo-dev/kit/tiles';
 	import { get } from '#lib/api.js';
@@ -16,7 +17,8 @@
 		external,
 		warning,
 		noOverride = false,
-		presentation
+		presentation,
+		known
 	}: {
 		pointer: TilePointer;
 		external: External;
@@ -25,15 +27,25 @@
 		noOverride?: boolean;
 		/** Where it opens; in place unless given. */
 		presentation?: TilePresentation;
+		/**
+		 * The author's profile where the page already has it (their own profile page), read as
+		 * the viewer. Ignored unless it is the account in the pointer. With it the author is not
+		 * looked up again, and the card is never shown before its moderation is known.
+		 */
+		known?: AppBskyActorDefs.ProfileViewDetailed;
 	} = $props();
 
 	// The author is looked up by the DID in the pointer, which is also the only account the
 	// tile is loaded from: the name shown and the moderation applied are that account's.
-	let author = $derived(
-		query(`tile-author:${session.did ?? ''}:${pointer.did}`, () =>
-			get('app.bsky.actor.getProfile', { actor: pointer.did })
-		)
+	let given = $derived(known?.did === pointer.did ? known : undefined);
+	let lookup = $derived(
+		given
+			? undefined
+			: query(`tile-author:${session.did ?? ''}:${pointer.did}`, () =>
+					get('app.bsky.actor.getProfile', { actor: pointer.did })
+				)
 	);
+	let author = $derived({ data: given ?? lookup?.data, error: lookup?.error });
 	// A block or mute made in this session counts at once, before the profile is read again.
 	let profile = $derived.by(() => {
 		const data = author.data;
