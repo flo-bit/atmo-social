@@ -412,9 +412,9 @@ guide has the security model). This app adds the pointer, the author and moderat
   blocking or muted author's mini-app cannot be started, nor one whose account labels hide its
   content; labels that warn, and the post's own content warning, have to be clicked through
   first. Until the author's profile has loaded, or if it cannot be had, nothing plays.
-- Firefox and Safari do not fully contain a mini-app (it can reach the network over WebRTC).
-  There the first play shows a short note once, with "Run anyway". Where mini-apps cannot run
-  at all (third-party storage blocked, an old browser) the card says so.
+- Play starts a mini-app at once in every browser, with no warning first. In Firefox and Safari
+  a mini-app can still reach servers its author chose (for example over WebRTC). Where mini-apps
+  cannot run at all (third-party storage blocked, an old browser) the card says so.
 
 In a blog post, a line that is nothing but a mini-app's at-URI
 (`at://<did>/ing.dasl.masl/<rkey>`) is shown as its card and plays in place, as on atmo.blog.
@@ -521,7 +521,7 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
   nothing of a blocked, muted, hidden or labelled one.
 - **A mini-app's own page** (`/profile/<actor>/app/<rkey>`) is the same card and player with no
   post around it, on a wide page, with the install button in its top bar. Opened from the
-  library it starts at once (in Firefox and Safari after the note, the first time); reached any
+  library it starts at once; reached any
   other way it waits for Play. The press in the library is taken by the page as it opens, and
   forgotten when the library is left for anywhere else. It works for any mini-app, installed or not.
 - **In this order** (`TileView`), for each installed mini-app, and only once its icon is near
