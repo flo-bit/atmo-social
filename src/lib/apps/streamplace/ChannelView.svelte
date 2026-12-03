@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { blueskyLinkPreview, defaultLinkEmbeds } from '@atmo-dev/kit';
 	import { linkEmbeds } from '#lib/apps/index.js';
 	import {
@@ -18,6 +19,7 @@
 	import { profileHref } from '#lib/util/uri.js';
 	import { chatViewer, chatWriter } from './api.js';
 	import { moderateChat } from './chat-moderation.js';
+	import { channelHeight, keyboardOpen } from './fit.js';
 	import { channelHref } from './links.js';
 	import { claimPlayback } from './playback.js';
 	import PlayCover from './PlayCover.svelte';
@@ -66,6 +68,38 @@
 		};
 	});
 
+	// On a phone the page is as tall as what can be seen of the window, so the message box is
+	// always in view: above the home indicator, and above the keyboard when that is open. The
+	// phone's bottom bar is not shown on this page (see the layout).
+	const phone = new MediaQuery('(width < 40rem)', false);
+	let frame = $state<HTMLElement>();
+	let keyboard = $state(false);
+	$effect(() => {
+		const node = frame;
+		if (!phone.current || !node) return;
+		const viewport = window.visualViewport;
+		const fit = () => {
+			const visible = viewport?.height ?? innerHeight;
+			const open = keyboardOpen(innerHeight, visible);
+			keyboard = open;
+			const top = node.getBoundingClientRect().top + scrollY;
+			node.style.setProperty('--channel-height', `${channelHeight(visible, top)}px`);
+			// Browsers pan the window to bring a focused field into view. It already is.
+			if (open && (viewport?.offsetTop || scrollY)) scrollTo(0, 0);
+		};
+		fit();
+		viewport?.addEventListener('resize', fit);
+		viewport?.addEventListener('scroll', fit);
+		addEventListener('resize', fit);
+		return () => {
+			viewport?.removeEventListener('resize', fit);
+			viewport?.removeEventListener('scroll', fit);
+			removeEventListener('resize', fit);
+			node.style.removeProperty('--channel-height');
+			keyboard = false;
+		};
+	});
+
 	let record = $derived(channel.livestream?.record ?? stream?.record);
 	let name = $derived(profile.displayName?.trim() || profile.handle);
 	let viewer = $derived(session.did ? chatViewer() : null);
@@ -77,9 +111,13 @@
 	);
 </script>
 
-<div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
-	<div class="min-w-0">
-		<div class="aspect-video bg-black">
+<div
+	bind:this={frame}
+	data-channel
+	class="max-sm:flex max-sm:h-(--channel-height,calc(100dvh-3.5rem-1px-env(safe-area-inset-top))) max-sm:flex-col max-sm:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]"
+>
+	<div class="min-w-0 max-sm:shrink-0">
+		<div class="aspect-video bg-black max-sm:max-h-[40dvh] max-sm:w-full">
 			{#if playing}
 				<StreamPlayer
 					user={did}
@@ -104,7 +142,8 @@
 				/>
 			{/if}
 		</div>
-		<div class="flex items-start gap-3 px-4 py-3">
+		<!-- With the keyboard open there is little room: the chat gets the title's. -->
+		<div class="flex items-start gap-3 px-4 py-3 {keyboard ? 'max-sm:hidden' : ''}">
 			<UserAvatar {profile} size={40} />
 			<div class="min-w-0 flex-1">
 				{#if record?.title}
@@ -132,9 +171,15 @@
 			</p>
 		</div>
 	</div>
-	<!-- Beside the player on wide screens, sticky under the page header; below it on a phone. -->
+	<!--
+		Beside the player on wide screens, sticky under the page header; below it otherwise. On a
+		phone it takes what is left of the window, clear of the home indicator. Its message box is
+		set in a size at which phones do not zoom in on a field that gets focus.
+	-->
 	<div
-		class="h-[70dvh] border-t line lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:border-t-0 lg:border-l"
+		class="border-t line page max-sm:min-h-0 max-sm:flex-1 sm:h-[70dvh] lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:border-t-0 lg:border-l max-sm:[&_textarea]:text-base {keyboard
+			? ''
+			: 'max-sm:pb-[env(safe-area-inset-bottom)]'}"
 	>
 		<StreamChat
 			{channel}

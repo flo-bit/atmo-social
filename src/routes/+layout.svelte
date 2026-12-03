@@ -316,8 +316,11 @@
 		addEventListener('touchstart', measure, { passive: true, capture: true });
 		return () => removeEventListener('touchstart', measure, { capture: true });
 	});
-	// Conversations use the full height, so the bar would cover the message field.
-	let immersive = $derived(/^\/messages\/.+/.test(path));
+	// Conversations and stream channels use the full height, so the bar would cover the
+	// message field.
+	let immersive = $derived(/^\/(messages\/.+|profile\/[^/]+\/live\/?$)/.test(path));
+	// Nor is a new post offered over a video being watched.
+	let watching = $derived(immersive || /^\/profile\/[^/]+\/video\/[^/]+\/?$/.test(path));
 	// Event pages lay out in two columns and need more room than a feed.
 	// A page made on this device, which may ask to be shown on its own.
 	let site = $derived(
@@ -488,7 +491,7 @@
 	</main>
 </div>
 
-{#if small.current && session.signedIn && !immersive && !bare && !composer.open}
+{#if small.current && session.signedIn && !watching && !bare && !composer.open}
 	<IconButton
 		label="New post"
 		variant="primary"

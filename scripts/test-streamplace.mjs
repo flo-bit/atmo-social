@@ -79,11 +79,14 @@ async function open({
 	live = [streamer],
 	hang = false,
 	posts = {},
-	failProfiles = false
+	failProfiles = false,
+	mobile = false
 } = {}) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({
-		viewport: { width: 1200, height: 900 },
+		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+		hasTouch: mobile,
+		isMobile: mobile,
 		serviceWorkers: 'block'
 	});
 	const state = { written: [], node: [], sockets: 0 };
@@ -354,6 +357,96 @@ test('a stream link whose author cannot be looked up shows no picture', async ()
 		await card.waitFor();
 		assert.equal(await card.locator('img').count(), 0);
 		assert.equal(await card.locator('button').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('on a phone the channel fits the screen: the message box in view, no bottom bar, no New post', async () => {
+	for (const signedIn of [true, false]) {
+		const { browser, page, errors } = await open({ signedIn, mobile: true });
+		try {
+			await page.goto(`${base}/profile/streamer.test/live`);
+			await page.getByRole('heading', { name: 'Chat' }).waitFor();
+			const field = signedIn
+				? page.getByRole('textbox', { name: 'Chat message' })
+				: page.getByRole('button', { name: 'Sign in to chat' });
+			await field.waitFor();
+			await page.waitForTimeout(300);
+			const inView = async (height) => {
+				const box = await field.boundingBox();
+				assert.ok(
+					box.y > 0 && box.y + box.height <= height,
+					`the field ends at ${box.y + box.height} of ${height}`
+				);
+				return box;
+			};
+			// At the bottom of the window, with nothing to scroll and nothing over it.
+			const box = await inView(844);
+			assert.ok(box.y + box.height > 844 - 40, `the field sits at ${box.y}, not at the bottom`);
+			assert.equal(
+				await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+				0,
+				'the page scrolls'
+			);
+			assert.equal(await page.getByRole('navigation', { name: 'Navigation' }).count(), 0);
+			assert.equal(await page.getByRole('button', { name: 'New post' }).count(), 0);
+			const top = await page.evaluate(
+				([x, y]) => !!document.elementFromPoint(x, y)?.closest('[aria-label="Chat"]'),
+				[box.x + box.width / 2, box.y + box.height / 2]
+			);
+			assert.ok(top, 'something covers the field');
+			if (signedIn)
+				assert.ok(
+					(await field.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))) >= 16,
+					'the field is small enough for a phone to zoom in on it'
+				);
+
+			// The keyboard opens: the window keeps its size, only what can be seen of it shrinks.
+			await page.evaluate(() => {
+				Object.defineProperty(window.visualViewport, 'height', { value: 500, configurable: true });
+				window.visualViewport.dispatchEvent(new Event('resize'));
+			});
+			await page.waitForTimeout(200);
+			await inView(500);
+			// The player stays; the title makes room for the chat.
+			assert.ok(await page.locator('[data-channel] .aspect-video').isVisible());
+			assert.equal(await page.getByRole('heading', { name: 'Streamer live' }).isVisible(), false);
+			await page.evaluate(() => {
+				delete window.visualViewport.height;
+				window.visualViewport.dispatchEvent(new Event('resize'));
+			});
+			await page.waitForTimeout(200);
+			await inView(844);
+			await page.getByRole('heading', { name: 'Streamer live' }).waitFor();
+
+			// The video page keeps the bottom bar, without New post; Live has both.
+			await page.goto(`${base}/profile/streamer.test/video/v1`);
+			await page.getByRole('navigation', { name: 'Navigation' }).waitFor();
+			await page.getByRole('heading', { name: 'Video' }).waitFor();
+			await page.waitForTimeout(300);
+			assert.equal(await page.getByRole('button', { name: 'New post' }).count(), 0);
+			await page.goto(`${base}/live`);
+			await page.getByText('Streamer live').waitFor();
+			assert.equal(await page.getByRole('button', { name: 'New post' }).count(), signedIn ? 1 : 0);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	}
+});
+
+test('on a wide screen the channel is as before: chat beside the player, New post in the sidebar', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/streamer.test/live`);
+		await page.getByRole('heading', { name: 'Chat' }).waitFor();
+		const chat = await page.getByRole('region', { name: 'Chat' }).boundingBox();
+		const player = await page.locator('[data-channel] .aspect-video').boundingBox();
+		assert.ok(chat.x >= player.x + player.width - 1, 'the chat is not beside the player');
+		assert.equal(Math.round(chat.height), 900 - 56);
+		assert.equal(await page.getByRole('button', { name: 'New post' }).count(), 1);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
