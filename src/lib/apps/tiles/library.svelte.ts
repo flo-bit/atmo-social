@@ -35,7 +35,7 @@ export const installs = new TileInstalls({
 
 /** A mini-app's author as the app view answers for this reader: the lookup a tile card makes. */
 export const authorQuery = (did: string) =>
-	query(`tile-author:${session.did ?? ''}:${did}`, () => lookUp(did));
+	query(`tile-author:${session.did ?? ''}:${did}`, () => lookUp(did, 0));
 
 /** Whether an author's mini-app may run. A block or mute made in this session counts at once. */
 export function authorVerdict(data: Profile | undefined): TileVerdict {

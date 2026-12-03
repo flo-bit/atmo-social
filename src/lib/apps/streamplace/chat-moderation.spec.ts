@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Channel } from '@atmo-dev/kit/streamplace';
+import { ApiError } from '#lib/api.js';
 import { moderateChat } from './chat-moderation.js';
 
 vi.mock('#lib/state/session.svelte.js', () => ({
@@ -67,8 +68,11 @@ describe('moderateChat', () => {
 		const chat = moderateChat(channel, lookup);
 		chat.update();
 		await vi.advanceTimersByTimeAsync(300);
+		// Not at once: after a pause.
 		chat.update();
 		await vi.advanceTimersByTimeAsync(300);
+		expect(lookup).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(lookup).toHaveBeenCalledTimes(2);
 		vi.useRealTimers();
 	});
@@ -90,8 +94,7 @@ describe('moderateChat', () => {
 		// A lookup that failed: known as failed, until it is asked again.
 		expect(chat.senders.get('did:plc:a')).toBeNull();
 		down = false;
-		chat.update();
-		await vi.advanceTimersByTimeAsync(300);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(chat.senders.get('did:plc:a')).toBe(a);
 		// An account the app view does not have stays failed.
 		expect(chat.senders.get('did:plc:gone')).toBeNull();
@@ -110,6 +113,86 @@ describe('moderateChat', () => {
 		await vi.advanceTimersByTimeAsync(300);
 		expect(lookup).not.toHaveBeenCalled();
 		expect(chat.senders.size).toBe(0);
+		vi.useRealTimers();
+	});
+
+	it('never runs two checks at once: senders who come meanwhile wait for the first', async () => {
+		vi.useFakeTimers();
+		const { channel } = fakeChannel(['did:plc:a']);
+		let open = 0;
+		let most = 0;
+		const lookup = vi.fn(async (dids: string[]) => {
+			most = Math.max(most, ++open);
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			open--;
+			return new Map(dids.map((did) => [did, { did, viewer: {} } as any]));
+		});
+		const chat = moderateChat(channel, lookup);
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		(channel.authors as Map<string, unknown>).set('did:plc:b', {});
+		chat.update();
+		await vi.advanceTimersByTimeAsync(600);
+		(channel.authors as Map<string, unknown>).set('did:plc:c', {});
+		chat.update();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(most).toBe(1);
+		expect(lookup.mock.calls.map(([dids]) => dids)).toEqual([
+			['did:plc:a'],
+			['did:plc:b', 'did:plc:c']
+		]);
+		expect([...chat.senders.keys()].sort()).toEqual(['did:plc:a', 'did:plc:b', 'did:plc:c']);
+		chat.stop();
+		vi.useRealTimers();
+	});
+
+	it('waits as long as the app view asks after a 429, and keeps waiting longer after failures', async () => {
+		vi.useFakeTimers();
+		const { channel } = fakeChannel(['did:plc:a']);
+		const lookup = vi
+			.fn()
+			.mockRejectedValueOnce(new ApiError('RateLimit', undefined, 429, 20_000))
+			.mockRejectedValueOnce(new Error('down'))
+			.mockRejectedValueOnce(new Error('down'))
+			.mockResolvedValue(new Map());
+		const chat = moderateChat(channel, lookup);
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		expect(lookup).toHaveBeenCalledTimes(1);
+		// New senders do not cut the pause short.
+		(channel.authors as Map<string, unknown>).set('did:plc:b', {});
+		chat.update();
+		await vi.advanceTimersByTimeAsync(19_000);
+		expect(lookup).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(lookup).toHaveBeenCalledTimes(2);
+		// Then longer each time: 10 s, then 20 s.
+		await vi.advanceTimersByTimeAsync(9000);
+		expect(lookup).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(lookup).toHaveBeenCalledTimes(3);
+		await vi.advanceTimersByTimeAsync(19_000);
+		expect(lookup).toHaveBeenCalledTimes(3);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(lookup).toHaveBeenCalledTimes(4);
+		chat.stop();
+		vi.useRealTimers();
+	});
+
+	it('writes nothing once stopped, even when an answer comes later', async () => {
+		vi.useFakeTimers();
+		const { channel, banned } = fakeChannel(['did:plc:a']);
+		const lookup = vi.fn(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			return new Map([['did:plc:a', { did: 'did:plc:a', viewer: { blocking: 'at://x' } } as any]]);
+		});
+		const chat = moderateChat(channel, lookup);
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		chat.stop();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(chat.senders.size).toBe(0);
+		expect(banned).toEqual([]);
 		vi.useRealTimers();
 	});
 });

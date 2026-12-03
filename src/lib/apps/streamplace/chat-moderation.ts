@@ -2,11 +2,18 @@ import type { AppBskyActorDefs } from '@atcute/bluesky';
 import { SvelteMap } from 'svelte/reactivity';
 import type { Channel } from '@atmo-dev/kit/streamplace';
 import { rememberAccount } from '#lib/apps/tiles/accounts.svelte.js';
+import { ApiError } from '#lib/api.js';
 import { session } from '#lib/state/session.svelte.js';
 import { authorsOf, current } from './api.js';
 import { listed, streamVerdict } from './moderation.js';
 
 type Profile = AppBskyActorDefs.ProfileViewDetailed;
+
+/** How long new senders are gathered before they are looked up together. */
+const WINDOW = 300;
+/** The pause after a failed lookup, doubled for each failure in a row, up to `MAX_PAUSE`. */
+const PAUSE = 5_000;
+const MAX_PAUSE = 60_000;
 
 /**
  * Keeps messages from accounts the viewer blocked or muted, and from accounts whose labels
@@ -17,21 +24,36 @@ type Profile = AppBskyActorDefs.ProfileViewDetailed;
 export function moderateChat(channel: Channel, lookup = authorsOf) {
 	/**
 	 * Every sender checked so far: their profile as the app view has it for the viewer, or null
-	 * when it could not be had (asked again with the next authors, and null meanwhile). A sender
+	 * when it could not be had (asked again after a pause, and null meanwhile). A sender
 	 * not in it has not been checked yet: nothing is known of them, they are not cleared.
 	 */
 	const senders = new SvelteMap<string, Profile | null>();
 	const asked = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// One check at a time; authors that arrive meanwhile wait for the next.
+	let checking = false;
+	let stopped = false;
+	// After a failure, nothing is asked before this (the app view's Retry-After, else a pause
+	// that grows with each failure in a row).
+	let pausedUntil = 0;
+	let failures = 0;
+	function schedule(delay = WINDOW) {
+		if (stopped || timer) return;
+		timer = setTimeout(check, Math.max(delay, pausedUntil - Date.now()));
+	}
 	async function check() {
 		timer = undefined;
+		if (checking || stopped) return;
 		const dids = [...channel.authors.keys()].filter(
 			(did) => !asked.has(did) && did !== session.did
 		);
 		if (!dids.length) return;
 		for (const did of dids) asked.add(did);
+		checking = true;
 		try {
 			const found = await lookup(dids);
+			if (stopped) return;
+			failures = 0;
 			for (const did of dids) {
 				const profile = found.get(did);
 				// An account the app view does not have is one nothing can be shown of.
@@ -40,22 +62,39 @@ export function moderateChat(channel: Channel, lookup = authorsOf) {
 				rememberAccount(profile);
 				if (!listed(streamVerdict(current(profile), session.moderation))) channel.banLocally(did);
 			}
-		} catch {
-			// Asked again with the next authors.
+		} catch (error) {
+			if (stopped) return;
+			failures++;
+			const wait =
+				error instanceof ApiError && error.retryAfter
+					? error.retryAfter
+					: Math.min(PAUSE * 2 ** (failures - 1), MAX_PAUSE);
+			pausedUntil = Date.now() + wait;
+			// Asked again after the pause.
 			for (const did of dids) {
 				asked.delete(did);
 				if (!senders.has(did)) senders.set(did, null);
 			}
+		} finally {
+			checking = false;
 		}
+		// Authors that came while this one was out, or those to ask again.
+		if (
+			!stopped &&
+			[...channel.authors.keys()].some((did) => !asked.has(did) && did !== session.did)
+		)
+			schedule();
 	}
 	return {
 		senders: senders as ReadonlyMap<string, Profile | null>,
 		/** New authors are looked up together, a moment after they arrive. */
 		update() {
-			timer ??= setTimeout(check, 300);
+			schedule();
 		},
 		stop() {
+			stopped = true;
 			clearTimeout(timer);
+			timer = undefined;
 		}
 	};
 }
