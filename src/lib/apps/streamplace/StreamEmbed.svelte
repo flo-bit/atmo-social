@@ -15,8 +15,11 @@
 		type VideoView
 	} from '@atmo-dev/kit/streamplace';
 	import { Play, Radio } from '@sketchyicons/svelte';
+	import { session } from '#lib/state/session.svelte.js';
 	import { getExternal } from '../external.js';
+	import { authorsOf, current } from './api.js';
 	import { channelHref, VIDEO, videoHref, type StreamplaceRef } from './links.js';
+	import { nodeSignal, streamCard, streamVerdict, withTimeout } from './moderation.js';
 	import { claimPlayback } from './playback.js';
 
 	let { ref, fallback }: LinkEmbedProps<StreamplaceRef> = $props();
@@ -53,17 +56,19 @@
 		const { actor, rkey } = ref;
 		let current = true;
 		shown = undefined;
+		// A node that does not answer leaves the ordinary link card, not a skeleton.
 		const load = rkey
-			? getVideo(`at://${actor}/${VIDEO}/${rkey}`).then((video): Shown => ({
-					kind: 'video',
-					video
-				}))
-			: getLivestream(actor).then(async (stream): Promise<Shown | null> => {
-					if (!stream) return null;
-					const streams = await getLiveStreamsCached().catch(() => []);
-					const live = streams.find((other) => other.author.did === stream.author.did);
-					return { kind: 'channel', stream, live };
-				});
+			? getVideo(`at://${actor}/${VIDEO}/${rkey}`, { signal: nodeSignal() }).then(
+					(video): Shown => ({ kind: 'video', video })
+				)
+			: getLivestream(actor, { signal: nodeSignal() }).then(
+					async (stream): Promise<Shown | null> => {
+						if (!stream) return null;
+						const streams = await withTimeout(getLiveStreamsCached()).catch(() => []);
+						const live = streams.find((other) => other.author.did === stream.author.did);
+						return { kind: 'channel', stream, live };
+					}
+				);
 		load.then(
 			(result) => current && (shown = result),
 			() => current && (shown = null)
@@ -73,6 +78,27 @@
 
 	$effect(() => {
 		if (playing) return claimPlayback(() => (playing = false));
+	});
+
+	// The streamer as the app view knows them, for the viewer's blocks and mutes and their labels.
+	let profile = $state.raw<Parameters<typeof current>[0] | null>();
+	$effect(() => {
+		const did = shown?.kind === 'video' ? shown.video.author.did : shown?.stream.author.did;
+		profile = undefined;
+		if (!did) return;
+		let alive = true;
+		authorsOf([did]).then(
+			(found) => alive && (profile = found.get(did) ?? null),
+			() => alive && (profile = null)
+		);
+		return () => (alive = false);
+	});
+	let verdict = $derived(profile ? streamVerdict(current(profile), session.moderation) : {});
+	// The post's own media gate counts as much as the account's: a covered post shows no picture.
+	let covered = $derived(!!external?.().covered);
+	let form = $derived(streamCard(verdict, covered));
+	$effect(() => {
+		if (form !== 'card') playing = false;
 	});
 
 	let author = $derived(
@@ -95,9 +121,10 @@
 	);
 	// The stream's own picture, from the Bluesky CDN; the node's live frame waits for a click.
 	let thumb = $derived(
-		(author && blobImage(author.did, record?.thumb, 'feed_fullsize')) || external?.().thumb
+		(author && blobImage(author.did, record?.thumb, 'feed_thumbnail')) || external?.().thumb
 	);
-	let playable = $derived(shown?.kind === 'video' || live);
+	let poster = $derived((author && blobImage(author.did, record?.thumb, 'feed_fullsize')) || thumb);
+	let playable = $derived(form === 'card' && (shown?.kind === 'video' || live));
 	let meta = $derived.by(() => {
 		if (!shown || !author) return '';
 		const name = author.displayName?.trim() || `@${handleOf(author)}`;
@@ -116,8 +143,10 @@
 	let viewers = $derived(shown?.kind === 'channel' ? (shown.live?.viewerCount?.count ?? 0) : 0);
 </script>
 
-<div data-no-nav {@attach inView}>
-	{#if shown && author}
+<div data-no-nav data-stream-embed={shown ? form : undefined} {@attach inView}>
+	{#if shown && author && profile !== undefined && form === 'link'}
+		{@render fallback()}
+	{:else if shown && author && profile !== undefined}
 		<div class="overflow-hidden rounded-ui border line">
 			{#if playable}
 				<div class="relative aspect-video bg-black">
@@ -125,7 +154,7 @@
 						{#if shown.kind === 'video'}
 							<StreamPlayer
 								src={videoPlaylist(shown.video.uri)}
-								poster={thumb}
+								{poster}
 								title={record?.title}
 								bind:volume
 								bind:muted
@@ -134,7 +163,7 @@
 							<StreamPlayer
 								user={author.did}
 								live
-								poster={thumb}
+								{poster}
 								title={record?.title}
 								bind:volume
 								bind:muted
@@ -183,7 +212,9 @@
 						>{record?.title || external?.().title || 'Stream'}</span
 					>
 					<span class="mt-0.5 block truncate text-xs muted"
-						>{meta}{#if shown.kind === 'channel' && !live}&nbsp;· Offline{/if}</span
+						>{meta}{#if shown.kind === 'channel' && !playable}&nbsp;· {live
+								? 'Live'
+								: 'Offline'}{/if}{#if form === 'row' && verdict.cover}&nbsp;· {verdict.cover}{/if}</span
 					>
 				</span>
 			</a>

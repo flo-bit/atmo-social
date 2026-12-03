@@ -1,19 +1,34 @@
 <script lang="ts">
-	import { formatCount, type LivestreamView } from '@atmo-dev/kit/streamplace';
+	import { formatCount, getLivestream, type LivestreamView } from '@atmo-dev/kit/streamplace';
 	import { appEnabled } from '../index.js';
 	import { isLive } from './api.js';
 	import { streamplace } from './index.js';
-	import { channelHref } from './links.js';
+	import { channelHref, LIVESTREAM } from './links.js';
+	import { nodeSignal } from './moderation.js';
 
-	/** On a profile: a link to the account's channel while they are live. */
-	let { did, actor }: { did: string; actor: string } = $props();
+	/**
+	 * On a profile: a link to the account's channel while they are live. Asked only of accounts
+	 * that have streamed (`collections`, from the profile page), and only once that is known.
+	 */
+	let { did, actor, collections }: { did: string; actor: string; collections?: string[] } =
+		$props();
 
+	let streams = $derived(!!collections?.includes(LIVESTREAM));
 	let stream = $state.raw<LivestreamView>();
 	$effect(() => {
 		stream = undefined;
-		if (!appEnabled(streamplace)) return;
+		if (!streams || !appEnabled(streamplace)) return;
 		let current = true;
 		isLive(did)
+			.then(async (found) => {
+				if (found) return found;
+				// The live list stops at 100; past that a stream that has not ended may still be on.
+				const latest = await getLivestream(did, { signal: nodeSignal() });
+				const recent =
+					latest?.record.lastSeenAt &&
+					Date.now() - Date.parse(latest.record.lastSeenAt) < 5 * 60_000;
+				return latest && !latest.record.endedAt && recent ? latest : undefined;
+			})
 			.then((found) => current && (stream = found))
 			.catch(() => {});
 		return () => (current = false);

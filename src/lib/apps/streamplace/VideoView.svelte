@@ -11,6 +11,7 @@
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { profileHref } from '#lib/util/uri.js';
 	import { claimPlayback } from './playback.js';
+	import PlayCover from './PlayCover.svelte';
 
 	let {
 		video,
@@ -39,11 +40,11 @@
 			bind:muted
 		/>
 	{:else}
-		<button
-			type="button"
-			class="grid size-full cursor-pointer place-items-center text-sm text-white/80"
-			onclick={() => (playing = true)}>Play</button
-		>
+		<PlayCover
+			poster={blobImage(video.author.did, video.record.thumb, 'feed_fullsize')}
+			label="Play {video.record.title}"
+			onplay={() => (playing = true)}
+		/>
 	{/if}
 </div>
 <div class="flex items-start gap-3 px-4 py-3">

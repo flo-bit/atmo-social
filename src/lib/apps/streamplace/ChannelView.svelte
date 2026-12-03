@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { blueskyLinkPreview, defaultLinkEmbeds } from '@atmo-dev/kit';
+	import { linkEmbeds } from '#lib/apps/index.js';
 	import {
 		Channel,
 		StreamChat,
@@ -16,8 +17,10 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import { chatViewer, chatWriter } from './api.js';
+	import { moderateChat } from './chat-moderation.js';
 	import { channelHref } from './links.js';
 	import { claimPlayback } from './playback.js';
+	import PlayCover from './PlayCover.svelte';
 
 	let {
 		did,
@@ -27,16 +30,25 @@
 	}: {
 		did: string;
 		profile: { did: string; handle: string; displayName?: string; avatar?: string };
-		/** Whether the live list has them, for the first render. */
-		live: boolean;
+		/** Whether the live list has them, for the first render; unknown when not fresh. */
+		live?: boolean;
 		/** Their latest stream record, if any. */
 		stream: LivestreamView | null;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
 	const channel = new Channel(did, { livestream: stream, live: initial, write: chatWriter });
-	// Channel links in chat open here; everything else as anywhere in the app.
-	const embeds = [streamLinkEmbed({ href: channelHref }), ...defaultLinkEmbeds];
+	// Links in chat look as they do in posts; channel links open here.
+	const embeds = [
+		streamLinkEmbed({ href: channelHref }),
+		...linkEmbeds.filter((embed) => embed.id !== 'streamplace'),
+		...defaultLinkEmbeds
+	];
+	const chatModeration = moderateChat(channel);
+	$effect(() => {
+		void channel.authors.size;
+		chatModeration.update();
+	});
 
 	let playing = $state(true);
 	let volume = $state(1);
@@ -49,6 +61,7 @@
 		const release = claimPlayback(() => (playing = false));
 		return () => {
 			release();
+			chatModeration.stop();
 			channel.close();
 		};
 	});
@@ -84,11 +97,11 @@
 					{/snippet}
 				</StreamPlayer>
 			{:else}
-				<button
-					type="button"
-					class="grid size-full cursor-pointer place-items-center text-sm text-white/80"
-					onclick={() => (playing = true)}>Play</button
-				>
+				<PlayCover
+					{poster}
+					label="Play {record?.title ?? 'stream'}"
+					onplay={() => (playing = true)}
+				/>
 			{/if}
 		</div>
 		<div class="flex items-start gap-3 px-4 py-3">
@@ -102,10 +115,10 @@
 					{#if activity}<span aria-hidden="true">·</span><span>{activity}</span>{/if}
 				</p>
 			</div>
-			<p class="mt-0.5 flex shrink-0 items-center gap-1.5 text-sm muted" role="status">
+			<p class="mt-0.5 flex shrink-0 items-center gap-1.5 text-sm muted">
 				{#if channel.live}
 					<span class="size-2 rounded-full bg-accent-500" aria-hidden="true"></span>
-					<span class="font-medium action">Live</span>
+					<span class="font-medium action" role="status">Live</span>
 					{#if channel.viewers !== null}
 						<span aria-hidden="true">·</span>
 						<span class="tabular-nums"
@@ -113,8 +126,8 @@
 							<span class="max-sm:sr-only">watching</span></span
 						>
 					{/if}
-				{:else if channel.settled || !initial}
-					Offline
+				{:else if channel.settled || initial === false}
+					<span role="status">Offline</span>
 				{/if}
 			</p>
 		</div>
