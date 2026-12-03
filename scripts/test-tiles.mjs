@@ -1,0 +1,426 @@
+// The mini-apps library, install buttons and the Saved tab in a real browser against pnpm dev
+// (BASE_URL overrides :5173). Auth state is injected and every request is mocked: no real
+// account is used, nothing is written anywhere and nothing leaves the machine.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	MODERATION,
+	chess,
+	date,
+	install,
+	maker,
+	me,
+	notes,
+	open,
+	other,
+	pong,
+	recordCid,
+	theirs,
+	tilePost,
+	visit
+} from './fixtures/tiles.mjs';
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const deferred = () => {
+	let resolve;
+	const promise = new Promise((yes) => (resolve = yes));
+	return { promise, resolve };
+};
+const icons = (state) => state.pictures.filter((url) => url.includes('/avatar_thumbnail/'));
+const records = (state) => state.pds.filter((asked) => asked.includes('getRecord'));
+const hidden = { labels: [{ src: MODERATION, uri: other.did, val: '!hide', cts: date }] };
+const button = (scope, installed) =>
+	scope.getByRole('button', { name: installed ? 'Uninstall mini-app' : 'Install mini-app' });
+
+test('a mini-app is installed from a post, shows in the library, opens and is uninstalled', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		const row = page.locator(`[data-post-uri="${tilePost.uri}"]`);
+		await button(row, false).waitFor();
+		// The list of installs was read once, for the button; nothing of the mini-app was.
+		assert.equal(state.listings, 1);
+		assert.deepEqual(state.loader, []);
+		assert.deepEqual(records(state), []);
+
+		// A double click writes one record.
+		await button(row, false).dblclick();
+		await button(row, true).waitFor();
+		await page.getByText('Installed', { exact: true }).waitFor();
+		await wait(300);
+		assert.equal(state.writes.length, 1);
+		const [write] = state.writes;
+		assert.deepEqual(Object.keys(write).sort(), ['collection', 'record', 'repo']);
+		assert.equal(write.repo, me.did);
+		assert.equal(write.collection, 'ing.dasl.install');
+		// The record mu writes: the tile by DID, and its record's CID as it stands now, which
+		// is not the one the post was made with.
+		assert.deepEqual(Object.keys(write.record).sort(), ['$type', 'createdAt', 'subject']);
+		assert.equal(write.record.$type, 'ing.dasl.install');
+		assert.deepEqual(write.record.subject, { uri: pong.uri, cid: pong.cid });
+		assert.notEqual(pong.cid, recordCid(7777));
+		assert.ok(Math.abs(Date.parse(write.record.createdAt) - Date.now()) < 60_000);
+		assert.match(write.record.createdAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+
+		// In the library, under its short name.
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.waitForURL('**/apps');
+		const tile = page.locator('[data-library-tile]');
+		await tile.getByRole('link', { name: 'Open Pong' }).waitFor();
+		assert.equal(await tile.count(), 1);
+		assert.equal((await tile.innerText()).trim(), 'Pong');
+		assert.equal(icons(state).length, 1);
+		assert.equal(state.listings, 1, 'the library reads the list the button read');
+
+		// What it is, without running it.
+		await tile.hover();
+		await tile.getByRole('button', { name: 'About Pong' }).click();
+		const about = page.getByRole('dialog', { name: 'Pong Deluxe Edition' });
+		await about.getByText('The old game, for two thumbs.').waitFor();
+		await about.getByText('@tiles.test').waitFor();
+		assert.equal(await about.locator('img[src*="/feed_thumbnail/"]').count(), 1);
+		await about.getByRole('button', { name: 'Uninstall' }).waitFor();
+		assert.deepEqual(state.loader, [], 'nothing runs before it is opened');
+
+		// Opened: its own page, wide, and it starts.
+		await about.getByRole('link', { name: 'Open' }).click();
+		await page.waitForURL('**/profile/tiles.test/app/pong');
+		await page.getByRole('heading', { name: 'Pong Deluxe Edition' }).waitFor();
+		// The fixture's files are not a mini-app that can run: the player says so once it has
+		// been started, which is what is checked here. Play was not pressed by the test.
+		await page.locator('[data-tile-page]').getByRole('alert').waitFor();
+		assert.ok((await page.locator('main').evaluate((node) => node.clientWidth)) > 700);
+
+		await page.getByRole('button', { name: 'Back' }).click();
+		await page.waitForURL('**/apps');
+
+		// Opened by its address, it waits for Play.
+		await visit(page, '/profile/tiles.test/app/pong');
+		await page.getByRole('button', { name: /^Play mini-app/ }).waitFor();
+		await wait(400);
+		assert.equal(await page.locator('[data-tile-page]').getByRole('alert').count(), 0);
+
+		// Uninstalled from its page: nothing is asked, and it can be undone.
+		const header = page.locator('[data-page-header]');
+		await button(header, true).click();
+		await button(header, false).waitFor();
+		assert.deepEqual(state.deletes, [
+			{ repo: me.did, collection: 'ing.dasl.install', rkey: '3new1' }
+		]);
+		await page.getByRole('button', { name: 'Undo' }).click();
+		await button(header, true).waitFor();
+		await wait(300);
+		assert.equal(state.writes.length, 2);
+		assert.deepEqual(state.writes[1], { ...write, rkey: '3new1' });
+
+		await button(header, true).click();
+		await button(header, false).waitFor();
+		await page.getByRole('button', { name: 'Back' }).click();
+		await page.waitForURL('**/apps');
+		await page.getByText('Install a mini-app with the download button on its card.').waitFor();
+		assert.equal(state.listings, 1);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the button shows the change at once and takes it back when the write fails', async () => {
+	const { browser, page, state, errors } = await open({ installs: [install('3aaa', chess)] });
+	try {
+		const row = page.locator(`[data-post-uri="${tilePost.uri}"]`);
+		await button(row, false).waitFor();
+		assert.equal(await button(row, false).getAttribute('aria-pressed'), 'false');
+		state.writeGate = deferred();
+		state.failWrite = true;
+		await button(row, false).click();
+		// Installed before the server has answered.
+		await button(row, true).waitFor();
+		assert.equal(await button(row, true).getAttribute('aria-pressed'), 'true');
+		// Pressed again meanwhile: nothing more is asked.
+		await button(row, true).click();
+		await wait(200);
+		assert.equal(state.writes.length, 1);
+		assert.deepEqual(state.deletes, []);
+		state.writeGate.resolve();
+		await page.getByText('Could not install. Try again.').waitFor();
+		await button(row, false).waitFor();
+
+		// The same for an uninstall, on the profile's grid, where each card has the button.
+		await visit(page, `/profile/${maker.handle}`);
+		await page.getByRole('radio', { name: 'Mini-apps' }).click();
+		const cards = page.locator('[data-tile-card]');
+		await cards.nth(2).waitFor();
+		assert.deepEqual(
+			await cards.evaluateAll((all) =>
+				all.map((card) => card.querySelector('[data-tile-install]').dataset.tileInstall)
+			),
+			['install', 'installed', 'install']
+		);
+		state.failDelete = true;
+		await button(cards.nth(1), true).click();
+		await page.getByText('Could not uninstall. Try again.').waitFor();
+		await button(cards.nth(1), true).waitFor();
+		assert.equal(state.deletes.length, 1);
+		assert.equal(state.listings, 1);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed out, the button and the library ask for sign-in and nothing is read or written', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: false });
+	try {
+		const row = page.locator(`[data-post-uri="${tilePost.uri}"]`);
+		await button(row, false).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.waitFor();
+		await page.keyboard.press('Escape');
+		await dialog.waitFor({ state: 'detached' });
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.getByText('Sign in to see your mini-apps').waitFor();
+		assert.equal(state.listings, 0);
+		assert.deepEqual(state.writes, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('an installed mini-app whose author was hidden is unavailable, asks for nothing of theirs, and can be uninstalled', async () => {
+	const { browser, page, state, errors } = await open({
+		installs: [
+			install('3aaa', pong, '2026-12-01T10:00:00.000Z'),
+			install('3aab', theirs, '2026-12-02T10:00:00.000Z'),
+			// Installed twice, from two devices: listed once.
+			install('3aac', theirs, '2026-11-02T10:00:00.000Z'),
+			install('3aad', notes, '2026-11-01T10:00:00.000Z')
+		],
+		profiles: { [other.did]: hidden }
+	});
+	try {
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		const tiles = page.locator('[data-library-tile]');
+		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
+		await page.getByRole('link', { name: 'Open Notes' }).waitFor();
+		// Latest installed first.
+		assert.deepEqual(await tiles.evaluateAll((all) => all.map((tile) => tile.innerText.trim())), [
+			'Unavailable',
+			'Pong',
+			'Notes'
+		]);
+		await wait(500);
+		// Neither their record nor a picture of theirs was asked for.
+		assert.ok(!state.pds.some((asked) => asked.includes(encodeURIComponent(other.did))));
+		assert.ok(!state.pictures.some((url) => url.includes(other.did)));
+		assert.equal(await tiles.first().locator('img').count(), 0);
+		assert.equal(await tiles.first().getByRole('link').count(), 0);
+		// The others have their icons: the biggest that is not a mask.
+		assert.equal(icons(state).length, 2);
+		assert.ok(icons(state).every((url) => /bafkreib[a-j]{3}a+@png$/.test(url)));
+
+		await tiles.first().getByRole('button').click();
+		const about = page.getByRole('dialog', { name: 'Mini-app' });
+		await about.getByText('Hidden by moderators').waitFor();
+		assert.equal(await about.getByRole('link', { name: 'Open' }).count(), 0);
+		assert.equal(await about.locator('img').count(), 0);
+		await about.getByRole('button', { name: 'Uninstall' }).click();
+		await about.waitFor({ state: 'detached' });
+		await page.getByText('Uninstalled').waitFor();
+		assert.equal(await tiles.count(), 2);
+		// Every record of it is deleted.
+		assert.deepEqual(state.deletes.map((each) => each.rkey).sort(), ['3aab', '3aac']);
+
+		// On its own page it cannot be started either, and its record is not read.
+		await visit(page, `/profile/${other.handle}/app/synth`);
+		await page.locator('main').getByText('Hidden by moderators').waitFor();
+		await wait(400);
+		assert.equal(await page.getByRole('button', { name: /^Play mini-app/ }).count(), 0);
+		assert.ok(!state.pds.some((asked) => asked.includes(encodeURIComponent(other.did))));
+		assert.deepEqual(state.loader, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the library asks for no record or icon before the author is known, and none when that fails', async () => {
+	const { browser, page, state, errors } = await open({
+		installs: [install('3aaa', pong), install('3aab', theirs, '2026-11-02T10:00:00.000Z')],
+		tilePosts: false
+	});
+	try {
+		state.profileGate = deferred();
+		state.failProfiles = [other.did];
+		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
+		await page.locator('[data-library-tile]').nth(1).waitFor();
+		await wait(600);
+		assert.deepEqual(state.pds, []);
+		assert.deepEqual(state.pictures, []);
+		assert.equal(await page.locator('[data-library-tile] img').count(), 0);
+		state.profileGate.resolve();
+		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
+		await page.getByText('Unavailable').waitFor();
+		await wait(400);
+		assert.equal(records(state).length, 1);
+		assert.equal(icons(state).length, 1);
+		assert.ok(!state.pds.some((asked) => asked.includes(encodeURIComponent(other.did))));
+		// It says why, offers to ask again, and can be uninstalled meanwhile.
+		await page.getByRole('button', { name: /unavailable/ }).click();
+		const about = page.getByRole('dialog', { name: 'Mini-app' });
+		await about.getByText('The author’s account is unavailable.').waitFor();
+		await about.getByRole('button', { name: 'Uninstall' }).waitFor();
+		state.failProfiles = [];
+		await about.getByRole('button', { name: 'Try again' }).click();
+		await page.getByRole('dialog', { name: 'Synth' }).waitFor();
+		assert.deepEqual(state.loader, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('Saved is a tab of the reader’s own profile, and /saved leads there', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		// No entry of its own in the navigation.
+		const rail = page.getByRole('navigation', { name: 'Navigation' });
+		assert.deepEqual(
+			(
+				await rail.locator('a, button').evaluateAll((all) => all.map((item) => item.ariaLabel))
+			).filter((label) => label !== 'Account menu'),
+			[
+				'Home',
+				'Search',
+				'Notifications',
+				'Messages',
+				'Events',
+				'Blog',
+				'Video',
+				'Mini-apps',
+				'Profile',
+				'Settings',
+				'New post'
+			]
+		);
+		// An old link: the reader's profile, on Saved, with its search.
+		await visit(page, '/saved?q=keeping');
+		await page.waitForURL('**/profile/me.test');
+		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
+		assert.equal(await page.getByRole('combobox').inputValue(), 'keeping');
+		await page.locator('article').getByText('A post worth keeping for later.').waitFor();
+		// The redirect took the place of /saved: Back does not land on it again.
+		await page.goBack();
+		await page.locator('[data-home-view] article').first().waitFor();
+		assert.equal(new URL(page.url()).pathname, '/');
+
+		// From the profile: next to Likes, remembered, searched on this device.
+		await page.getByRole('link', { name: 'Profile', exact: true }).click();
+		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
+		assert.deepEqual(
+			await page.getByRole('tab').evaluateAll((all) => all.map((tab) => tab.textContent.trim())),
+			['Posts', 'Replies', 'Media', 'Videos', 'Likes', 'Saved', 'Feeds']
+		);
+		await page.getByRole('tab', { name: 'Saved', selected: true }).waitFor();
+		await page.getByRole('combobox').fill('nothing like this');
+		await page.getByText('No posts found').waitFor();
+		// A search can look through the reader's likes, posts and reposts too.
+		assert.deepEqual(
+			await page
+				.getByRole('group', { name: 'Search in' })
+				.getByRole('radio')
+				.evaluateAll((all) => all.map((item) => item.textContent.trim())),
+			['Saved', 'Likes', 'Posts', 'Reposts']
+		);
+		await page.getByRole('combobox').fill('');
+		await page.locator('article').getByText('A post worth keeping for later.').waitFor();
+		await page.getByRole('group', { name: 'Search in' }).waitFor({ state: 'detached' });
+
+		// Someone else's profile has no such tab.
+		await visit(page, `/profile/${maker.handle}`);
+		await page.getByRole('heading', { name: 'Tiles' }).waitFor();
+		await page.getByRole('tab', { name: 'Posts' }).waitFor();
+		assert.equal(await page.getByRole('tab', { name: 'Saved' }).count(), 0);
+		assert.equal(await page.getByRole('tab', { name: 'Likes' }).count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed out, /saved asks for sign-in', async () => {
+	const { browser, page, errors } = await open({ signedIn: false });
+	try {
+		await visit(page, '/saved');
+		await page.getByText('Sign in to see your saved posts').waitFor();
+		assert.equal(new URL(page.url()).pathname, '/saved');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the sidebar fits a short window by scrolling, and the phone keeps apps in its menu', async () => {
+	const short = await open({ viewport: { width: 1024, height: 480 } });
+	try {
+		const rail = short.page.getByRole('navigation', { name: 'Navigation' });
+		const link = rail.getByRole('link', { name: 'Mini-apps' });
+		// Too short for every entry: it scrolls, and only then.
+		const fits = await rail.evaluate((node) => node.scrollHeight <= node.clientHeight + 1);
+		assert.equal(fits, false);
+		assert.match(await rail.evaluate((node) => getComputedStyle(node).overflowY), /auto|scroll/);
+		await link.scrollIntoViewIfNeeded();
+		await link.click();
+		await short.page.waitForURL('**/apps');
+		await short.page.setViewportSize({ width: 1024, height: 900 });
+		await short.page.waitForFunction(
+			() =>
+				getComputedStyle(document.querySelector('nav[aria-label="Navigation"]')).overflowY ===
+				'visible'
+		);
+		assert.deepEqual(short.errors, []);
+	} finally {
+		await short.browser.close();
+	}
+	const phone = await open({ mobile: true, installs: [install('3aaa', pong)] });
+	try {
+		const { page } = phone;
+		const bar = page.getByRole('navigation', { name: 'Navigation' });
+		assert.deepEqual(
+			await bar.getByRole('link').evaluateAll((links) => links.map((link) => link.ariaLabel)),
+			['Home', 'Notifications', 'Messages', 'Profile']
+		);
+		await page.locator('[data-top-bar]').getByRole('button', { name: 'Menu' }).tap();
+		const menu = page.getByRole('dialog', { name: 'Menu' });
+		await menu.getByRole('link', { name: 'Settings' }).waitFor();
+		assert.equal(await menu.getByRole('link', { name: 'Saved' }).count(), 0);
+		// Every entry is within the drawer, none cut off.
+		const height = await page.evaluate(() => innerHeight);
+		for (const item of await menu.locator('a, button').all()) {
+			const box = await item.boundingBox();
+			assert.ok(box && box.y >= 0 && box.y + box.height <= height, await item.innerText());
+		}
+		await menu.getByRole('link', { name: 'Mini-apps' }).tap();
+		await page.waitForURL('**/apps');
+		// The badge that says what a mini-app is needs no pointer to be found.
+		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
+		await page.getByRole('button', { name: 'About Pong' }).tap();
+		await page.getByRole('dialog', { name: 'Pong Deluxe Edition' }).waitFor();
+		assert.deepEqual(phone.errors, []);
+	} finally {
+		await phone.browser.close();
+	}
+});
+
+test('the page of a mini-app that does not exist says so', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await visit(page, `/profile/${maker.handle}/app/nothing`);
+		await page.getByText('This mini-app no longer exists.').waitFor();
+		assert.equal(await page.locator('[data-page-header] [data-tile-install]').count(), 0);
+		assert.deepEqual(state.loader, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

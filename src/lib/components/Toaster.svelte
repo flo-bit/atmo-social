@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { toasts } from '#lib/state/toast.svelte.js';
+	import { dismissToast, toasts } from '#lib/state/toast.svelte.js';
 </script>
 
 <div
@@ -8,9 +8,19 @@
 >
 	{#each toasts as t (t.id)}
 		<div
-			class="rounded-ui bg-base-950 px-4 py-2.5 text-sm text-base-50 transition duration-150 motion-reduce:transition-none dark:bg-base-50 dark:text-base-950 starting:translate-y-2 starting:opacity-0"
+			class="flex items-center gap-4 rounded-ui bg-base-950 px-4 py-2.5 text-sm text-base-50 transition duration-150 motion-reduce:transition-none dark:bg-base-50 dark:text-base-950 starting:translate-y-2 starting:opacity-0"
 		>
 			{t.text}
+			{#if t.action}
+				<button
+					type="button"
+					class="pointer-events-auto -my-1 cursor-pointer rounded px-1 py-1 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-current"
+					onclick={() => {
+						t.action?.run();
+						dismissToast(t.id);
+					}}>{t.action.label}</button
+				>
+			{/if}
 		</div>
 	{/each}
 </div>

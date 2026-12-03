@@ -6,16 +6,19 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { query } from '#lib/state/query.svelte.js';
 	import { profileState } from '#lib/state/shadow.svelte.js';
-	import { chrome as bars } from '#lib/state/ui.svelte.js';
+	import { chrome as bars, settings } from '#lib/state/ui.svelte.js';
 	import { profileHref } from '#lib/util/uri.js';
+	import { isAppOn } from '../enabled.js';
 	import type { External } from '../external.js';
 	import { tileHost } from './host.js';
-	import { tilePicture, tileVerdict } from './index.js';
+	import TileInstallButton from './TileInstallButton.svelte';
+	import { tilePicture, tiles, tileVerdict } from './index.js';
 
 	let {
 		pointer,
 		external,
 		warning,
+		install = true,
 		noOverride = false,
 		presentation,
 		known,
@@ -25,6 +28,8 @@
 		external: External;
 		/** The post's own media warning. */
 		warning?: string;
+		/** Whether the card has the install button; not where the page has one of its own. */
+		install?: boolean;
 		noOverride?: boolean;
 		/** Where it opens; in place unless given. */
 		presentation?: TilePresentation;
@@ -75,6 +80,12 @@
 	// are covered) the card takes its smaller size. Under a post warning Kit shows a bar in
 	// place of the picture, before and after, so there is nothing to hold.
 	let holding = $derived(!!external.thumb && !author.data && !author.error && !warning);
+	// Kit's player has no place for a button of the app's. Until it has, the install button sits
+	// on the card's last line, and under a mini-app running in place. One over the page covers
+	// it: the button is back when that is closed. Not offered for a mini-app that may not run,
+	// nor with the Mini-apps app switched off, when there is no library to find it in.
+	let installable = $derived(install && verdict.playable && isAppOn(settings.appsOff, tiles));
+	let running = $state(false);
 	const small = new MediaQuery('(width < 40rem)', false);
 	// The bar of a running mini-app stops under the page's own top bar, while that is shown.
 	let header = $state(0);
@@ -90,7 +101,13 @@
 <svelte:window onresize={measure} />
 
 <!-- Links in the player act on release: its bar closes a mini-app over the page before leaving. -->
-<div data-slow-nav class:holding data-tile-holding={holding || undefined}>
+<div
+	data-slow-nav
+	class="relative"
+	class:holding
+	class:installable={installable && !running}
+	data-tile-holding={holding || undefined}
+>
 	<TilePlayer
 		{pointer}
 		{presentation}
@@ -107,9 +124,18 @@
 		warning={verdict.warning}
 		chrome={small.current ? 150 : 80}
 		top={bars.topHidden ? 0 : header}
-		onplay={measure}
+		onplay={() => {
+			measure();
+			running = true;
+		}}
+		onstop={() => (running = false)}
 		host={tileHost}
 	/>
+	{#if installable}
+		<div class={running ? 'mt-1 flex justify-end' : 'absolute right-2 bottom-1'}>
+			<TileInstallButton {pointer} />
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -117,5 +143,9 @@
 	.holding :global([data-tile] button[aria-label^='Play mini-app']) {
 		height: auto;
 		aspect-ratio: 1.91 / 1;
+	}
+	/* The card's last line ends before the install button. */
+	.installable :global([data-tile] > div > div:last-child > span:last-child) {
+		padding-right: 2.25rem;
 	}
 </style>

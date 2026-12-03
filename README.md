@@ -49,7 +49,7 @@ service directly from the browser; there is no server component.
 - Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
 - Direct messages and group chats with reactions, replies, requests and unread counts; see [Chat](#chat)
-- Saved posts, with search across saved, liked, own and reposted posts; appearance, languages, content filters, muted words, muted/blocked accounts
+- Saved posts, in the Saved tab of your profile, with search across saved, liked, own and reposted posts; appearance, languages, content filters, muted words, muted/blocked accounts
 - Moderation labels, mutes, blocks and muted words applied everywhere content is shown; see
   [Replies, quoted posts and cards](#replies-quoted-posts-and-cards)
 
@@ -63,13 +63,13 @@ A device feed with several sources is a mix: up to ten feeds, lists, accounts or
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. Custom pages are switched off for now (`PAGES_ENABLED` in `src/lib/pages/enabled.ts`): nothing links to them and `/pages` shows the not-found page (in the browser; the static host still answers 200, as for every route). Pages already made on a device stay in its storage until **Reset**. Switched on, they are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
 
-Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Search; on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed; Blog (standard.site publications and posts) fills in all three, see [Blog](#blog). Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it, read-only when signed out. On a phone the channel fits the screen: the player on top (two fifths of the room at most), the chat in what is left and its message box at the bottom edge, above the keyboard when that is open (the page takes its height from the visual viewport and is no taller, `fit.ts`); on a phone held on its side the chat stands beside the player; the phone's bottom bar and the New post button are not shown there, as in a conversation; a video plays at `/profile/<actor>/video/<rkey>`, on a phone without the New post button over it. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play. Mini-apps fill in profiles too: see [Mini-apps](#mini-apps).
+Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Messages (after Search for a reader signed out); on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed; Blog (standard.site publications and posts) fills in all three, see [Blog](#blog). Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it, read-only when signed out. On a phone the channel fits the screen: the player on top (two fifths of the room at most), the chat in what is left and its message box at the bottom edge, above the keyboard when that is open (the page takes its height from the visual viewport and is no taller, `fit.ts`); on a phone held on its side the chat stands beside the player; the phone's bottom bar and the New post button are not shown there, as in a conversation; a video plays at `/profile/<actor>/video/<rkey>`, on a phone without the New post button over it. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play. Mini-apps fill in profiles and have a page, the reader's library (`/apps`): see [Mini-apps](#mini-apps).
 
 Custom pages written as code, also switched off, are routes under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
 
 A copy of the signed-in account's whole repository is kept in the browser (`src/lib/state/repo.svelte.ts`): one download from the Hubble mirror in its compact STAR-lite form, read by `src/lib/repo/star-lite.ts`, fetched shortly after the app starts and refreshed in the background when the mirror has a newer revision. `accountRepo(actor)` gives any account's records by collection; other accounts are fetched on demand and held for the session.
 
-**Saved** searches the signed-in account's saved, liked, own and reposted posts on this device, with the same filters as Search (`from:`, `has:`, `since:`, `domain:`, `#tag`, quoted phrases, `-` to exclude). A worker (`src/lib/library/`) keeps a small searchable copy of each post in IndexedDB: likes, posts and reposts are listed from the repository copy, saved posts from the account, and their content is fetched in the background from the public API, most recent first, starting shortly after sign-in. One tab fetches at a time; it waits on a data-saver connection until Saved is opened. Results are shown at once from the copy of each post kept here, then replaced by the posts as they are now, so counts and moderation catch up a moment later; posts that no longer exist drop out. Saved can also exclude media (`-has:media`, `-has:video`), which the network search cannot. Each signed-in account has its own copy, kept while switching between accounts; it is removed when that account signs out, and by Reset. `src/lib/state/library.svelte.ts` is the page's side of it.
+**Saved** is a tab of the reader's own profile, next to Likes (`SavedPosts.svelte`; `/saved` redirects there, with the search an old link carried). It lists the saved posts and searches the signed-in account's saved, liked, own and reposted posts on this device (a search offers the four to look in), with the same filters as Search (`from:`, `has:`, `since:`, `domain:`, `#tag`, quoted phrases, `-` to exclude). A worker (`src/lib/library/`) keeps a small searchable copy of each post in IndexedDB: likes, posts and reposts are listed from the repository copy, saved posts from the account, and their content is fetched in the background from the public API, most recent first, starting shortly after sign-in. One tab fetches at a time; it waits on a data-saver connection until Saved is opened. Results are shown at once from the copy of each post kept here, then replaced by the posts as they are now, so counts and moderation catch up a moment later; posts that no longer exist drop out. Saved can also exclude media (`-has:media`, `-has:video`), which the network search cannot. Each signed-in account has its own copy, kept while switching between accounts; it is removed when that account signs out, and by Reset. `src/lib/state/library.svelte.ts` is the page's side of it.
 
 **Settings → Reset** clears this device’s custom feeds and pages, appearance and other local settings, cached repository/content data, and draft attachments, then reloads Home. It preserves OAuth/sign-in storage and does not change account-synced preferences, posts, or saved draft text. Draft attachments cannot be recovered by this reset. When hosted by Atmo Social Live, the same confirmation also resets saved and unsaved source edits and editor history to the latest app baseline.
 
@@ -99,6 +99,7 @@ pnpm test:notifications # the notifications screens, same way, with a busy fixtu
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
+pnpm test:tiles    # the mini-apps library, install buttons and the Saved tab, same way
 pnpm test:chat     # chat against pnpm dev and a pretend chat service that checks every request
                    # against the lexicons; no real account. About five minutes.
 pnpm build        # static build in build/
@@ -450,8 +451,67 @@ records. Each card is the same player with the same moderation, and opens over t
   already read the account, so its cards are moderated from the start, without a second lookup.
 - Nothing else of a mini-app is fetched before Play.
 
-Not included: posting a mini-app, an apps page, reporting a mini-app, and labels on the tile
-record itself.
+### Installing, and the library
+
+A mini-app can be installed, which keeps it at hand outside the post it came in. An install is
+an `ing.dasl.install` record in the reader's own repository ([Installing Tiles](https://dasl.ing/install.html)),
+the one mu writes, so both apps show the same library:
+
+```json
+{
+	"$type": "ing.dasl.install",
+	"subject": {
+		"uri": "at://did:plc:izttpdp3l6vss5crelt5kcux/ing.dasl.masl/muni-apps-announce",
+		"cid": "bafyreicm2beeameqw6kxk23k2ycbcnxl5nquiomhldr6b6l4sn4n5tmwsi"
+	},
+	"createdAt": "2026-12-03T09:30:00.000Z"
+}
+```
+
+The key is a TID the server makes. `subject.uri` names the tile by DID; `subject.cid` is the
+tile record's CID when it was installed, read from the author's server at that moment (a post
+may point at an older version). Deleting the record uninstalls. The sign-in's
+`transition:generic` covers creating and deleting these records, as it does every other record
+the app writes. mu only runs mini-apps by accounts its own verifiers verified; this app does
+not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVerdict`).
+
+- **One list** (`installs.svelte.ts`, `library.svelte.ts`). The account's install records are
+  read once (`listRecords` on its own server, at most 500), when the first install button or
+  the library is shown to a signed-in reader, and again for another account. Every button and
+  the library read that list; installing and uninstalling edit it in place at once and take
+  the edit back, with a notice, if the server refuses. A record that does not point at a tile
+  by DID is ignored; a tile installed from two devices is listed once and uninstalling deletes
+  every record of it. A second press while one is being written does nothing.
+- **The install button** (`TileInstallButton.svelte`, which takes a tile pointer) is a download
+  icon, and a check in the accent colour once installed; pressing it again uninstalls. It is on
+  the card in a post, on each card of a profile's Mini-apps grid, and in the top bar of a
+  mini-app's own page. Kit's player has no place for a button of the app's: a mini-app running
+  in place has the button under it, and one over the page has it again once closed. Signed out,
+  it opens sign-in. It is left out for a mini-app that may not run, and while the Mini-apps app
+  is switched off.
+- **Uninstalling asks nothing.** The notice that follows offers **Undo**, which writes the same
+  record again under its own key.
+- **The library** (`/apps`, "Mini-apps" in the navigation) shows the installed mini-apps as
+  apps on a phone: icons four across (five where there is room) with the name under each (the
+  manifest's `short_name`, else its `name`), latest installed first. The icon is the biggest
+  bitmap the manifest declares, a monochrome mask only when there is nothing else, through the
+  image CDN. Pressing one opens it; the badge on its corner opens its details: name,
+  screenshot, description, author, and Uninstall and Open.
+- **A mini-app's own page** (`/profile/<actor>/app/<rkey>`) is the same card and player with no
+  post around it, on a wide page, with the install button in its top bar. Opened from the
+  library it starts at once (in Firefox and Safari after the note, the first time); reached any
+  other way it waits for Play. It works for any mini-app, installed or not.
+- **In this order** (`TileView`), for each installed mini-app, and only once its icon is near
+  the screen: the author, as the app view answers for this reader; then, only if their
+  mini-app may run, its record from the author's own server (found through the DID directory);
+  then its icon. A blocked, muted, hidden or labelled author's server is not asked and none of
+  their pictures is, nor those of an author who could not be looked up. Such a mini-app shows
+  as **Unavailable**; its details say why and still offer Uninstall. The same holds on its own
+  page. Under a warning that can be clicked through, the library shows the name without the
+  icon, and the page covers the picture as a card in a post does.
+- Nothing of a mini-app runs before it is opened, and it stops when the page changes.
+
+Not included: posting a mini-app, reporting a mini-app, and labels on the tile record itself.
 
 ## Notifications
 

@@ -6,14 +6,16 @@ import type { AtmoApp } from '../types.js';
 import { tileLine } from './line.js';
 
 /**
- * The mini-apps an account has published, on its profile, and a mini-app named by a line of
- * an article (its at-URI alone on the line).
+ * The mini-apps an account has published, on its profile; a mini-app named by a line of an
+ * article (its at-URI alone on the line); and the reader's own library.
  */
 export const tiles: AtmoApp = {
 	id: 'tiles',
+	// The reader's own: the mini-apps they installed (`library.ts`).
+	page: '/apps',
 	label: 'Mini-apps',
 	icon: Blocks,
-	description: 'Small apps and games an account has published, on its profile.',
+	description: 'Small apps and games: the ones you installed, and an account’s own on its profile.',
 	linkEmbeds: [tileLine],
 	profile: {
 		collections: [TILE_COLLECTION],
@@ -34,42 +36,50 @@ type Resource = {
 	src?: { ref?: { $link?: string }; mimeType?: string };
 	'content-type'?: string;
 };
-type Manifest = {
+export type Manifest = {
 	name?: unknown;
+	short_name?: unknown;
 	description?: unknown;
 	icons?: unknown;
 	screenshots?: unknown;
 	resources?: Record<string, Resource>;
 };
-type TileRecord = { $type?: string; tile?: Manifest };
+export type TileRecord = { $type?: string; tile?: Manifest };
 
 const CID = /^b[a-z2-7]{50,120}$/;
 
-function line(value: unknown, max: number) {
+export function line(value: unknown, max: number) {
 	if (typeof value !== 'string') return undefined;
 	const text = value.replace(/\s+/g, ' ').trim();
 	return text ? (text.length > max ? `${text.slice(0, max - 1)}…` : text) : undefined;
 }
 
-/**
- * The blob of a tile's picture: its first screenshot, else its first icon, as Kit's
- * `loadTileCard` chooses it. Only a bitmap among the tile's own files counts.
- */
-function pictureCid(tile: Manifest) {
+/** The blob of a picture among a tile's own files, by its path in the manifest. Only a bitmap counts. */
+export function bitmapCid(tile: Manifest, src: unknown) {
 	const resources = tile.resources;
 	if (!resources || typeof resources !== 'object') return undefined;
+	if (typeof src !== 'string' || src.length > 512) return undefined;
+	const path = src.startsWith('/') ? src : `/${src.replace(/^\.\//, '')}`;
+	if (!Object.hasOwn(resources, path)) return undefined;
+	const resource = resources[path];
+	const cid = resource?.src?.ref?.$link;
+	const type = [resource?.['content-type'], resource?.src?.mimeType].find(
+		(value) => typeof value === 'string' && value.startsWith('image/')
+	);
+	return typeof cid === 'string' && CID.test(cid) && type && type !== 'image/svg+xml'
+		? cid
+		: undefined;
+}
+
+/**
+ * The blob of a tile's picture: its first screenshot, else its first icon, as Kit's
+ * `loadTileCard` chooses it.
+ */
+function pictureCid(tile: Manifest) {
 	for (const list of [tile.screenshots, tile.icons])
 		for (const item of Array.isArray(list) ? list : []) {
-			const src = (item as { src?: unknown } | null)?.src;
-			if (typeof src !== 'string' || src.length > 512) continue;
-			const path = src.startsWith('/') ? src : `/${src.replace(/^\.\//, '')}`;
-			if (!Object.hasOwn(resources, path)) continue;
-			const resource = resources[path];
-			const cid = resource?.src?.ref?.$link;
-			const type = [resource?.['content-type'], resource?.src?.mimeType].find(
-				(value) => typeof value === 'string' && value.startsWith('image/')
-			);
-			if (typeof cid === 'string' && CID.test(cid) && type && type !== 'image/svg+xml') return cid;
+			const cid = bitmapCid(tile, (item as { src?: unknown } | null)?.src);
+			if (cid) return cid;
 		}
 }
 
