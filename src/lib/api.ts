@@ -8,6 +8,7 @@ import type {
 } from '@atcute/lexicons/validations';
 import type {} from '@atcute/bluesky';
 import type {} from '@atcute/atproto';
+import { parseRetryAfter } from './chat/poller.js';
 
 export const APPVIEW = 'did:web:api.bsky.app#bsky_appview';
 export const CHAT = 'did:web:api.bsky.chat#bsky_chat';
@@ -26,7 +27,9 @@ export class ApiError extends Error {
 	constructor(
 		public error: string,
 		message: string | undefined,
-		public status: number
+		public status: number,
+		/** How long the server asks to be left alone, in milliseconds. */
+		public retryAfter?: number
 	) {
 		super(message || error);
 	}
@@ -98,6 +101,18 @@ function pick(nsid: string): Client {
 	return clients.appview;
 }
 
+const failure = (res: {
+	data: { error: string; message?: string };
+	status: number;
+	headers: Headers;
+}) =>
+	new ApiError(
+		res.data.error,
+		res.data.message,
+		res.status,
+		res.status === 429 ? (parseRetryAfter(res.headers) ?? 30_000) : undefined
+	);
+
 type Options = { signal?: AbortSignal; proxy?: `${string}#${string}` };
 
 export async function get<K extends keyof XRPCQueries & string>(
@@ -113,7 +128,7 @@ export async function get<K extends keyof XRPCQueries & string>(
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
 	// Never hand one account's data to screens and caches that now belong to another.
 	sameAccount(started);
-	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
+	if (!res.ok) throw failure(res);
 	return res.data as QueryOutput<K>;
 }
 
@@ -137,7 +152,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 		as: 'blob'
 	});
 	sameAccount(started);
-	if (!res.ok) throw new ApiError(res.data.error, res.data.message, res.status);
+	if (!res.ok) throw failure(res);
 	const body = res.data as Blob;
 	return (body.size ? JSON.parse(await body.text()) : undefined) as ProcedureOutput<K>;
 }

@@ -63,15 +63,30 @@
 	const toBottom = () => {
 		scrollTo({ top: root().scrollHeight });
 		unseen = 0;
+		atBottom = true;
+		chat.attending = document.hasFocus();
 	};
 	let atBottom = true;
+	// Messages count as read only while they are looked at: the view at its newest message,
+	// in a window that has focus.
+	const attend = () => (chat.attending = atBottom && document.hasFocus());
 	$effect(() => {
 		const scroll = () => {
 			atBottom = nearBottom();
 			if (atBottom) unseen = 0;
+			attend();
 		};
 		addEventListener('scroll', scroll, { passive: true });
-		return () => removeEventListener('scroll', scroll);
+		// Back in the window: what arrived at the end of the view meanwhile is now looked at.
+		const focus = () => (atBottom ? toBottom() : attend());
+		addEventListener('focus', focus);
+		addEventListener('blur', attend);
+		return () => {
+			removeEventListener('scroll', scroll);
+			removeEventListener('focus', focus);
+			removeEventListener('blur', attend);
+			chat.attending = false;
+		};
 	});
 
 	// Open: this conversation is followed closely, and counts as read while it is on screen.
@@ -83,6 +98,7 @@
 			chat.wake();
 			void chat.load(id);
 			atBottom = true;
+			attend();
 			unseen = 0;
 			replyTo = undefined;
 		});
@@ -118,7 +134,8 @@
 		lastId = id;
 		if (!last) return;
 		const mine = last.sender?.did === session.did;
-		if (first || mine || atBottom) void tick().then(toBottom);
+		// Arriving in a window without focus, they are announced too: nothing was seen.
+		if (first || mine || (atBottom && chat.attending)) void tick().then(toBottom);
 		else if (isMessage(last)) unseen++;
 	});
 	// The router resets scroll after a navigation; a cached conversation is already rendered
@@ -268,6 +285,8 @@
 						{message}
 						author={thread.profiles.get(message.sender.did)}
 						group={!!group}
+						{request}
+						profiles={thread.profiles}
 						first={!sameAsPrevious}
 						last={!sameAsNext}
 						canReact={!locked && !request}

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	adjustCount,
-	counted,
 	mergeFetched,
 	mergeLatest,
 	reduceConvo,
@@ -79,25 +77,6 @@ describe('unread counts from the log', () => {
 		const start = convo('a', '05', { unreadCount: 1 });
 		expect(reduceConvo(start, event('ReadMessage', 'a', '04'), ctx).convo).toBe(start);
 	});
-
-	it('the navigation counts conversations that are accepted, not muted and unread', () => {
-		expect(counted(convo('a', '1', { unreadCount: 3 }))).toBe(true);
-		expect(counted(convo('a', '1', { unreadCount: 3, muted: true }))).toBe(false);
-		expect(counted(convo('a', '1', { unreadCount: 3, status: 'request' }))).toBe(false);
-		expect(counted(convo('a', '1'))).toBe(false);
-		const locked = { $type: `${T}groupConvo`, lockStatus: 'locked' } as Convo['kind'];
-		expect(counted(convo('a', '1', { unreadCount: 3, kind: locked }))).toBe(false);
-		const unread = convo('a', '1', { unreadCount: 2 });
-		const read = convo('a', '2');
-		expect(adjustCount(3, unread, read)).toBe(2);
-		expect(adjustCount(3, read, unread)).toBe(4);
-		// A second message in a conversation already unread does not add to it.
-		expect(adjustCount(3, unread, { ...unread, unreadCount: 3 })).toBe(3);
-		expect(adjustCount(1, unread, null)).toBe(0);
-		expect(adjustCount(0, unread, read)).toBe(0);
-		// 100 means "more than 99".
-		expect(adjustCount(100, unread, read)).toBe(100);
-	});
 });
 
 describe('conversation lists from the log', () => {
@@ -139,6 +118,15 @@ describe('conversation lists from the log', () => {
 		const out = reduceLists(lists(), [event('AcceptConvo', 'r', '10')], ctx);
 		expect(out.request).toEqual([]);
 		expect(out.accepted[0]).toMatchObject({ id: 'r', status: 'accepted' });
+	});
+
+	it('an old leave does not remove a group the viewer has since rejoined', () => {
+		const start = lists();
+		const out = reduceLists(start, [event('LeaveConvo', 'a', '02')], ctx);
+		expect(out.accepted).toBe(start.accepted);
+		expect(
+			reduceConvo(start.accepted[0], event('LeaveConvo', 'a', '03'), ctx).convo
+		).not.toBeNull();
 	});
 
 	it('drops a conversation the viewer left or was removed from', () => {
@@ -244,12 +232,19 @@ describe('one conversation’s messages from the log', () => {
 });
 
 describe('fetched pages next to what is held', () => {
-	it('a response older than the log does not bring an unread count back', () => {
+	it('a response on its way while the log changed a conversation does not undo that', () => {
 		const held = [convo('a', '09')];
 		const stale = [convo('a', '07', { unreadCount: 2 }), convo('b', '03')];
-		const out = mergeFetched(held, stale);
+		const out = mergeFetched(held, stale, new Set(), undefined, new Set(['a']));
 		expect(out[0]).toBe(held[0]);
 		expect(out[1].id).toBe('b');
+	});
+
+	it('otherwise the server’s page is taken as it is, whatever the revisions say', () => {
+		// The resync must be able to repair a list the log got wrong.
+		const held = [convo('a', '09', { unreadCount: 0 })];
+		const page = [convo('a', '07', { unreadCount: 2 })];
+		expect(mergeFetched(held, page)[0]).toBe(page[0]);
 	});
 
 	it('a conversation whose read is still being sent stays read', () => {
@@ -260,7 +255,7 @@ describe('fetched pages next to what is held', () => {
 	it('a conversation that changed list locally is not put back', () => {
 		const held = [convo('r', '09', { status: 'accepted' })];
 		const stale = [convo('r', '07', { status: 'request' })];
-		expect(mergeFetched(held, stale, new Set(), 'request')).toEqual([]);
+		expect(mergeFetched(held, stale, new Set(), 'request', new Set(['r']))).toEqual([]);
 	});
 
 	it('the newest messages join an earlier visit’s, dropping what was deleted meanwhile', () => {

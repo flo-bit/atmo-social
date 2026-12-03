@@ -7,7 +7,7 @@ import {
 import { goto } from '$app/navigation';
 import { AccountSwitchError } from '@svelte-atproto/oauth/browser';
 import { auth } from '../atproto.js';
-import { clearChat, hasUnsentMessages, startChat } from '../chat.js';
+import { chat, clearChat, hasUnsentMessages, startChat } from '../chat.js';
 import { clearPublications, publications } from './publications.svelte.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
@@ -53,7 +53,6 @@ class Session {
 	labelDefs = $state.raw<Record<string, InterpretedLabelMapping>>({});
 	labelerViews = $state.raw<any[]>([]);
 	unreadNotifications = $state(0);
-	unreadMessages = $state(0);
 	loginOpen = $state(false);
 	/** Other accounts signed in on this device. */
 	accounts = $state.raw<Account[]>([]);
@@ -63,6 +62,10 @@ class Session {
 	#started = false;
 	#timer: ReturnType<typeof setInterval> | undefined;
 
+	/** Chats with something unread. The chat store's count: there is no second one. */
+	get unreadMessages() {
+		return chat.unread;
+	}
 	get signedIn() {
 		return this.did !== null;
 	}
@@ -125,7 +128,7 @@ class Session {
 		const labelers = persisted('session:labelers')?.data as any[] | undefined;
 		this.labelerViews = labelers ?? [];
 		this.labelDefs = labelers ? (interpretLabelerDefinitions(labelers as any) as any) : {};
-		this.unreadNotifications = this.unreadMessages = 0;
+		this.unreadNotifications = 0;
 		setLabelers(this.prefs.labelers);
 		this.ready = true;
 	}

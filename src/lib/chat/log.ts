@@ -2,7 +2,6 @@ import {
 	DELETED,
 	MESSAGE,
 	eventKind,
-	isLocked,
 	isMessage,
 	type ChatProfile,
 	type Convo,
@@ -66,8 +65,10 @@ export function reduceConvo(
 	ctx: Context
 ): { convo: Convo | null; reread?: boolean; moved?: boolean } {
 	const kind = eventKind(event);
-	if (kind === 'LeaveConvo') return { convo: null };
+	// An event no newer than the conversation is part of it already; that goes for an old
+	// leave too, when the viewer has since come back.
 	if (event.convoId !== convo.id || event.rev <= convo.rev) return { convo };
+	if (kind === 'LeaveConvo') return { convo: null };
 	const next = { ...convo, rev: event.rev };
 	const message = event.message;
 	switch (kind) {
@@ -208,21 +209,23 @@ export function reduceMessages(
 }
 
 /**
- * A freshly fetched page of conversations put next to what is held. A held conversation
- * with a newer revision is kept, so a slow response cannot undo what the log already
- * applied, and one whose read is still on its way to the server stays read.
+ * A freshly fetched page of conversations put next to what is held. The page is what the
+ * server says and is taken as it is, with two exceptions: a conversation the log changed
+ * while the page was on its way keeps that change (`touched`), and one whose read is still
+ * on its way to the server stays read. Revisions are not compared here, so a refetch also
+ * repairs anything the log left out.
  */
 export function mergeFetched(
 	held: Convo[],
 	fetched: Convo[],
 	reading: ReadonlySet<string> = new Set(),
-	status?: string
+	status?: string,
+	touched: ReadonlySet<string> = new Set()
 ): Convo[] {
 	const known = new Map(held.map((c) => [c.id, c]));
 	return fetched
 		.map((convo) => {
-			const local = known.get(convo.id);
-			const next = local && local.rev > convo.rev ? local : convo;
+			const next = (touched.has(convo.id) && known.get(convo.id)) || convo;
 			return reading.has(next.id) && next.unreadCount ? { ...next, unreadCount: 0 } : next;
 		})
 		.filter((convo) => !status || (convo.status ?? 'accepted') === status);
@@ -269,21 +272,4 @@ export function mergeLatest(
 	// Older history stays, and so does anything that arrived after the page was read.
 	const kept = held.filter((m) => m.sentAt < from || m.sentAt > to || ids.has(m.id));
 	return { messages: sortMessages([...kept, ...fresh]), replaced: false };
-}
-
-/**
- * The number in the navigation counts conversations, not messages: those accepted, not
- * muted or locked, with something unread. Moves the count by what one conversation changed, so the
- * badge follows at once; the server's own count replaces it a moment later.
- */
-export const counted = (convo: Convo | null | undefined) =>
-	!!convo &&
-	convo.status === 'accepted' &&
-	!convo.muted &&
-	!isLocked(convo) &&
-	convo.unreadCount > 0;
-export function adjustCount(count: number, before: Convo | null | undefined, after: Convo | null) {
-	// 100 stands for "more than 99" and is not a number to count down from.
-	if (count >= 100) return count;
-	return Math.max(0, count + Number(counted(after)) - Number(counted(before)));
 }

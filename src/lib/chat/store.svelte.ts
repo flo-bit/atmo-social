@@ -1,10 +1,10 @@
 import { errorMessage, get, post } from '../api.js';
-import { MessageOutbox } from '../state/message-outbox.svelte.js';
+import { MessageOutbox, findDelivered } from '../state/message-outbox.svelte.js';
 import { Pager, pager } from '../state/pager.svelte.js';
 import { session } from '../state/session.svelte.js';
 import { toast } from '../state/toast.svelte.js';
+import { LogFeed } from './feed.js';
 import {
-	adjustCount,
 	mergeFetched,
 	mergeLatest,
 	reduceConvo,
@@ -14,9 +14,11 @@ import {
 } from './log.js';
 import { Poller } from './poller.js';
 import { Reactions } from './reactions.svelte.js';
+import { Tabs } from './tabs.js';
 import {
 	MESSAGE,
 	eventKind,
+	isLocked,
 	type ChatProfile,
 	type Convo,
 	type LogEvent,
@@ -25,25 +27,26 @@ import {
 
 type Status = 'accepted' | 'request';
 
-/** How often the log is read, by what is on screen. */
-const PACE = { convo: 3000, list: 5000, elsewhere: 30_000 };
+/**
+ * How often the log is read, by what is on screen: the official app's pace. A hidden tab
+ * does not read it at all.
+ */
+export const PACE = { convo: 4000, list: 30_000, elsewhere: 60_000 };
 /** After this long without a poll, lists and the open conversation are read afresh. */
 const GAP = 120_000;
-const COUNT_EVERY = 60_000;
+/**
+ * And this often regardless, while showing: the log is trusted to be complete and its
+ * revisions to sort as text, and if either is ever untrue this is what shows it.
+ */
+export const RESYNC_EVERY = 300_000;
 const READ_ATTEMPTS = 5;
-/** Events after which the server's unread counts are asked for again. */
-const COUNTED = [
-	'CreateMessage',
-	'ReadMessage',
-	'ReadConvo',
-	'AcceptConvo',
-	'LeaveConvo',
-	'BeginConvo',
-	'MuteConvo',
-	'UnmuteConvo',
-	'IncomingJoinRequest',
-	'ReadJoinRequests'
-];
+
+/**
+ * What the navigation counts: conversations, not messages. Accepted, not muted or locked,
+ * with something unread, among those loaded.
+ */
+export const countUnread = (convos: readonly Convo[]) =>
+	convos.filter((c) => c.unreadCount > 0 && !c.muted && !isLocked(c)).length;
 
 /** One conversation's messages, kept while the app runs. */
 export class Thread {
@@ -74,36 +77,68 @@ export class Thread {
 }
 
 class ChatStore {
-	/** Conversations with something unread, as the navigation shows them. */
-	requestCount = $state(0);
 	online = $state(true);
+	/** Paces and the resync interval; changed only by tests, to keep them short. */
+	pace = { ...PACE };
+	resyncEvery = RESYNC_EVERY;
 	/** The conversation on screen. */
 	openId = $state<string | null>(null);
 	/** Whether the conversation list is on screen. */
 	listOpen = $state(false);
-	#visible = true;
-	#cursor: string | undefined;
+	/**
+	 * Whether the open conversation is being looked at: scrolled to its newest message, in a
+	 * window that has focus. Set by the conversation's page.
+	 */
+	attending = $state(false);
+	#visible = $state(true);
+	/** The two lists of the account being followed. */
+	#held = $state.raw<{ accepted: Pager<Convo>; request: Pager<Convo> } | null>(null);
+	/** The server's counts, shown only until the lists have loaded. */
+	#server = $state.raw({ accepted: 0, request: 0 });
 	#owner: string | null = null;
 	#threads = new Map<string, Thread>();
 	#loading = new Map<string, Promise<void>>();
 	#outboxes = new Map<string, MessageOutbox>();
 	/** Reads shown here that the server has not confirmed. */
 	#reads = new Map<string, { attempts: number; busy: boolean }>();
+	/** Conversations the log changed since each list was last asked for. */
+	#touched = { accepted: new Set<string>(), request: new Set<string>() };
 	#lastPoll = 0;
-	#lastCount = 0;
-	#countTimer: ReturnType<typeof setTimeout> | undefined;
+	#startedAt = 0;
+	/** Catching up on a log that moved on while nothing was read. */
+	#behind = false;
+	#lastSync = 0;
 	#listTimer: ReturnType<typeof setTimeout> | undefined;
 	#wired = false;
-	#poller = new Poller(
+	#feed = new LogFeed((cursor) =>
+		// An empty cursor is never sent: it could mean "from the beginning".
+		get('chat.bsky.convo.getLog', cursor ? { cursor } : {})
+	);
+	#pace = () =>
+		!this.#visible || !this.online || !session.did
+			? null
+			: this.openId
+				? this.pace.convo
+				: this.listOpen
+					? this.pace.list
+					: this.pace.elsewhere;
+	#poller: Poller = new Poller(
 		() => this.#poll(),
-		() =>
-			!this.#visible || !this.online || !session.did
-				? null
-				: this.openId
-					? PACE.convo
-					: this.listOpen
-						? PACE.list
-						: PACE.elsewhere
+		// The tab that reads the log does so at the pace of the most demanding showing tab.
+		() => (this.#tabs.leading ? this.#tabs.pace(this.#pace()) : this.#pace()),
+		{ minGap: 2000 }
+	);
+	/** One tab reads the log and hands the others what it finds. */
+	#tabs: Tabs = new Tabs(
+		// The reading has just fallen to this tab: it starts at once.
+		() => this.#poller.kick(true),
+		(message) => {
+			if (message.t === 'events') {
+				// Go on from there if the reading falls to this tab.
+				if (message.cursor) this.#feed.cursor = message.cursor;
+				this.apply(message.events as LogEvent[]);
+			} else if (this.#tabs.leading) this.#poller.kick();
+		}
 	);
 
 	readonly reactions = new Reactions(
@@ -122,13 +157,30 @@ class ChatStore {
 		(error) => toast(reactionError(error))
 	);
 
+	/**
+	 * The count in the navigation. One source: the loaded list of chats, which the log keeps
+	 * current. The server's own count stands in only until that list has loaded.
+	 */
+	get unread() {
+		const list = this.#held?.accepted;
+		return list?.loaded ? countUnread(list.items) : this.#server.accepted;
+	}
+	/** Requests with something unread, for the Requests tab. */
+	get requestCount() {
+		const list = this.#held?.request;
+		return list?.loaded ? countUnread(list.items) : this.#server.request;
+	}
+
 	#k = (id: string) => `${session.did}:${id}`;
 	get pendingReads(): ReadonlySet<string> {
 		return new Set(this.#reads.keys());
 	}
-	/** The conversation being read: open, in a tab that is showing. */
+	/**
+	 * The conversation being read: open in a showing tab, at its newest message, in a window
+	 * that has focus. Only then are arriving messages marked read.
+	 */
 	get reading() {
-		return this.#visible ? this.openId : null;
+		return this.#visible && this.attending ? this.openId : null;
 	}
 
 	/** Begin following the signed-in account's chats. Safe to call again. */
@@ -139,10 +191,10 @@ class ChatStore {
 			this.online = navigator.onLine;
 			document.addEventListener('visibilitychange', () => {
 				this.#visible = document.visibilityState === 'visible';
-				if (!this.#visible) return;
-				this.wake();
-				// What arrived while the tab was away has now been seen.
-				if (this.openId) this.read(this.openId);
+				// A hidden tab reads nothing and leaves the reading to one that shows.
+				this.#tabs.want(this.#visible && !!session.did);
+				if (this.#visible) this.wake();
+				else this.#tabs.post({ t: 'pace', id: this.#tabs.id, ms: null });
 			});
 			addEventListener('focus', () => this.wake());
 			addEventListener('online', () => {
@@ -155,7 +207,17 @@ class ChatStore {
 		if (!session.did) return;
 		if (this.#owner !== session.did) {
 			this.#owner = session.did;
-			this.#cursor = undefined;
+			this.#feed.reset();
+			this.#lastSync = this.#startedAt = Date.now();
+			// Kept for as long as the account is followed: the count is read from them.
+			const lists = { accepted: this.pager('accepted'), request: this.pager('request') };
+			for (const list of Object.values(lists)) {
+				list.held++;
+				if (!list.loaded && !list.loading) void list.more();
+			}
+			this.#held = lists;
+			this.#tabs.join(`atmo-social:chat:${session.did}`);
+			this.#tabs.want(this.#visible);
 		}
 		this.#poller.start();
 	}
@@ -163,24 +225,30 @@ class ChatStore {
 	/** Forget everything: another account is about to be shown. */
 	reset() {
 		this.#poller.stop();
-		clearTimeout(this.#countTimer);
+		this.#tabs.leave();
 		clearTimeout(this.#listTimer);
+		for (const list of Object.values(this.#held ?? {})) list.held--;
+		this.#held = null;
+		this.#server = { accepted: 0, request: 0 };
 		this.#threads.clear();
 		this.#loading.clear();
 		this.#outboxes.clear();
 		this.#reads.clear();
+		this.#touched.accepted.clear();
+		this.#touched.request.clear();
 		this.reactions.clear();
-		this.#cursor = undefined;
+		this.#feed.reset();
 		this.#owner = null;
-		this.requestCount = 0;
 		this.openId = null;
 	}
 
 	/** Look for changes now: the tab is back, a screen opened, the connection returned. */
 	wake() {
 		if (!session.did) return;
-		if (!this.#poller.running) this.start();
-		else this.#poller.kick();
+		if (!this.#poller.running) return this.start();
+		this.#poller.kick();
+		// Reading is another tab's: ask it.
+		if (!this.#tabs.leading && this.#visible) this.#tabs.post({ t: 'kick' });
 	}
 
 	// ---- lists ----
@@ -189,10 +257,18 @@ class ChatStore {
 		return pager(`convos:${status}`, () => {
 			const made: Pager<Convo> = new Pager<Convo>(
 				async (cursor) => {
+					const touched = this.#touched[status];
+					if (!cursor) touched.clear();
 					const r = await get('chat.bsky.convo.listConvos', { status, cursor, limit: 30 });
 					return {
-						// A response that is older than what the log already brought does not undo it.
-						items: mergeFetched(cursor ? [] : made.items, r.convos, this.pendingReads, status),
+						// What the log changed while this was on its way is not undone by it.
+						items: mergeFetched(
+							cursor ? [] : made.items,
+							r.convos ?? [],
+							this.pendingReads,
+							status,
+							cursor ? undefined : touched
+						),
 						cursor: r.cursor
 					};
 				},
@@ -218,16 +294,16 @@ class ChatStore {
 		}, 300);
 	}
 
-	/** Apply a change to the lists, moving the navigation count by what it did. */
+	/** Apply a change to the lists. The navigation count follows from them. */
 	#setLists(next: { accepted: Convo[]; request: Convo[] }) {
 		const { accepted, request } = this.#lists();
 		if (!accepted.loaded) return;
 		const before = new Map([...request.items, ...accepted.items].map((c) => [c.id, c]));
-		const after = new Map([...next.request, ...next.accepted].map((c) => [c.id, c]));
-		let count = session.unreadMessages;
-		for (const id of new Set([...before.keys(), ...after.keys()]))
-			count = adjustCount(count, before.get(id), after.get(id) ?? null);
-		session.unreadMessages = count;
+		for (const convo of [...next.request, ...next.accepted])
+			if (before.get(convo.id) !== convo) {
+				this.#touched.accepted.add(convo.id);
+				this.#touched.request.add(convo.id);
+			}
 		if (accepted.items !== next.accepted) accepted.update(() => next.accepted);
 		if (request.loaded && request.items !== next.request) request.update(() => next.request);
 	}
@@ -259,13 +335,16 @@ class ChatStore {
 		}
 	}
 
-	/** A conversation as the server just gave it. */
-	put(convo: Convo) {
+	/**
+	 * A conversation as the server just gave it. `sure` when it was asked for to set things
+	 * right, and is taken whatever its revision.
+	 */
+	put(convo: Convo, sure = false) {
 		const held = this.find(convo.id);
 		const thread = this.#threads.get(this.#k(convo.id));
 		if (!held && this.#lists().accepted.loaded && convo.lastMessage) this.refreshLists();
 		const fresh = (old: Convo) => {
-			if (old.rev > convo.rev) return old;
+			if (!sure && old.rev > convo.rev) return old;
 			return this.#reads.has(convo.id) ? { ...convo, unreadCount: 0 } : convo;
 		};
 		this.patch(convo.id, fresh);
@@ -275,22 +354,13 @@ class ChatStore {
 
 	// ---- unread ----
 
-	/** Ask the server for the counts shown in the navigation and on the Requests tab. */
-	async counts() {
+	/** The server's counts, for the moment before the lists have loaded. */
+	async #counts() {
 		const did = session.did;
 		if (!did) return;
-		clearTimeout(this.#countTimer);
-		this.#lastCount = Date.now();
 		const r = await get('chat.bsky.convo.getUnreadCounts');
 		if (did !== session.did) return;
-		// A read still on its way would be counted as unread.
-		if ([...this.#reads.values()].some((read) => read.busy)) return this.#countSoon();
-		session.unreadMessages = r.unreadAcceptedConvos;
-		this.requestCount = r.unreadRequestConvos ?? 0;
-	}
-	#countSoon(delay = 1200) {
-		clearTimeout(this.#countTimer);
-		this.#countTimer = setTimeout(() => void this.counts().catch(() => {}), delay);
+		this.#server = { accepted: r.unreadAcceptedConvos, request: r.unreadRequestConvos ?? 0 };
 	}
 
 	/**
@@ -318,7 +388,6 @@ class ChatStore {
 			if (did !== session.did) return;
 			this.#reads.delete(id);
 			if (r?.convo) this.put(r.convo);
-			this.#countSoon(300);
 		} catch {
 			if (did !== session.did) return;
 			read.busy = false;
@@ -326,7 +395,6 @@ class ChatStore {
 			if (read.attempts >= READ_ATTEMPTS) {
 				this.#reads.delete(id);
 				this.refreshLists();
-				this.#countSoon();
 			}
 		}
 	}
@@ -337,39 +405,47 @@ class ChatStore {
 		const did = session.did;
 		if (!did) return;
 		const stale = this.#lastPoll > 0 && Date.now() - this.#lastPoll > GAP;
-		if (this.#cursor === undefined) {
-			// The count does not wait for the log, nor fail with it.
-			const counted = this.counts().catch(() => {});
-			const r = await get('chat.bsky.convo.getLog', {});
+		let gap = false;
+		if (this.#tabs.leading) {
+			if (!this.#feed.cursor && !this.#held?.accepted.loaded) void this.#counts().catch(() => {});
+			// One request. More than a page of events comes with the next poll.
+			// Finding a place in the log some time after the things on screen were read (taking
+			// over from another tab, say): what happened in between is not in the log from here
+			// on, so they are read once more. At the start the two happen together.
+			const lost = !this.#feed.cursor && Date.now() - this.#startedAt > 5000;
+			const read = await this.#feed.read(this.#newest());
 			if (did !== session.did) return;
-			this.#cursor = r.cursor ?? '';
-			await counted;
-		} else {
-			// A long absence can span several pages.
-			for (let page = 0; page < 20; page++) {
-				const cursor: string = this.#cursor;
-				const r = await get('chat.bsky.convo.getLog', { cursor });
-				if (did !== session.did) return;
-				const events = ((r.logs ?? []) as LogEvent[])
-					.filter((event) => typeof event.rev === 'string' && event.rev > cursor)
-					.sort((a, b) => (a.rev < b.rev ? -1 : a.rev > b.rev ? 1 : 0));
-				if (!events.length) break;
-				this.#cursor = events[events.length - 1].rev;
-				this.apply(events);
+			gap = read.gap || (lost && !!this.#feed.cursor);
+			if (read.events.length) {
+				this.#tabs.post({ t: 'events', events: read.events, cursor: this.#feed.cursor });
+				this.apply(read.events);
 			}
+			// After an absence there can be more than a page: the rest follows shortly, not at
+			// the regular pace. Otherwise one request per poll.
+			this.#behind = read.events.length > 0 && (stale || this.#behind);
+			if (this.#behind) queueMicrotask(() => this.#poller.kick());
+		} else {
+			// Another tab reads the log; it is told how closely this one wants it followed.
+			this.#tabs.post({ t: 'pace', id: this.#tabs.id, ms: this.#pace() });
 		}
 		this.#lastPoll = Date.now();
 		for (const id of this.#reads.keys()) void this.#sendRead(id);
-		if (stale) this.resync();
-		else if (Date.now() - this.#lastCount > COUNT_EVERY) void this.counts().catch(() => {});
+		if (stale || gap || Date.now() - this.#lastSync > this.resyncEvery) this.resync();
+	}
+
+	/** The newest revision among the conversations held. */
+	#newest() {
+		let max: string | undefined;
+		for (const list of Object.values(this.#held ?? {}))
+			for (const convo of list.items) if (!max || convo.rev > max) max = convo.rev;
+		return max;
 	}
 
 	/** Read the lists and the open conversation again, in case the log left something out. */
 	resync() {
-		const { accepted } = this.#lists();
-		if (accepted.loaded) this.refreshLists();
+		this.#lastSync = Date.now();
+		if (this.#lists().accepted.loaded) this.refreshLists();
 		if (this.openId) void this.load(this.openId);
-		void this.counts().catch(() => {});
 	}
 
 	/** Apply events, from a poll or made here from a response. */
@@ -390,22 +466,26 @@ class ChatStore {
 			if (!mine.length) continue;
 			for (const event of mine) {
 				thread.know(event.relatedProfiles);
-				if (eventKind(event) === 'LeaveConvo') thread.gone = true;
-				if (!thread.convo) continue;
+				if (!thread.convo) {
+					if (eventKind(event) === 'LeaveConvo') thread.gone = true;
+					continue;
+				}
 				const out = reduceConvo(thread.convo, event, ctx);
 				if (out.convo) thread.convo = out.convo;
+				else thread.gone = true;
 				if (out.reread) reread.add(id);
 				if (this.reading === id && eventKind(event) === 'CreateMessage')
 					incoming ||= event.message?.sender?.did !== session.did;
 			}
 			thread.messages = reduceMessages(thread.messages, mine, id);
-			this.#outboxes.get(thread.key)?.reconcile(thread.messages);
+			const outbox = this.#outboxes.get(thread.key);
+			// A send whose answer was lost shows up here; it is not offered for sending again.
+			outbox?.adopt(thread.messages, session.did);
+			outbox?.reconcile(thread.messages);
 		}
 		for (const id of reread) void this.#reread(id);
 		// Read as it arrives, while the conversation is being looked at.
 		if (incoming && this.reading) this.read(this.reading, true);
-		const kinds = new Set(events.map(eventKind));
-		if (COUNTED.some((kind) => kinds.has(kind))) this.#countSoon();
 	}
 
 	async #reread(id: string) {
@@ -465,8 +545,8 @@ class ChatStore {
 				thread.error = '';
 				thread.gone = false;
 				this.#outboxes.get(key)?.reconcile(thread.messages);
-				if (!thread.convo || thread.convo.rev <= info.convo.rev) thread.convo = info.convo;
-				this.put(info.convo);
+				thread.convo = this.#reads.has(id) ? { ...info.convo, unreadCount: 0 } : info.convo;
+				this.put(info.convo, true);
 			})
 			.catch((e) => {
 				if (this.#k(id) === key && !thread.complete) thread.error = errorMessage(e);
@@ -552,7 +632,16 @@ class ChatStore {
 					return sent;
 				},
 				() => session.did === did && this.#outboxes.get(key) === outbox,
-				() => this.online
+				() => this.online,
+				// Before sending again: did the first attempt arrive after all?
+				async (message, taken) => {
+					await get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 }).then((page) => {
+						const thread = this.thread(id);
+						thread.know(page.relatedProfiles);
+						thread.messages = sortMessages([...thread.messages, ...(page.messages as Message[])]);
+					});
+					return findDelivered(this.thread(id).messages, message, did, taken);
+				}
 			);
 			hit = outbox;
 			this.#outboxes.set(key, hit);
@@ -578,7 +667,6 @@ class ChatStore {
 	async accept(id: string) {
 		await post('chat.bsky.convo.acceptConvo', { convoId: id });
 		this.patch(id, (c) => ({ ...c, status: 'accepted' }));
-		this.#countSoon(300);
 	}
 	async mute(id: string, muted: boolean) {
 		const r = await post(muted ? 'chat.bsky.convo.muteConvo' : 'chat.bsky.convo.unmuteConvo', {
@@ -586,13 +674,11 @@ class ChatStore {
 		});
 		this.patch(id, (c) => ({ ...c, muted }));
 		this.put(r.convo);
-		this.#countSoon(300);
 	}
 	async leave(id: string) {
 		await post('chat.bsky.convo.leaveConvo', { convoId: id });
 		this.patch(id, () => null);
 		this.#threads.delete(this.#k(id));
-		this.#countSoon(300);
 	}
 	/** Mark every conversation read. */
 	async readAll(status: Status) {
@@ -605,8 +691,6 @@ class ChatStore {
 		} catch (e) {
 			this.refreshLists();
 			throw e;
-		} finally {
-			this.#countSoon(300);
 		}
 	}
 }
