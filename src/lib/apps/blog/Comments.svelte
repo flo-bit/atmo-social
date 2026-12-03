@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Button } from '@atmo-dev/kit';
-	import PostActions from '#lib/components/post/PostActions.svelte';
+	import { loadInlineReply } from '#lib/components/composer/load.js';
 	import PublicationRow from '#lib/components/post/PublicationRow.svelte';
 	import ThreadTree from '#lib/components/post/ThreadTree.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
@@ -115,16 +115,8 @@
 		{#if announcement}
 			<!-- Set as on the thread page; the rows bring their own space at the sides. -->
 			<div class="-mx-4 mt-2">
-				<div class="border-b line px-4">
-					<PostActions
-						post={announcement}
-						large
-						onreply={reload}
-						replyKey={anchorReplyKey(post.uri)}
-					/>
-				</div>
 				{#if announcement.viewer?.replyDisabled}
-					<!-- The author limited who can reply; the row above says so. -->
+					<p class="border-b line px-4 py-3 text-sm muted">Replies are limited by the author</p>
 				{:else if session.profile}
 					{#if inlineReply.key !== anchorReplyKey(post.uri)}
 						<button
@@ -135,6 +127,16 @@
 							<UserAvatar profile={session.profile} size={32} link={false} />
 							<span class="text-[15px] muted">Write a comment</span>
 						</button>
+					{:else}
+						<div class="border-b line px-4 pb-3" data-no-nav>
+							{#await loadInlineReply() then InlineReply}
+								<InlineReply
+									post={announcement}
+									onpost={reload}
+									onclose={() => (inlineReply.key = null)}
+								/>
+							{/await}
+						</div>
 					{/if}
 				{:else if session.ready && !session.signedIn}
 					<p class="border-b line px-4 py-3 text-sm muted">
