@@ -129,6 +129,50 @@ export const savedPost = post('saved', 'A post worth keeping for later.');
 const picture = (hue) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" width="382" height="200"><rect width="382" height="200" fill="hsl(${hue} 45% 55%)"/><circle cx="290" cy="60" r="34" fill="hsl(${hue} 60% 80%)"/><rect x="40" y="120" width="160" height="26" rx="13" fill="hsl(${hue} 45% 30%)"/></svg>`;
 
+/** A mini-app as apps.atmo.tools lists it. */
+export const storeItem = (record, by, installs, extra = {}) => ({
+	uri: record.uri,
+	cid: record.cid,
+	name: record.value.tile.name,
+	description: record.value.tile.description,
+	categories: ['games'],
+	icon: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${by.did}/${blobCid(1000 + installs)}@webp`,
+	screenshot: `https://cdn.bsky.app/img/feed_thumbnail/plain/${by.did}/${blobCid(installs)}@webp`,
+	author: { did: by.did, handle: by.handle, displayName: `${by.displayName} (store)` },
+	installs,
+	createdAt: date,
+	url: `https://apps.atmo.tools/app/${by.did}/${record.uri.split('/').at(-1)}`,
+	...extra
+});
+/** One the store covers by a label: nothing of its own. */
+export const storeStub = (record, by, installs, labels) => ({
+	uri: record.uri,
+	cid: record.cid,
+	author: { did: by.did, handle: by.handle },
+	installs,
+	createdAt: date,
+	url: `https://apps.atmo.tools/app/${by.did}/${record.uri.split('/').at(-1)}`,
+	labels,
+	covered: true
+});
+export const hidden = tileRecord(maker.did, 'hidden', 5, { name: 'Hidden Gem' });
+export const warned = tileRecord(maker.did, 'warned', 6, { name: 'Warned Thing' });
+export const defaultStore = () => ({
+	listPopular: {
+		'': {
+			apps: [
+				storeItem(pong, maker, 1200),
+				storeItem(theirs, other, 40),
+				storeStub(hidden, maker, 30, ['porn']),
+				storeStub(warned, maker, 20, ['!warn'])
+			],
+			cursor: 'two'
+		},
+		two: { apps: [storeItem(chess, maker, 9)] }
+	},
+	listNew: { '': { apps: [storeItem(notes, maker, 0), storeItem(pong, maker, 1200)] } }
+});
+
 export async function open({
 	mobile = false,
 	scheme = 'dark',
@@ -141,7 +185,9 @@ export async function open({
 	/** Changes to the accounts, by DID: labels, viewer state. */
 	profiles = {},
 	/** Whether the feed has the post that carries a mini-app. */
-	tilePosts = true
+	tilePosts = true,
+	/** apps.atmo.tools' lists, by method name's end (`listPopular`, `listNew`): `{ apps, cursor }` by cursor. */
+	store = defaultStore()
 } = {}) {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({
@@ -173,7 +219,11 @@ export async function open({
 		/** Requests to the image CDN, the makers' server and the loading server. */
 		pictures: [],
 		pds: [],
-		loader: []
+		loader: [],
+		/** What apps.atmo.tools was asked, and whether it answers. */
+		store: { ...store },
+		storeAsked: [],
+		storeDown: false
 	};
 	const json = (route, body, status = 200) =>
 		route.fulfill({
@@ -225,6 +275,18 @@ export async function open({
 			contentType: 'image/svg+xml',
 			body: picture((url.length * 37) % 360)
 		});
+	});
+	await page.route(/^https:\/\/apps\.atmo\.tools\//, (route) => {
+		const url = new URL(route.request().url());
+		state.storeAsked.push({
+			path: url.pathname + url.search,
+			cookie: route.request().headers().cookie ?? null,
+			method: route.request().method()
+		});
+		if (state.storeDown) return json(route, { error: 'RateLimitExceeded' }, 429);
+		const list = state.store[url.pathname.split('.').at(-1)];
+		const page = list?.[url.searchParams.get('cursor') ?? ''];
+		return page ? json(route, page) : json(route, { error: 'InvalidRequest' }, 400);
 	});
 	await page.route(/webtil\.es/, (route) => {
 		state.loader.push(route.request().url());

@@ -15,8 +15,10 @@ import {
 	other,
 	pong,
 	recordCid,
+	storeItem,
 	theirs,
 	tilePost,
+	tileRecord,
 	visit
 } from './fixtures/tiles.mjs';
 
@@ -32,6 +34,8 @@ const hidden = { labels: [{ src: MODERATION, uri: other.did, val: '!hide', cts: 
 /** The reader's own profile, with this search in its address. */
 const ownProfile = (search) => (url) =>
 	url.pathname === '/profile/me.test' && url.search === search;
+const storeRows = (page) => page.locator('[data-store-tile]');
+const shownNames = (page) => page.locator('[data-entry="shown"] a .font-medium').allInnerTexts();
 const button = (scope, installed) =>
 	scope.getByRole('button', { name: installed ? 'Uninstall mini-app' : 'Install mini-app' });
 
@@ -250,7 +254,9 @@ test('signed out, the button and the library ask for sign-in and nothing is read
 		await page.keyboard.press('Escape');
 		await dialog.waitFor({ state: 'detached' });
 		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
-		await page.getByText('Sign in to see your mini-apps').waitFor();
+		// Nothing installed to show: the store's lists, and no Installed tab.
+		await page.getByRole('tab', { name: 'Popular', selected: true }).waitFor();
+		assert.equal(await page.getByRole('tab', { name: 'Installed' }).count(), 0);
 		assert.equal(state.listings, 0);
 		assert.deepEqual(state.writes, []);
 		assert.deepEqual(errors, []);
@@ -584,6 +590,144 @@ test('the page of a mini-app that does not exist says so', async () => {
 		await page.getByText('This mini-app no longer exists.').waitFor();
 		assert.equal(await page.locator('[data-page-header] [data-tile-install]').count(), 0);
 		assert.deepEqual(state.loader, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed out, Popular and New show nothing of a mini-app before its author is known', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: false });
+	try {
+		state.profileGate = deferred();
+		await visit(page, '/apps');
+		await page.getByRole('tab', { name: 'Popular', selected: true }).waitFor();
+		await storeRows(page).first().waitFor();
+		await wait(400);
+		// The authors are being looked up: no name, no picture, no author yet.
+		assert.equal(await page.locator('[data-entry="shown"]').count(), 0);
+		assert.equal(icons(state).length, 0);
+		assert.doesNotMatch(await page.locator('main').innerText(), /Pong|Synth|Tiles|Other/);
+		// One request for the authors that came near together.
+		assert.equal(state.profileBatches.length, 1);
+		assert.deepEqual([...state.profileBatches[0]].sort(), [maker.did, other.did].sort());
+		state.profileGate.resolve();
+		state.profileGate = null;
+
+		await page.locator('[data-entry="shown"]').first().waitFor();
+		assert.deepEqual(await shownNames(page), ['Pong Deluxe Edition', 'Synth']);
+		// Named as the app view names them, not as the store does; counts from the store.
+		const first = storeRows(page).first();
+		assert.match(await first.innerText(), /Tiles\s*· 1\.2K installs/);
+		assert.doesNotMatch(await page.locator('main').innerText(), /\(store\)/);
+		// Adult content signed out: left out; a stub under a warning: covered, without its name.
+		assert.equal(await page.locator(`[data-store-tile*="/hidden"]`).count(), 0);
+		const warned = page.locator(`[data-store-tile*="/warned"]`);
+		assert.equal(await warned.getAttribute('data-entry'), 'covered');
+		assert.match(await warned.innerText(), /Content warning/);
+		assert.doesNotMatch(await warned.innerText(), /Warned Thing/);
+		assert.equal(await warned.locator('img').count(), 0);
+
+		// Show more goes on with the cursor.
+		await page.getByRole('button', { name: 'Show more' }).click();
+		await page.locator('[data-store-tile*="/chess"][data-entry="shown"]').waitFor();
+		assert.equal(await page.getByRole('button', { name: 'Show more' }).count(), 0);
+
+		// New, then Popular again: kept for the session, not asked again.
+		await page.getByRole('tab', { name: 'New' }).click();
+		await page.locator('[data-store-tile*="/notes"][data-entry="shown"]').waitFor();
+		assert.match(await page.locator('[data-store-tile*="/notes"]').innerText(), /0 installs/);
+		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.locator('[data-store-tile*="/chess"]').waitFor();
+		assert.deepEqual(
+			state.storeAsked.map((asked) => asked.path),
+			[
+				'/xrpc/tools.atmo.apps.listPopular?limit=24',
+				'/xrpc/tools.atmo.apps.listPopular?limit=24&cursor=two',
+				'/xrpc/tools.atmo.apps.listNew?limit=24'
+			]
+		);
+		assert.ok(state.storeAsked.every((asked) => asked.method === 'GET' && !asked.cookie));
+
+		// Install asks for sign-in.
+		await button(first, false).click();
+		await page.getByRole('dialog').waitFor();
+		await page.keyboard.press('Escape');
+
+		// Opened: its own page, waiting for Play.
+		await first.getByRole('link').click();
+		await page.waitForURL('**/profile/tiles.test/app/pong');
+		await page.getByRole('button', { name: /^Play mini-app/ }).waitFor();
+		await wait(400);
+		assert.deepEqual(state.loader, []);
+		assert.deepEqual(state.writes, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed in, blocked authors are left out, a failed lookup stays covered, and Install works', async () => {
+	// An author the app view does not answer for: a failed lookup.
+	const gone = {
+		did: 'did:plc:gonegonegonegonegonegone',
+		handle: 'gone.test',
+		displayName: 'Gone'
+	};
+	const lost = tileRecord(gone.did, 'lost', 8, { name: 'Lost Thing' });
+	const { browser, page, state, errors } = await open({
+		profiles: {
+			[other.did]: { viewer: { blocking: `at://${me.did}/app.bsky.graph.block/1` } }
+		},
+		store: {
+			listPopular: {
+				'': {
+					apps: [storeItem(pong, maker, 5), storeItem(theirs, other, 4), storeItem(lost, gone, 3)]
+				}
+			}
+		}
+	});
+	try {
+		await visit(page, '/apps');
+		await page.getByRole('tab', { name: 'Installed', selected: true }).waitFor();
+		await page.getByText('Install a mini-app from Popular or New').waitFor();
+		await page.getByRole('tab', { name: 'Popular' }).click();
+		const row = page.locator('[data-store-tile*="/pong"][data-entry="shown"]');
+		await row.waitFor();
+		const lostRow = page.locator('[data-store-tile*="/lost"]');
+		assert.equal(await lostRow.getAttribute('data-entry'), 'covered');
+		assert.match(await lostRow.innerText(), /The author’s account is unavailable\./);
+		assert.equal(await lostRow.locator('img').count(), 0);
+		assert.doesNotMatch(await page.locator('main').innerText(), /Lost Thing|Synth/);
+		assert.equal(await page.locator('[data-store-tile*="/synth"]').count(), 0);
+		assert.equal(icons(state).filter((url) => !url.includes(maker.did)).length, 0);
+
+		await button(row, false).click();
+		await button(row, true).waitFor();
+		await wait(300);
+		assert.equal(state.writes.length, 1);
+		assert.deepEqual(state.writes[0].record.subject, { uri: pong.uri, cid: pong.cid });
+		await page.getByRole('tab', { name: 'Installed' }).click();
+		await page.getByRole('link', { name: 'Open Pong' }).waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('when apps.atmo.tools is down, Popular says so and the installed ones still show', async () => {
+	const { browser, page, state, errors } = await open({ installs: [install('3aaa', chess)] });
+	try {
+		state.storeDown = true;
+		await visit(page, '/apps');
+		await page.getByRole('link', { name: 'Open Chess' }).waitFor();
+		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.getByText('apps.atmo.tools is not answering right now').waitFor();
+		state.storeDown = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.locator('[data-store-tile*="/pong"][data-entry="shown"]').waitFor();
+		await page.getByRole('tab', { name: 'Installed' }).click();
+		await page.getByRole('link', { name: 'Open Chess' }).waitFor();
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
