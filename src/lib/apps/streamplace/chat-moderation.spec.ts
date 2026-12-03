@@ -22,6 +22,8 @@ vi.mock('./moderation.js', () => ({
 	listed: (verdict: any) => !verdict.hidden && !verdict.muted
 }));
 vi.mock('./api.js', () => ({ authorsOf: vi.fn(), current: (profile: unknown) => profile }));
+const rememberAccount = vi.hoisted(() => vi.fn());
+vi.mock('#lib/apps/tiles/accounts.svelte.js', () => ({ rememberAccount }));
 
 const fakeChannel = (dids: string[]) => {
 	const banned: string[] = [];
@@ -68,6 +70,46 @@ describe('moderateChat', () => {
 		chat.update();
 		await vi.advanceTimersByTimeAsync(300);
 		expect(lookup).toHaveBeenCalledTimes(2);
+		vi.useRealTimers();
+	});
+
+	it('keeps every sender checked, for the mini-app cards in their messages', async () => {
+		vi.useFakeTimers();
+		const { channel } = fakeChannel(['did:plc:a', 'did:plc:gone']);
+		const a = { did: 'did:plc:a', viewer: {} } as any;
+		let down = true;
+		const lookup = vi.fn(async () => {
+			if (down) throw new Error('down');
+			return new Map([['did:plc:a', a]]);
+		});
+		const chat = moderateChat(channel, lookup);
+		// Not checked yet: not there, which is not the same as cleared.
+		expect(chat.senders.has('did:plc:a')).toBe(false);
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		// A lookup that failed: known as failed, until it is asked again.
+		expect(chat.senders.get('did:plc:a')).toBeNull();
+		down = false;
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		expect(chat.senders.get('did:plc:a')).toBe(a);
+		// An account the app view does not have stays failed.
+		expect(chat.senders.get('did:plc:gone')).toBeNull();
+		// A card whose author is a sender does not look them up again.
+		expect(rememberAccount).toHaveBeenCalledWith(a);
+		chat.stop();
+		vi.useRealTimers();
+	});
+
+	it('never checks the viewer, whose own cards need no check', async () => {
+		vi.useFakeTimers();
+		const { channel } = fakeChannel(['did:plc:me']);
+		const lookup = vi.fn(async () => new Map());
+		const chat = moderateChat(channel, lookup);
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		expect(lookup).not.toHaveBeenCalled();
+		expect(chat.senders.size).toBe(0);
 		vi.useRealTimers();
 	});
 });

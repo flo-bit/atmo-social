@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { blueskyLinkPreview } from '@atmo-dev/kit';
-	import { appLinkEmbeds } from '#lib/embeds/index.js';
+	import { RichText, blueskyLinkPreview } from '@atmo-dev/kit';
+	import { chatTileEmbed } from '#lib/apps/tiles/line.js';
+	import { appLinkEmbeds, descriptionLinkEmbeds } from '#lib/embeds/index.js';
 	import {
 		Channel,
 		StreamChat,
@@ -40,12 +41,14 @@
 
 	// svelte-ignore state_referenced_locally
 	const channel = new Channel(did, { livestream: stream, live: initial, write: chatWriter });
-	// Links in chat look as they do in posts; channel links open here.
-	const embeds = [
-		streamLinkEmbed({ href: channelHref }),
-		...appLinkEmbeds.filter((embed) => embed.id !== 'streamplace')
-	];
 	const chatModeration = moderateChat(channel);
+	// Links in chat look as they do in posts; channel links open here. A mini-app is a small
+	// card under the message, which goes by the sender as the chat's moderation checked them.
+	const embeds = [
+		chatTileEmbed(chatModeration.senders),
+		streamLinkEmbed({ href: channelHref }),
+		...appLinkEmbeds.filter((embed) => !['streamplace', 'tile'].includes(embed.id))
+	];
 	$effect(() => {
 		void channel.authors.size;
 		chatModeration.update();
@@ -170,7 +173,16 @@
 			<UserAvatar {profile} size={40} />
 			<div class="min-w-0 flex-1">
 				{#if record?.title}
-					<h2 class="text-[15px] leading-snug font-semibold wrap-anywhere">{record.title}</h2>
+					<!-- A div: a mini-app named in the title is a card, which a heading cannot hold. -->
+					<div role="heading" aria-level="2" class="text-[15px] leading-snug font-semibold">
+						<RichText
+							text={record.title}
+							detectLinks
+							embeds={descriptionLinkEmbeds}
+							by={did}
+							class="leading-snug font-semibold"
+						/>
+					</div>
 				{/if}
 				<p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm muted">
 					<a href={profileHref(profile)} class="truncate hover:underline">{name}</a>

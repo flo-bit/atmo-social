@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { RichText } from '@atmo-dev/kit';
 	import {
 		StreamPlayer,
 		blobImage,
@@ -9,6 +10,7 @@
 		type VideoView
 	} from '@atmo-dev/kit/streamplace';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { descriptionLinkEmbeds } from '#lib/embeds/index.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import { claimPlayback } from './playback.js';
 	import PlayCover from './PlayCover.svelte';
@@ -61,7 +63,14 @@
 			{/if}
 		</p>
 		{#if video.record.description}
-			<p class="mt-3 text-sm wrap-anywhere whitespace-pre-line">{video.record.description}</p>
+			<RichText
+				text={video.record.description}
+				facets={video.record.descriptionFacets}
+				detectLinks
+				embeds={descriptionLinkEmbeds}
+				by={video.author.did}
+				class="mt-3 text-sm"
+			/>
 		{/if}
 	</div>
 </div>

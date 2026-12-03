@@ -417,21 +417,30 @@ guide has the security model). This app adds the pointer, the author and moderat
   at all (third-party storage blocked, an old browser) the card says so.
 
 In a blog post, a line that is nothing but a mini-app's at-URI
-(`at://<did>/ing.dasl.masl/<rkey>`) is shown as its card and plays in place, as on atmo.blog
-(`line.ts`, `TileLine.svelte`; an `AtmoApp` link embed matched with Kit's `matchAtUri`). The
-card is the same player on the same host, with the same moderation as a card in a post.
+(`at://<did>/ing.dasl.masl/<rkey>`) is shown as its card and plays in place, as on atmo.blog.
+In a stream's chat, a video's description and a stream's title, a mini-app's at-URI is a small
+card instead: one row with its picture, name and author, which opens the mini-app over the
+page; the stream keeps playing underneath. A chat message gets a card for each mini-app it
+names, three at most. All of them are Kit's `tileLinkEmbed` (`line.ts`, `TileLink.svelte`;
+an `AtmoApp` link embed matched with Kit's `matchAtUri`), on the same host as a card in a post.
 
-- Only a DID is accepted; a handle, or an at-URI inside a sentence, stays text.
-- atmo.blog reads the card on its server. This app has none, so the reader's browser does,
-  and only when the line comes near the screen. First the author is looked up on the app
-  view. Only if their mini-app may be shown without a warning does the browser ask
-  `plc.directory` (or the `did:web` host) for the author's server, and that server for the
-  one record (Kit's `loadTileCard`); the picture then comes from the image CDN. So a blog
-  post with a mini-app makes the browser contact a server its author chose, which learns
-  the reader's address, once the line is near. The card is kept for the session.
-- A blocked, muted, hidden or labelled author's server is never asked: the card names the
-  author and the reason, with nothing of theirs. The same when the author cannot be looked
-  up. Until the author is known, and when there is no such record, the line stays as written.
+- Only a DID is accepted; a handle stays text, and so does an at-URI inside a sentence of an
+  article.
+- **The card comes from this app's Worker** (`/api/tile-card`, `src/worker/tile-card.ts`), which
+  reads the tile's record with Kit's `loadTileCard` and keeps the answer in Cloudflare's cache;
+  the picture comes from the image CDN. The reader's browser never asks the author's DID host or
+  server for it: in a live chat every viewer would ask the moment a message arrives, and anyone
+  chatting from their own server could log every viewer's address.
+- **Nothing of a mini-app is shown or asked for before the moderation of both the person who
+  wrote the link and the mini-app's author is known** (`accounts.svelte.ts`, Kit's `verdict` with
+  `by`): the chat sender as the chat's own check found them (`moderateChat`), a video's or
+  stream's author, an article's author (already checked before the article shows). Until then an
+  article keeps the line as written, and a chat or description keeps the card's room, empty, so
+  nothing moves when it comes. A lookup that failed, labels that hide, a block or a mute: the
+  link as written. A label that warns: a covered card with the reason and Show. A chat message
+  hidden by the chat's moderation takes its card with it.
+- A mini-app that is gone, a card that could not be had, and (for the small card) a browser that
+  cannot run mini-apps: the link as written.
 - This is for posts written on atmo.blog (Markdown). Posts from other apps (Leaflet, pckt,
   Offprint) have no block that names a mini-app, and none is made up: an at-URI in their text
   stays text.
