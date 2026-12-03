@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseArticleText } from '@atmo-dev/kit/articles-data';
-import { collect, externalBody, hastMarkup, markdownBody } from './body.js';
+import { collect, externalBody, hastMarkup, markdownBody, oversized, texMarkup } from './body.js';
 import { readableElsewhere as readable } from './records.js';
 
 const did = 'did:plc:abc';
@@ -154,6 +154,35 @@ describe('posts written on atmo.blog', () => {
 		expect(Object.values(body.code)[0]).toContain('hljs-keyword');
 		expect(Object.values(body.math)[0]).toContain('katex');
 		expect(body.images).toEqual([cid]);
+	});
+});
+
+describe('formulas', () => {
+	it('render, large ones too', async () => {
+		expect(await texMarkup('x^2', true)).toContain('katex');
+		const matrix = `\\begin{pmatrix}${Array.from({ length: 12 }, () => 'a & b & c').join('\\\\')}\\end{pmatrix}`;
+		expect(await texMarkup(matrix, true)).toContain('katex');
+		expect(await texMarkup('\\rule{5em}{3em}', true)).toContain('katex');
+	});
+
+	it('are shown as their source when they ask for a rule or a space of any size', async () => {
+		for (const tex of [
+			'\\rule{100000em}{100000em}',
+			'\\hspace{90000em}',
+			'x\\kern90000em y',
+			'\\rule{9999999ex}{9999999ex}\\rule{300em}{1em}'
+		])
+			expect(await texMarkup(tex, true), tex).toBeUndefined();
+		// Lengths in other units are cut down by KaTeX itself, and render.
+		const cut = await texMarkup('\\rule{100000pt}{2pt}', true);
+		expect(cut).toContain('katex');
+		expect(oversized(cut!)).toBe(false);
+		// In a post, such a formula has no markup: the reader shows its source.
+		const body = await externalBody(
+			leaflet(text, block('math', { tex: '\\rule{100000em}{100000em}' })),
+			did
+		);
+		expect(body?.math).toEqual({});
 	});
 });
 

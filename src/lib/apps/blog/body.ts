@@ -11,6 +11,7 @@ import {
 } from '@atmo-dev/kit/articles-data';
 import type { RichTextDocument } from '@atmo-dev/kit/richtext';
 import { dimensions, imageKey, intrinsic, type Dimensions } from './images.js';
+import { ELSEWHERE_ONLY } from './left-out.js';
 import { readableElsewhere } from './records.js';
 
 // The text of a post as the reader shows it. atmo.blog prepares the same on its server
@@ -70,17 +71,31 @@ export async function highlightMarkup(value: string, lang: string): Promise<stri
 	}
 }
 
-/** One formula as KaTeX markup; nothing when it cannot be rendered. */
-async function texMarkup(value: string, display: boolean): Promise<string | undefined> {
+/** The largest length, in em, a rendered formula may ask for. Large matrices stay well under. */
+export const MAX_FORMULA_EM = 200;
+
+/**
+ * Whether rendered formula markup asks for more room than any formula needs. KaTeX's
+ * `maxSize` caps lengths given in `pt` or `ex`, but lets `em` through as written
+ * (`\rule{100000em}{100000em}`), so the markup itself is checked.
+ */
+export const oversized = (markup: string) =>
+	[...markup.matchAll(/(\d+(?:\.\d+)?)em/g)].some((match) => Number(match[1]) > MAX_FORMULA_EM);
+
+/** One formula as KaTeX markup; nothing when it cannot be rendered, or asks for too much room. */
+export async function texMarkup(value: string, display: boolean): Promise<string | undefined> {
 	try {
 		const { default: katex } = await import('katex');
-		return katex.renderToString(value, {
+		const markup = katex.renderToString(value, {
 			displayMode: display,
 			throwOnError: false,
 			strict: 'ignore',
 			trust: false,
-			maxExpand: 1000
+			maxExpand: 1000,
+			maxSize: 20
 		});
+		// Shown as its source.
+		return oversized(markup) ? undefined : markup;
 	} catch {
 		// Shown as its source.
 		return undefined;
@@ -158,23 +173,6 @@ export async function markdownBody(article: Article): Promise<MarkdownBody> {
 		images: article.images.map((image) => image.ref.$link)
 	};
 }
-
-/**
- * Blocks that only work on the post's own site: nothing is shown for them here. Raw HTML is
- * among them, since it is the author's site that vouches for it, not this one.
- */
-const ELSEWHERE_ONLY: ReadonlySet<string> = new Set([
-	'html',
-	'htmlEmbed',
-	'unknown',
-	'leaflet.poll',
-	'leaflet.signup',
-	'leaflet.standardSitePost',
-	'leaflet.standardSitePublication',
-	'pckt.gallery',
-	'pckt.noteEmbed',
-	'offprint.component'
-]);
 
 export type ExternalBody = {
 	kind: 'external';

@@ -6,6 +6,7 @@
 	import type { SvelteComponents } from '@standard-reader/renderer-svelte';
 	import type { StandardSiteDocument } from '@standard-reader/renderer-core';
 	import type { Snippet } from 'svelte';
+	import { leftOut } from './left-out.js';
 	import { resolveExternalHref } from './links.js';
 	import {
 		COLUMN_SIZES,
@@ -289,6 +290,13 @@
 	<div class="space-y-5 rounded-lg border p-4 {line}">{@render children()}</div>
 {/snippet}
 
+<!--
+	Blocks that only work on the post's own site, raw HTML among them: explicitly nothing, so
+	that no version of the renderer falls back to drawing them itself (0.5 would run an
+	`htmlEmbed` in a frame with scripts). `left-out.ts` names them.
+-->
+{#snippet nothing()}{/snippet}
+
 <StandardDocument
 	{document}
 	components={{
@@ -321,8 +329,11 @@
 			inlineCode,
 			highlight,
 			link,
-			mention
+			mention,
+			...leftOut.shared(nothing)
 		},
-		leaflet: { separator: horizontalRule, pageEmbed }
+		leaflet: { separator: horizontalRule, pageEmbed, ...leftOut.leaflet(nothing) },
+		pckt: leftOut.pckt(nothing),
+		offprint: leftOut.offprint(nothing)
 	}}
 />
