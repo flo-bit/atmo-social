@@ -158,28 +158,57 @@ describe('posts written on atmo.blog', () => {
 });
 
 describe('formulas', () => {
-	it('render, large ones too', async () => {
-		expect(await texMarkup('x^2', true)).toContain('katex');
-		const matrix = `\\begin{pmatrix}${Array.from({ length: 12 }, () => 'a & b & c').join('\\\\')}\\end{pmatrix}`;
-		expect(await texMarkup(matrix, true)).toContain('katex');
-		expect(await texMarkup('\\rule{5em}{3em}', true)).toContain('katex');
+	it('render, large ones too, and those KaTeX draws with its own wide pictures', async () => {
+		const matrix = `\\begin{pmatrix}${Array.from({ length: 30 }, () => 'a & b & c').join('\\\\')}\\end{pmatrix}`;
+		for (const tex of [
+			'x^2',
+			matrix,
+			'\\rule{5em}{3em}',
+			'\\sqrt{2}',
+			'\\sqrt{x^2+y^2}',
+			'\\xrightarrow{f}',
+			'\\overbrace{abc}',
+			'\\underbrace{abc}',
+			'\\widehat{abc}'
+		]) {
+			const markup = await texMarkup(tex, true);
+			expect(markup, tex).toContain('katex');
+			expect(markup, tex).not.toContain('katex-error');
+		}
 	});
 
-	it('are shown as their source when they ask for a rule or a space of any size', async () => {
+	it('are cut down to size by KaTeX when they ask for a huge rule or space', async () => {
 		for (const tex of [
 			'\\rule{100000em}{100000em}',
 			'\\hspace{90000em}',
 			'x\\kern90000em y',
-			'\\rule{9999999ex}{9999999ex}\\rule{300em}{1em}'
+			'\\rule{1e22em}{1em}',
+			'\\rule{100000pt}{2pt}'
+		]) {
+			const markup = await texMarkup(tex, true);
+			expect(markup, tex).toContain('katex');
+			// No length it draws with is larger than `maxSize`, whatever the source said.
+			const drawn = [...markup!.matchAll(/style="([^"]*)"/g)].flatMap(([, style]) =>
+				[...style.matchAll(/(-?[\d.]+(?:e[+-]?\d+)?)em/gi)].map(([, length]) => Number(length))
+			);
+			expect(Math.max(...drawn.map(Math.abs)), tex).toBeLessThanOrEqual(20);
+		}
+	});
+
+	it('are shown as their source when they ask for a huge negative length, which KaTeX lets through', async () => {
+		for (const tex of [
+			'\\hspace{-90000em}',
+			'x\\kern-90000em y',
+			'\\raisebox{-9000em}{x}',
+			'\\rule[-9000em]{1em}{1em}'
 		])
 			expect(await texMarkup(tex, true), tex).toBeUndefined();
-		// Lengths in other units are cut down by KaTeX itself, and render.
-		const cut = await texMarkup('\\rule{100000pt}{2pt}', true);
-		expect(cut).toContain('katex');
-		expect(oversized(cut!)).toBe(false);
+		expect(oversized('<span style="margin-left:-90000em;"></span>')).toBe(true);
+		expect(oversized('<span style="height:1e22em;"></span>')).toBe(true);
+		expect(oversized('<svg width="400em"></svg><span style="height:3em;"></span>')).toBe(false);
 		// In a post, such a formula has no markup: the reader shows its source.
 		const body = await externalBody(
-			leaflet(text, block('math', { tex: '\\rule{100000em}{100000em}' })),
+			leaflet(text, block('math', { tex: '\\hspace{-90000em}' })),
 			did
 		);
 		expect(body?.math).toEqual({});

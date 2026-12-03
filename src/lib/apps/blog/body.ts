@@ -76,11 +76,17 @@ export const MAX_FORMULA_EM = 200;
 
 /**
  * Whether rendered formula markup asks for more room than any formula needs. KaTeX's
- * `maxSize` caps lengths given in `pt` or `ex`, but lets `em` through as written
- * (`\rule{100000em}{100000em}`), so the markup itself is checked.
+ * `maxSize` caps the lengths an author writes, but only upwards: a negative one
+ * (`\hspace{-90000em}`, `\raisebox{-9000em}{…}`) goes through as written. Only lengths in
+ * `style` attributes are an author's to set; the pictures KaTeX draws roots, arrows and
+ * braces with are 400em wide by its own design, and its copy of the source is not drawn.
  */
-export const oversized = (markup: string) =>
-	[...markup.matchAll(/(\d+(?:\.\d+)?)em/g)].some((match) => Number(match[1]) > MAX_FORMULA_EM);
+export function oversized(markup: string): boolean {
+	for (const [, style] of markup.matchAll(/style="([^"]*)"/g))
+		for (const [, length] of style.matchAll(/(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)em/gi))
+			if (!(Math.abs(Number(length)) <= MAX_FORMULA_EM)) return true;
+	return false;
+}
 
 /** One formula as KaTeX markup; nothing when it cannot be rendered, or asks for too much room. */
 export async function texMarkup(value: string, display: boolean): Promise<string | undefined> {
