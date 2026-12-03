@@ -67,7 +67,12 @@
 				empty="No posts"
 			>
 				{#snippet item(entry)}
-					<PostRow post={entry.post} actor={entry.handle} author={entry.author} />
+					<PostRow
+						post={entry.post}
+						actor={entry.handle}
+						author={entry.author}
+						inline={entry.inline}
+					/>
 				{/snippet}
 			</InfiniteList>
 		{/if}

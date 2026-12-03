@@ -25,10 +25,8 @@
 	let post = $derived(data?.post);
 	let publication = $derived(data?.publication);
 	let site = $derived(post ? hostOf(post.url) : '');
-	/** Made in another app; its own site is where it lives. */
-	let elsewhere = $derived(!!publication?.url);
 	// The author's opt-out and the format decide whether the text is shown at all.
-	let shown = $derived(!!data && showsText(data.post, elsewhere, data.inline));
+	let shown = $derived(!!data && showsText(data.post, data.inline));
 	let text = $derived(
 		data && shown ? query(`blog:body:${data.post.did}/${rkey}`, () => loadBody(data)) : undefined
 	);

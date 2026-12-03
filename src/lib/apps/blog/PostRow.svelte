@@ -2,7 +2,7 @@
 	import { formatArticleDate } from '@atmo-dev/kit/articles-data';
 	import { imageUrl } from './images.js';
 	import { hostOf, readerHref } from './links.js';
-	import { labelGate, opensHere, type BlogPost } from './records.js';
+	import { labelGate, opensHere, type BlogPost, type Inline } from './records.js';
 	import { blogSettings } from './settings.svelte.js';
 
 	// A post in a list: title, opening, where it is from, and its cover beside them.
@@ -11,7 +11,7 @@
 		actor = post.did,
 		author,
 		publication = true,
-		elsewhere = false
+		inline
 	}: {
 		post: BlogPost;
 		/** The author's handle, for a readable address. */
@@ -20,12 +20,12 @@
 		author?: string;
 		/** Name its publication. Off where the list is one publication's. */
 		publication?: boolean;
-		/** Its author has their posts read on their own site. */
-		elsewhere?: boolean;
+		/** The author's say over where their posts are shown, where the list knows it. */
+		inline?: Inline;
 	} = $props();
 
 	let gate = $derived(labelGate(post.labels));
-	let here = $derived(!elsewhere && opensHere(post, blogSettings.open));
+	let here = $derived(opensHere(post, blogSettings.open, inline));
 </script>
 
 {#if gate.action !== 'hide'}
@@ -48,14 +48,20 @@
 					>{post.description}</span
 				>
 			{/if}
-			<span class="mt-2 flex flex-wrap items-center gap-x-1.5 text-[13px] muted">
-				{#if publication}<span class="max-w-[60%] truncate"
+			<span class="mt-2 flex items-center gap-x-1.5 text-[13px] whitespace-nowrap muted">
+				{#if publication}
+					<span class="min-w-0 truncate"
 						>{author && author !== post.publicationName
 							? `${author} in ${post.publicationName}`
 							: post.publicationName}</span
-					><span aria-hidden="true">·</span>{/if}
+					>
+					<span aria-hidden="true">·</span>
+				{/if}
 				<time datetime={post.publishedAt}>{formatArticleDate(post.publishedAt)}</time>
-				{#if !here}<span aria-hidden="true">·</span><span>{hostOf(post.url)} ↗</span>{/if}
+				{#if !here}
+					<span aria-hidden="true">·</span>
+					<span class="min-w-0 truncate">{hostOf(post.url)} ↗</span>
+				{/if}
 			</span>
 		</span>
 		{#if post.cover && gate.action === 'allow'}

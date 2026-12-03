@@ -7,7 +7,7 @@
 	import { findPost } from './api.js';
 	import { imageUrl } from './images.js';
 	import { hostOf, readerHref, type BlogLink } from './links.js';
-	import { labelGate, opensHere, showsText } from './records.js';
+	import { labelGate, opensHere } from './records.js';
 	import { blogSettings } from './settings.svelte.js';
 
 	// A link to a post, shown as the post: cover, publication, title and opening. It opens in
@@ -20,11 +20,7 @@
 	let data = $derived(found.data);
 	let post = $derived(data?.post);
 	let gate = $derived(post ? labelGate(post.labels) : undefined);
-	let here = $derived(
-		!!data &&
-			opensHere(data.post, blogSettings.open) &&
-			showsText(data.post, !!data.publication.url, data.inline)
-	);
+	let here = $derived(!!data && opensHere(data.post, blogSettings.open, data.inline));
 	// In a post, the picture is the card's own: what the person sharing it chose, and what the
 	// post's moderation covers. Elsewhere, the post's cover.
 	let cover = $derived(

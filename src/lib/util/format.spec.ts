@@ -61,6 +61,7 @@ describe('uri', () => {
 		expect(pastedHref(`at://${did}/community.lexicon.calendar.event/3k`)).toBe(
 			`/profile/${enc}/event/3k`
 		);
+		expect(pastedHref(`at://${did}/site.standard.document/3k`)).toBe(`/profile/${enc}/blog/3k`);
 		expect(pastedHref('https://bsky.app/profile/a.test/post/3k')).toBe('/profile/a.test/post/3k');
 		expect(pastedHref('https://deer.social/profile/a.test')).toBe('/profile/a.test');
 		expect(pastedHref(`https://pdsls.dev/at://${did}/app.bsky.feed.post/3k`)).toBe(

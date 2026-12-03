@@ -28,6 +28,8 @@ export type BlogPost = ArticleSummary & {
 	publicationName: string;
 	/** CID of the publication's icon. */
 	publicationIcon?: string;
+	/** Made in another app, in a publication with a site of its own; not written on atmo.blog. */
+	elsewhere: boolean;
 	/** Its content is in a format the reader can show. */
 	readable: boolean;
 	/** What its author declared about it and its publication. */
@@ -146,12 +148,24 @@ export function blogPost(
 	if (publication.url) {
 		const post = parseExternalDocument(rkey, value, publication);
 		if (!post?.url) return null;
-		return { ...post, url: post.url, readable: readableElsewhere(value), ...shared };
+		return {
+			...post,
+			url: post.url,
+			elsewhere: true,
+			readable: readableElsewhere(value),
+			...shared
+		};
 	}
 	// Written on atmo.blog: Markdown, read with the kit's own parser.
 	const article = parseArticle(did, rkey, value);
 	if (!article) return null;
-	return { ...articleSummary(article), url: articleUrl(did, rkey), readable: true, ...shared };
+	return {
+		...articleSummary(article),
+		url: articleUrl(did, rkey),
+		elsewhere: false,
+		readable: true,
+		...shared
+	};
 }
 
 export { MARKDOWN_CONTENT };
@@ -167,20 +181,24 @@ export const parseInline = (value: unknown): Inline =>
 export type OpenIn = 'here' | 'site';
 
 /**
- * Whether a link to a post leads to the reader. The author's opt-out is not known in lists;
- * the reader page checks it and then shows no text, only the way to the post's site.
- */
-export const opensHere = (post: Pick<BlogPost, 'readable'>, choice: OpenIn) =>
-	choice === 'here' && post.readable;
-
-/**
  * Whether the reader may show a post's text: a readable format and, for a post made in
  * another app, no opt-out by its author. This is atmo.blog's rule, except that here the
  * reader's choice needs no sign-in: it is kept on the device, not in a cookie a server reads.
  * Posts written on atmo.blog are not covered by the setting there either.
  */
-export const showsText = (post: Pick<BlogPost, 'readable'>, elsewhere: boolean, author: Inline) =>
-	post.readable && !(elsewhere && author === 'here');
+export const showsText = (post: Pick<BlogPost, 'readable' | 'elsewhere'>, author: Inline) =>
+	post.readable && !(post.elsewhere && author === 'here');
+
+/**
+ * Whether a link to a post leads to the reader: the reader's choice, for a post whose text
+ * can be shown. Where the author's setting is not known (`author` left out), the reader page
+ * finds it out and shows only the way to the post's site.
+ */
+export const opensHere = (
+	post: Pick<BlogPost, 'readable' | 'elsewhere'>,
+	choice: OpenIn,
+	author: Inline = 'readers'
+) => choice === 'here' && showsText(post, author);
 
 /** How far back the fallback ranking looks, and atmo.blog's Discover. */
 export const HOT_DAYS = 30;

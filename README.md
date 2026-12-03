@@ -62,7 +62,7 @@ A device feed with several sources is a mix: up to ten feeds, lists, accounts or
 
 Pages made on this device are stacks of preset sections (hero, text, links, profile, posts, events as cards, calendar or map, people, and records of any kind) with their live data declared, not coded. Custom pages are switched off for now (`PAGES_ENABLED` in `src/lib/pages/enabled.ts`): nothing links to them and `/pages` shows the not-found page (in the browser; the static host still answers 200, as for every route). Pages already made on a device stay in its storage until **Reset**. Switched on, they are listed under Pages and can be shown without the app's navigation. The format follows the atmo.page drafts: `src/lib/sites/types.ts` describes it, `sources.ts` reads what sections declare, and the blocks in `blocks/` only draw what they are given.
 
-Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Search; on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed. Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it (below on a phone), read-only when signed out; a video plays at `/profile/<actor>/video/<rkey>`. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play. Mini-apps fill in profiles too: see [Mini-apps](#mini-apps).
+Other Atmosphere apps are shown inside this one. Each is a folder under `src/lib/apps/` whose `index.ts` exports an `AtmoApp` (`types.ts`), listed in `src/lib/apps/index.ts`. An app fills in only the places it appears in: links in posts shown as its content (always on, matched by host), a page of its own in the navigation (an ordinary route, e.g. `src/routes/events/`), and sections on profiles, where a switcher above the tabs chooses between Bluesky and each app the account has records in (none, no switcher). To know which, a profile asks the account's own server for its record collections (one request to the DID directory and one to the server, cached per account), unless every app is switched off. Every app is on unless switched off under **Settings → Apps**, a choice kept on this device and shared between its open tabs. Apps with a page are listed in the sidebar after Search; on a short window the sidebar scrolls. On a phone they are only in the menu (the menu button in the top bar, or a swipe to the right), never in the bottom bar, which keeps its fixed entries. Events (read from atmo.rsvp's public index) fill in all three; Grain galleries only profiles (a grid of covers as on atmo.pics, each opening the gallery's photos in the photo viewer), put together from the account's repository because Grain's API cannot be read from a browser; Tangled snippets only the link embed; Blog (standard.site publications and posts) fills in all three, see [Blog](#blog). Streamplace fills in all three: **Live** (`/live`) lists who is live now, most watched first, refreshed every half minute while open, and recent videos; a channel (`/profile/<actor>/live`) has the player and its chat beside it (below on a phone), read-only when signed out; a video plays at `/profile/<actor>/video/<rkey>`. Links to a stream.place channel or video become a card that plays in place after a click. The card asks stream.place nothing until it is near the screen, and before a click shows only the stream's stored picture from the Bluesky CDN, not the node's live frame. On a profile, an account that is live now gets a Live link above its tabs, and its videos are under Streamplace. Only one stream plays at a time. Chat messages (`place.stream.chat.message`) are written with the app's own sign-in, which `transition:generic` already covers. A streamer banning someone from their chat writes an ordinary block (`app.bsky.graph.block`), so it blocks that account everywhere; the chat asks first. Blocks, mutes and labels apply to streams, videos and chat as they do to posts, and a stream link in a post whose media is covered shows no picture and nothing to play. Mini-apps fill in profiles too: see [Mini-apps](#mini-apps).
 
 Custom pages written as code, also switched off, are routes under `src/routes/pages/<slug>/`, each naming itself in its `+page.ts`. They are built from `src/lib/pages/`: a page frame, sections, cards, headline numbers, an activity grid, bar and line charts, a loader with shared states, and helpers that read and count an account's records.
 
@@ -406,6 +406,47 @@ upcoming until its end; one that names no end is taken to last six hours. Cancel
 postponed events are left out of Upcoming and of profiles; under Your events they stay,
 marked "Cancelled" or "Postponed", so that the reader learns of it. An event whose start is
 not a date is listed nowhere.
+
+## Blog
+
+Blog posts in the open standard.site format (`site.standard.publication`,
+`site.standard.document`), as written on atmo.blog, Leaflet, pckt, Offprint and others. The
+app is `src/lib/apps/blog/`.
+
+- **Reader**: `/profile/{actor}/blog/{rkey}` shows one post with Kit's `ArticleView`: title,
+  publication and author, date, cover, text, and a link to the post on its own site. Posts
+  written on atmo.blog are Markdown, parsed by Kit; posts from other apps are drawn by the
+  `@standard-reader` renderers in the same typography (`StandardBody.svelte`, from atmo.blog).
+  Blocks that only work on the post's site (polls, raw HTML) are left out, and the page says
+  so. Code is highlighted and formulas rendered in the browser, loaded only by posts that have
+  them. Images keep their space: sizes come from the record, and uploaded images without one
+  are measured as they start loading (`measureImages`).
+- **Where a post opens**: **Settings → Content and media → Read blog posts here**, kept on this
+  device and on by default. This app is a reader, not a site: nothing is published or indexed
+  under its address, and the post's own site is one click away. Off, posts open on their site.
+- **Authors decide first**: an author who chose "Never" on atmo.blog (`inline: 'here'` in
+  their `blog.atmo.settings` record) is not shown here: cards and lists lead to their site, and
+  the reader shows the title and the link only. The same when the setting cannot be read. The
+  setting covers posts made in other apps, as on atmo.blog. atmo.blog's "readers who ask" needs
+  sign-in there because a cookie carries it; here the choice is the device setting.
+- **Link cards**: a Bluesky link card that names a post is shown as a blog card. Bluesky
+  attaches the records a page declares to its card (`associatedRefs`); a document together
+  with its publication, both of one account, is a post, on whatever domain (`documentRef`).
+  Links without that are matched by address: atmo.blog articles, Leaflet and Offprint posts
+  (their key is in the path), and pckt posts, whose path is looked up in the publication that
+  claims the address (`matchBlogLink`, `findPost`). Web pages mirrored as documents without a
+  publication stay ordinary link cards.
+- **Blog page**: `/blog` lists Popular and Recent posts through one interface
+  (`index-source.ts`). It asks atmo.blog's index first (`blog.atmo.index.document.listHot` and
+  `listDiscover`, public and readable from any origin). Until that answers, it falls back to
+  the newest recommendations (`site.standard.graph.recommend`) in microcosm's public sample of
+  recent records, ranked as atmo.blog ranks them: a few dozen posts, no paging; the list shows what has arrived after a moment and adds posts from slower servers below. Muted, blocked
+  and labeled authors are left out, as are posts whose author put a warning on them.
+- **Profiles**: Posts and Publications, read from the account's own repository.
+
+Reads go to the author's own server, Slingshot (identity) and Constellation (which publication
+claims an address). Nothing is written. Not included: recommending, subscribing, comments
+under the post (a link leads to the Bluesky post), and a publication's page.
 
 ## Structure
 

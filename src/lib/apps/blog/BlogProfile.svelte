@@ -64,12 +64,7 @@
 {:else}
 	<InfiniteList pager={posts} key={(post) => post.rkey} empty="No posts">
 		{#snippet item(post)}
-			<PostRow
-				{post}
-				elsewhere={!!post.url &&
-					!post.url.startsWith('https://atmo.blog/') &&
-					inline.data === 'here'}
-			/>
+			<PostRow {post} inline={inline.data} />
 		{/snippet}
 	</InfiniteList>
 {/if}

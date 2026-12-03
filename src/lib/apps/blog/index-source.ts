@@ -6,7 +6,8 @@ import {
 	hotScore,
 	publicationKey,
 	publicationOf,
-	type BlogPost
+	type BlogPost,
+	type Inline
 } from './records.js';
 
 // Where the Blog page's lists come from. One interface, two sources:
@@ -25,6 +26,8 @@ export type IndexedPost = {
 	handle?: string;
 	/** How many accounts recommend it. */
 	recommends?: number;
+	/** The author's say over where it is shown, when the source knows it. */
+	inline?: Inline;
 };
 export type IndexPage = { items: IndexedPost[]; cursor?: string };
 export type IndexSource = (list: IndexList, cursor?: string) => Promise<IndexPage>;
@@ -125,37 +128,107 @@ export function order(items: IndexedPost[], list: IndexList, now = Date.now()): 
 		.sort((a, b) => score(b) - score(a) || (a.post.rkey < b.post.rkey ? -1 : 1));
 }
 
-let sampled: { at: number; posts: Promise<IndexedPost[]> } | undefined;
-const sample = () => {
-	if (sampled && Date.now() - sampled.at < 5 * 60_000) return sampled.posts;
-	const posts = (async () => {
+/**
+ * What has arrived of `work` after `ms`, in its order, and whether anything is still out.
+ * Sooner when all of it has. The promises must not reject.
+ */
+export async function arrivedWithin<T>(
+	work: Promise<T>[],
+	ms: number
+): Promise<{ done: T[]; pending: boolean }> {
+	const results = new Map<number, T>();
+	const all = Promise.all(
+		work.map((item, index) => item.then((value) => void results.set(index, value)))
+	);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([all, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+	clearTimeout(timer);
+	return {
+		done: work.flatMap((_, index) => (results.has(index) ? [results.get(index)!] : [])),
+		pending: results.size < work.length
+	};
+}
+
+const SAMPLE_TTL = 5 * 60_000;
+/** How long the list waits before showing what it has; authors' servers differ a lot. */
+const FIRST = 2500;
+/** How long it waits for the rest before going on without the posts still out. */
+const PATIENCE = 12_000;
+/** The cursor of a first page shown before every post was in: the rest follow. */
+const LATE = 'late';
+
+async function sampledPost(entry: {
+	did: string;
+	rkey: string;
+	recommends: number;
+}): Promise<IndexedPost[]> {
+	const found = await loadPost(entry.did, entry.rkey).catch(() => null);
+	// A publication may ask to be left out of lists like this one.
+	const prefs = (found?.publicationValue as { preferences?: { showInDiscover?: unknown } })
+		?.preferences;
+	if (!found || prefs?.showInDiscover === false) return [];
+	// Nor does a post its author put a warning on belong in a list for everyone.
+	if (labelGate(found.post.labels).action !== 'allow') return [];
+	return [
+		{
+			post: found.post,
+			handle: found.account.handle,
+			recommends: entry.recommends,
+			inline: found.inline
+		}
+	];
+}
+
+type Sampled = {
+	until: number;
+	early: Promise<{ items: IndexedPost[]; pending: boolean }>;
+	rest: Promise<IndexedPost[]>;
+	/** Everything, once it is in. */
+	complete?: IndexedPost[];
+};
+let sampled: Sampled | undefined;
+function sample(): Sampled {
+	if (sampled && Date.now() < sampled.until) return sampled;
+	const work = (async () => {
 		const response = await fetch(`${UFOS}/records?collection=${RECOMMEND}`, {
 			signal: AbortSignal.timeout(10_000)
 		});
 		if (!response.ok) throw new Error('Could not load posts');
-		const counted = countRecommends((await response.json()) as Sample[]).slice(0, 40);
-		const loaded = await Promise.all(
-			counted.map(async ({ did, rkey, recommends }): Promise<IndexedPost[]> => {
-				const found = await loadPost(did, rkey, false).catch(() => null);
-				// A publication may ask to be left out of lists like this one.
-				const prefs = (found?.publicationValue as { preferences?: { showInDiscover?: unknown } })
-					?.preferences;
-				if (!found || prefs?.showInDiscover === false) return [];
-				// Nor does a post its author put a warning on belong in a list for everyone.
-				if (labelGate(found.post.labels).action !== 'allow') return [];
-				return [{ post: found.post, handle: found.account.handle, recommends }];
-			})
-		);
-		return loaded.flat();
+		return countRecommends((await response.json()) as Sample[])
+			.slice(0, 40)
+			.map(sampledPost);
 	})();
-	sampled = { at: Date.now(), posts };
-	posts.catch(() => (sampled = undefined));
-	return posts;
-};
+	const entry: Sampled = {
+		until: Date.now() + SAMPLE_TTL,
+		early: work.then(async (posts) => {
+			const { done, pending } = await arrivedWithin(posts, FIRST);
+			return { items: done.flat(), pending };
+		}),
+		rest: work.then(async (posts) => {
+			const { done, pending } = await arrivedWithin(posts, PATIENCE);
+			// A list with holes is asked for again soon.
+			if (pending) entry.until = Date.now() + 20_000;
+			else entry.complete = done.flat();
+			return done.flat();
+		})
+	};
+	sampled = entry;
+	entry.rest.catch(() => sampled === entry && (sampled = undefined));
+	return entry;
+}
 
-export const recommendedSample: IndexSource = async (list) => ({
-	items: order(await sample(), list)
-});
+/**
+ * The first page is what is in after a moment; with posts still out, its cursor asks for the
+ * rest, which the list appends (so until it is refreshed, late posts sit below their rank).
+ */
+export const recommendedSample: IndexSource = async (list, cursor) => {
+	if (cursor && cursor !== LATE) return { items: [] };
+	const entry = sample();
+	if (cursor === LATE) return { items: order(await entry.rest, list) };
+	if (entry.complete) return { items: order(entry.complete, list) };
+	const { items, pending } = await entry.early;
+	return { items: order(items, list), cursor: pending ? LATE : undefined };
+};
 
 /** atmo.blog's index when it answers; otherwise, for the rest of the session, the sample. */
 let unavailable = false;
@@ -163,8 +236,9 @@ export const blogIndex: IndexSource = async (list, cursor) => {
 	if (!unavailable) {
 		try {
 			const page = await atmoBlogIndex(list, cursor);
-			// An answer without a single post is not one to show.
-			if (cursor || page.items.length) return page;
+			// A page may be short or empty and still have more after it; only an answer with
+			// neither posts nor a cursor is not one to show.
+			if (cursor || page.items.length || page.cursor) return page;
 			unavailable = true;
 		} catch {
 			// A cursor of the index means nothing to the sample: the list ends there.
@@ -172,5 +246,5 @@ export const blogIndex: IndexSource = async (list, cursor) => {
 			unavailable = true;
 		}
 	}
-	return recommendedSample(list);
+	return recommendedSample(list, cursor);
 };

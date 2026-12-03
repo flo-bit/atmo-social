@@ -44,6 +44,7 @@ describe('posts', () => {
 			title: 'A post',
 			url: 'https://alice.leaflet.pub/3doc',
 			publicationName: 'Notes',
+			elsewhere: true,
 			readable: true,
 			labels: []
 		});
@@ -61,6 +62,7 @@ describe('posts', () => {
 		);
 		expect(post).toMatchObject({
 			url: `https://atmo.blog/profile/${did}/article/3doc`,
+			elsewhere: false,
 			readable: true
 		});
 	});
@@ -161,19 +163,25 @@ describe('where a post opens', () => {
 		expect(parseInline('all')).toBe('all');
 	});
 
+	const made = { readable: true, elsewhere: true };
+	const written = { readable: true, elsewhere: false };
+
 	it('follows the reader’s choice for posts the reader can show', () => {
-		expect(opensHere({ readable: true }, 'here')).toBe(true);
-		expect(opensHere({ readable: true }, 'site')).toBe(false);
-		expect(opensHere({ readable: false }, 'here')).toBe(false);
+		expect(opensHere(made, 'here')).toBe(true);
+		expect(opensHere(made, 'site')).toBe(false);
+		expect(opensHere({ ...made, readable: false }, 'here')).toBe(false);
 	});
 
 	it('never shows the text of an author who opted out', () => {
-		expect(showsText({ readable: true }, true, 'here')).toBe(false);
-		expect(showsText({ readable: true }, true, 'readers')).toBe(true);
-		expect(showsText({ readable: true }, true, 'all')).toBe(true);
-		expect(showsText({ readable: false }, true, 'all')).toBe(false);
+		expect(showsText(made, 'here')).toBe(false);
+		expect(showsText(made, 'readers')).toBe(true);
+		expect(showsText(made, 'all')).toBe(true);
+		expect(showsText({ ...made, readable: false }, 'all')).toBe(false);
+		expect(opensHere(made, 'here', 'here')).toBe(false);
+		expect(opensHere(made, 'here', 'all')).toBe(true);
 		// The setting is about posts made elsewhere: atmo.blog shows its own regardless.
-		expect(showsText({ readable: true }, false, 'here')).toBe(true);
+		expect(showsText(written, 'here')).toBe(true);
+		expect(opensHere(written, 'here', 'here')).toBe(true);
 	});
 });
 

@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { countRecommends, order, parseIndexPage, type IndexedPost } from './index-source.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	arrivedWithin,
+	countRecommends,
+	order,
+	parseIndexPage,
+	type IndexedPost
+} from './index-source.js';
 
 const doc = (did: string, rkey: string) => `at://${did}/site.standard.document/${rkey}`;
 const recommend = (from: string, document: unknown) => ({ did: from, record: { document } });
@@ -34,6 +40,7 @@ const item = (rkey: string, daysAgo: number, recommends?: number): IndexedPost =
 		publishedAt: new Date(now - daysAgo * 86_400_000).toISOString(),
 		url: `https://x.example/${rkey}`,
 		publicationName: 'X',
+		elsewhere: true,
 		readable: true,
 		labels: []
 	},
@@ -113,5 +120,33 @@ describe('a page of atmo.blog’s index', () => {
 		});
 		expect(page).toEqual({ items: [], cursor: undefined });
 		expect(parseIndexPage({})).toEqual({ items: [], cursor: undefined });
+	});
+});
+
+describe('a list that does not wait for the slowest server', () => {
+	const after = (ms: number, value: string) =>
+		new Promise<string>((resolve) => setTimeout(() => resolve(value), ms));
+
+	it('shows what is in after a moment, in order, and says that more is out', async () => {
+		vi.useFakeTimers();
+		try {
+			const early = arrivedWithin([after(300, 'b'), after(5000, 'slow'), after(100, 'a')], 1000);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(await early).toEqual({ done: ['b', 'a'], pending: true });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not wait once everything is in', async () => {
+		vi.useFakeTimers();
+		try {
+			const all = arrivedWithin([after(300, 'b'), after(100, 'a')], 60_000);
+			await vi.advanceTimersByTimeAsync(300);
+			expect(await all).toEqual({ done: ['b', 'a'], pending: false });
+			expect(await arrivedWithin([], 60_000)).toEqual({ done: [], pending: false });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
