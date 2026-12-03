@@ -2,12 +2,11 @@ import {
 	DOCUMENT_COLLECTION,
 	MARKDOWN_CONTENT,
 	PUBLICATION_COLLECTION,
-	articleSummary,
-	articleUrl,
+	documentPath,
 	documentPublication,
 	parseAnyPublication,
-	parseArticle,
 	parseExternalDocument,
+	publicationUrl,
 	type ArticleSummary,
 	type Publication
 } from '@atmo-dev/kit/articles-data';
@@ -127,44 +126,61 @@ export const publicationKey = (did: string, value: unknown) => {
 };
 
 /**
+ * Labels that keep a post out of lists made for everyone, as on atmo.blog (its
+ * `shouldExcludeFromPublicFeeds`), whatever the reader's own settings say.
+ */
+const UNLISTED = new Set([...HIDE, 'porn', 'sexual', 'nudity', 'graphic-media', 'gore', '!warn']);
+export const unlisted = (labels: readonly string[]) => labels.some((label) => UNLISTED.has(label));
+
+/** Bridgy Fed's accounts mirror other networks' pages: not blogs here, as on atmo.blog. */
+export const isBridged = (handle: string | undefined, pds: string | undefined) =>
+	pds?.replace(/\/+$/, '') === 'https://atproto.brid.gy' || /(?:^|\.)brid\.gy$/i.test(handle ?? '');
+
+/**
  * A document in one of its author's publications. Documents whose `site` is a plain web
  * address (pages mirrored by bridges, mostly) belong to no publication and are not posts here.
+ *
+ * Its address is its publication's plus the document's `path`, on atmo.blog as elsewhere.
+ * `listing`: the record comes from an index that leaves the content out, so whether it can be
+ * read here is not known; it counts as readable, and the reader finds out.
  */
 export function blogPost(
 	did: string,
 	rkey: string,
 	value: unknown,
 	publication: Publication,
-	publicationValue?: unknown
+	publicationValue?: unknown,
+	options: { listing?: boolean } = {}
 ): BlogPost | null {
 	if (publicationKey(did, value) !== publication.rkey) return null;
-	const labels = [...new Set([...selfLabels(value), ...selfLabels(publicationValue)])];
-	const shared = {
+	const record = value as { path?: unknown; content?: { $type?: unknown; text?: unknown } };
+	const elsewhere = !!publication.url;
+	const post = parseExternalDocument(
+		rkey,
+		// atmo.blog's documents have always been at `/article/{rkey}` below their publication.
+		elsewhere || (typeof record.path === 'string' && record.path.startsWith('/'))
+			? value
+			: { ...record, path: documentPath(rkey) },
+		elsewhere ? publication : { ...publication, url: publicationUrl(did, publication.rkey) }
+	);
+	const content = record.content;
+	const readable =
+		options.listing && content === undefined
+			? true
+			: elsewhere
+				? readableElsewhere(value)
+				: content?.$type === MARKDOWN_CONTENT && typeof content.text === 'string';
+	// A document in an atmo.blog publication that is not Markdown has no page there either.
+	if (!post?.url || (!elsewhere && !readable)) return null;
+	return {
+		...post,
+		url: post.url,
 		did,
+		elsewhere,
+		readable,
 		publicationName: publication.name,
 		...(publication.icon ? { publicationIcon: publication.icon } : {}),
-		labels
-	};
-	if (publication.url) {
-		const post = parseExternalDocument(rkey, value, publication);
-		if (!post?.url) return null;
-		return {
-			...post,
-			url: post.url,
-			elsewhere: true,
-			readable: readableElsewhere(value),
-			...shared
-		};
-	}
-	// Written on atmo.blog: Markdown, read with the kit's own parser.
-	const article = parseArticle(did, rkey, value);
-	if (!article) return null;
-	return {
-		...articleSummary(article),
-		url: articleUrl(did, rkey),
-		elsewhere: false,
-		readable: true,
-		...shared
+		labels: [...new Set([...selfLabels(value), ...selfLabels(publicationValue)])]
 	};
 }
 

@@ -10,13 +10,15 @@ import {
 	READABLE_FORMATS,
 	blogPost,
 	hotScore,
+	isBridged,
 	labelGate,
 	opensHere,
 	parseInline,
 	publicationOf,
 	readableElsewhere,
 	selfLabels,
-	showsText
+	showsText,
+	unlisted
 } from './records.js';
 
 const did = 'did:plc:alice';
@@ -56,15 +58,62 @@ describe('posts', () => {
 			'3doc',
 			document({
 				site: site('3own'),
+				// Older records name no path: it is the one atmo.blog always had.
+				path: undefined,
 				content: { $type: 'blog.atmo.content.markdown', text: 'Hi' }
 			}),
 			own
 		);
+		// Its address is its publication's plus the document's path, as atmo.blog has it now.
 		expect(post).toMatchObject({
-			url: `https://atmo.blog/profile/${did}/article/3doc`,
+			url: `https://atmo.blog/profile/${did}/publication/3own/article/3doc`,
 			elsewhere: false,
 			readable: true
 		});
+		// A path the record names is used.
+		const moved = blogPost(
+			did,
+			'3doc',
+			document({
+				site: site('3own'),
+				path: '/article/3doc',
+				content: { $type: 'blog.atmo.content.markdown', text: 'Hi' }
+			}),
+			own
+		);
+		expect(moved?.url).toBe(`https://atmo.blog/profile/${did}/publication/3own/article/3doc`);
+		// Not Markdown: atmo.blog has no page for it either.
+		expect(blogPost(did, '3doc', document({ site: site('3own') }), own)).toBeNull();
+	});
+
+	it('takes a record from a listing, which carries no content, as readable until read', () => {
+		const { content: _content, ...listed } = document();
+		void _content;
+		expect(blogPost(did, '3doc', listed, leaflet)?.readable).toBe(false);
+		expect(blogPost(did, '3doc', listed, leaflet, undefined, { listing: true })).toMatchObject({
+			readable: true,
+			url: 'https://alice.leaflet.pub/3doc'
+		});
+		const { content: _own, ...mine } = document({ site: site('3own'), path: '/article/3doc' });
+		void _own;
+		expect(blogPost(did, '3doc', mine, own, undefined, { listing: true })).toMatchObject({
+			readable: true,
+			elsewhere: false,
+			url: `https://atmo.blog/profile/${did}/publication/3own/article/3doc`
+		});
+		// With its content, a listing changes nothing.
+		expect(
+			blogPost(
+				did,
+				'3doc',
+				document({ content: { $type: 'org.wordpress.html' } }),
+				leaflet,
+				undefined,
+				{
+					listing: true
+				}
+			)?.readable
+		).toBe(false);
 	});
 
 	it('lists a post in a format it cannot show, to be read on its site', () => {
@@ -152,6 +201,25 @@ describe('labels', () => {
 			reasons: ['Adult content', 'Graphic media']
 		});
 		expect(labelGate(['porn', '!hide']).action).toBe('hide');
+	});
+});
+
+describe('what lists for everyone leave out', () => {
+	it('leaves out what atmo.blog leaves out of its lists, beyond what only warns', () => {
+		for (const label of ['porn', 'sexual', 'nudity', 'graphic-media', 'gore', '!warn', '!hide'])
+			expect(unlisted([label])).toBe(true);
+		expect(unlisted([])).toBe(false);
+		expect(unlisted(['spoiler', 'something-else'])).toBe(false);
+	});
+
+	it('knows a bridged account by its server or its handle', () => {
+		expect(isBridged('someone.example', 'https://atproto.brid.gy')).toBe(true);
+		expect(isBridged('someone.example', 'https://atproto.brid.gy/')).toBe(true);
+		expect(isBridged('example.com.web.brid.gy', 'https://pds.example')).toBe(true);
+		expect(isBridged('BRID.GY', undefined)).toBe(true);
+		expect(isBridged('alice.test', 'https://pds.example')).toBe(false);
+		expect(isBridged('notbrid.gy', 'https://pds.example')).toBe(false);
+		expect(isBridged(undefined, undefined)).toBe(false);
 	});
 });
 

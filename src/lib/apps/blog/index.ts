@@ -3,7 +3,6 @@ import { BookOpen } from '@sketchyicons/svelte';
 import type { AtmoApp } from '../types.js';
 import { documentRef, matchBlogLink, type BlogLink } from './links.js';
 
-const DOCUMENT = 'site.standard.document';
 const PUBLICATION = 'site.standard.publication';
 
 // One function for both ways a post is recognised, so that the card's code is loaded once.
@@ -43,7 +42,8 @@ export const blog: AtmoApp = {
 	linkEmbeds: [blogEmbed],
 	page: '/blog',
 	profile: {
-		collections: [PUBLICATION, DOCUMENT],
+		// Only publications: mirrored web pages are documents too, and are not posts here.
+		collections: [PUBLICATION],
 		sections: [
 			{ id: 'posts', label: 'Posts' },
 			{ id: 'publications', label: 'Publications' }

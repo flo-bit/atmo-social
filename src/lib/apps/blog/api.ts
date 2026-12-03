@@ -10,6 +10,7 @@ import {
 	PUBLICATION_COLLECTION,
 	SETTINGS_COLLECTION,
 	blogPost,
+	isBridged,
 	parseInline,
 	publicationKey,
 	publicationOf,
@@ -82,6 +83,7 @@ export function loadPublications(account: Account): Promise<Publications> {
 	if (!hit) {
 		hit = (async () => {
 			const found: Publications = new Map();
+			if (isBridged(account.handle, account.pds)) return found;
 			let cursor: string | undefined;
 			for (let page = 0; page < 5; page++) {
 				const next = await list(account, PUBLICATION_COLLECTION, cursor, 100);
@@ -134,6 +136,8 @@ export async function loadPost(
 	settings = true
 ): Promise<LoadedPost | null> {
 	const account = await loadAccount(actor);
+	// Bridged accounts mirror other networks' pages; they are not blogs here.
+	if (isBridged(account.handle, account.pds)) return null;
 	const value = await record(account, DOCUMENT_COLLECTION, rkey);
 	const key = publicationKey(account.did, value);
 	if (!key) return null;
