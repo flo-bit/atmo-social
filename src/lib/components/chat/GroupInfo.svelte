@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button, Icon, IconButton, Input, Modal } from '@atmo-dev/kit';
 	import { Check, Pencil, X } from '@sketchyicons/svelte';
@@ -45,13 +46,16 @@
 		void chat.loadMembers(id).catch(() => {});
 	});
 	// Only the admin is told about people asking to join.
+	// Asked for again only when their number changes, not with every event in the group.
+	let asking = $derived(admin ? (group?.joinRequestCount ?? 0) : 0);
 	$effect(() => {
-		if (!open || !admin || !group?.joinRequestCount) return void (requests = []);
-		void get('chat.bsky.group.listJoinRequests', { convoId: id })
+		if (!open || !asking) return void (requests = []);
+		const convoId = id;
+		void get('chat.bsky.group.listJoinRequests', { convoId })
 			.then((r) => {
 				requests = r.requests;
-				if (group?.unreadJoinRequestCount)
-					void post('chat.bsky.group.updateJoinRequestsRead', { convoId: id }).catch(() => {});
+				if (untrack(() => group?.unreadJoinRequestCount))
+					void post('chat.bsky.group.updateJoinRequestsRead', { convoId }).catch(() => {});
 			})
 			.catch(() => {});
 	});

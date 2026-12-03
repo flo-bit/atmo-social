@@ -4,7 +4,13 @@
 	import { copy } from '#lib/actions.js';
 	import { chat } from '#lib/chat.js';
 	import { atLimit, groupReactions } from '#lib/chat/reactions.svelte.js';
-	import { isMessage, type ChatProfile, type Message } from '#lib/chat/types.js';
+	import {
+		blockOf,
+		blockedText,
+		isMessage,
+		type ChatProfile,
+		type Message
+	} from '#lib/chat/types.js';
 	import type { MessageOutbox } from '#lib/state/message-outbox.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
@@ -21,6 +27,8 @@
 		message,
 		author,
 		group,
+		request = false,
+		profiles,
 		first,
 		last,
 		canReact,
@@ -35,6 +43,10 @@
 		author?: ChatProfile;
 		/** In a group, others' messages carry a name and a picture. */
 		group: boolean;
+		/** Part of a message request, not accepted yet. */
+		request?: boolean;
+		/** Everyone known in this conversation, for the sender of a quoted message. */
+		profiles?: ReadonlyMap<string, ChatProfile>;
 		/** First and last of a run of messages by one sender. */
 		first: boolean;
 		last: boolean;
@@ -54,6 +66,13 @@
 	let full = $derived(atLimit(reactions, session.did));
 	let picking = $state(false);
 	let replied = $derived(message.replyTo as Message | undefined);
+	// In a group, what a blocked account wrote is not shown; nor the other way round.
+	let blocked = $derived(group && !mine ? blockOf(author) : undefined);
+	let repliedBlocked = $derived(
+		group && replied?.sender?.did !== session.did
+			? blockOf(profiles?.get(replied?.sender?.did))
+			: undefined
+	);
 
 	function react(value: string) {
 		const refusal = chat.reactions.refusal(message, value);
@@ -97,44 +116,52 @@
 		{#if group && !mine && first}
 			<span class="mb-0.5 px-3.5 text-xs muted">{name(message.sender.did)}</span>
 		{/if}
-		{#if replied}
-			<div class="mb-0.5 max-w-full border-l-2 line px-2.5 py-0.5 text-[13px] leading-snug muted">
-				{#if isMessage(replied)}
-					<span class="block text-xs font-medium">{name(replied.sender?.did)}</span>
-					<span class="line-clamp-2 wrap-anywhere">{replied.text || 'Shared a post'}</span>
-				{:else}
-					<span class="italic">Message not available</span>
-				{/if}
-			</div>
-		{/if}
-		{#if message.embed?.$type === 'app.bsky.embed.record#view' && message.embed.record?.$type === 'app.bsky.embed.record#viewRecord'}
-			<div class="mb-1 w-full max-w-sm"><QuoteCard record={message.embed.record} /></div>
-		{:else if message.embed?.$type === 'chat.bsky.embed.joinLink#view'}
-			<div class="mb-1 w-full max-w-sm"><InviteCard preview={message.embed.joinLinkPreview} /></div>
-		{/if}
-		{#if message.text}
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div
-				class="max-w-full rounded-2xl px-3.5 py-2 text-[15px] leading-snug wrap-anywhere whitespace-pre-wrap [-webkit-touch-callout:none] pointer-coarse:select-none {mine
-					? 'bg-accent-400 text-base-950 [&_a]:text-base-950 [&_a]:underline'
-					: 'recess'}"
-				title={clock(message.sentAt)}
-				onpointerdown={down}
-				onpointermove={move}
-				onpointerup={up}
-				onpointercancel={up}
-				oncontextmenu={(event) => {
-					if (picking) event.preventDefault();
-				}}
-			>
-				<Text text={message.text} facets={message.facets} detect={!message.facets?.length} />
-			</div>
+		{#if blocked}
+			<p class="rounded-2xl border line px-3.5 py-2 text-sm muted italic">{blockedText(blocked)}</p>
+		{:else}
+			{#if replied}
+				<div class="mb-0.5 max-w-full border-l-2 line px-2.5 py-0.5 text-[13px] leading-snug muted">
+					{#if repliedBlocked}
+						<span class="italic">{blockedText(repliedBlocked)}</span>
+					{:else if isMessage(replied)}
+						<span class="block text-xs font-medium">{name(replied.sender?.did)}</span>
+						<span class="line-clamp-2 wrap-anywhere">{replied.text || 'Shared a post'}</span>
+					{:else}
+						<span class="italic">Message not available</span>
+					{/if}
+				</div>
+			{/if}
+			{#if message.embed?.$type === 'app.bsky.embed.record#view' && message.embed.record?.$type === 'app.bsky.embed.record#viewRecord'}
+				<div class="mb-1 w-full max-w-sm"><QuoteCard record={message.embed.record} /></div>
+			{:else if message.embed?.$type === 'chat.bsky.embed.joinLink#view'}
+				<div class="mb-1 w-full max-w-sm">
+					<InviteCard preview={message.embed.joinLinkPreview} {request} />
+				</div>
+			{/if}
+			{#if message.text}
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="max-w-full rounded-2xl px-3.5 py-2 text-[15px] leading-snug wrap-anywhere whitespace-pre-wrap [-webkit-touch-callout:none] pointer-coarse:select-none {mine
+						? 'bg-accent-400 text-base-950 [&_a]:text-base-950 [&_a]:underline'
+						: 'recess'}"
+					title={clock(message.sentAt)}
+					onpointerdown={down}
+					onpointermove={move}
+					onpointerup={up}
+					onpointercancel={up}
+					oncontextmenu={(event) => {
+						if (picking) event.preventDefault();
+					}}
+				>
+					<Text text={message.text} facets={message.facets} detect={!message.facets?.length} />
+				</div>
+			{/if}
 		{/if}
 		{#if message.delivery === 'failed'}
 			<div class="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs muted" role="alert">
-				<span title={message.error}>Delivery unconfirmed</span>
+				<span title={message.error}>{message.unsent ? 'Not sent' : 'Delivery unconfirmed'}</span>
 				<button type="button" class="cursor-pointer action" onclick={() => outbox.retry(message.id)}
-					>Retry</button
+					>{message.unsent ? 'Send' : 'Retry'}</button
 				>
 				<button
 					type="button"
@@ -148,7 +175,7 @@
 			>
 		{/if}
 	</div>
-	{#if sent}
+	{#if sent && !blocked}
 		<div class="flex shrink-0 items-center self-center {mine ? 'flex-row-reverse' : ''}">
 			{#if canReact}
 				<ReactionPicker
@@ -198,7 +225,7 @@
 		</div>
 	{/if}
 </div>
-{#if groups.length}
+{#if groups.length && !blocked}
 	<!-- Tucked under the bubble's edge, on the sender's side. -->
 	<div
 		class="relative z-10 -mt-1 flex flex-wrap gap-1 {mine

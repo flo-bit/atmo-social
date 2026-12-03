@@ -44,3 +44,16 @@ export const isLocked = (convo: Convo | undefined) => {
 	const group = groupOf(convo);
 	return !!group && group.lockStatus !== 'unlocked';
 };
+
+/** The viewer blocks this account, or is blocked by it. */
+export function blockOf(
+	profile:
+		{ viewer?: { blocking?: string; blockedBy?: boolean; blockingByList?: unknown } } | undefined
+): 'blocking' | 'blockedBy' | undefined {
+	const viewer = profile?.viewer;
+	if (viewer?.blocking || viewer?.blockingByList) return 'blocking';
+	if (viewer?.blockedBy) return 'blockedBy';
+}
+/** What stands in for a group message from such an account. */
+export const blockedText = (block: 'blocking' | 'blockedBy') =>
+	block === 'blocking' ? 'Hidden: you block this account' : 'Hidden: this account blocks you';
