@@ -1903,3 +1903,227 @@ test('a tile post whose media is covered for good shows no picture on its card',
 		await browser.close();
 	}
 });
+
+// An account's own mini-apps on its profile. The account's server, the DID directory and the
+// image CDN are mocked; `getProfile` for the account answers as each test says.
+const MODERATION = 'did:plc:ar7c4by46qjdydhdevvrndac';
+// A blob address is base32: letters, and the digits 2 to 7.
+const tileCid = (index) =>
+	`bafkrei${[...String(index).padStart(4, '0')].map((digit) => 'abcdefghij'[digit]).join('')}${'a'.repeat(48)}`;
+const tileRecord = (index, { picture = true, name = `Tile ${index}` } = {}) => ({
+	uri: `at://${tileDid}/ing.dasl.masl/tile${index}`,
+	value: {
+		$type: 'ing.dasl.masl',
+		tile: {
+			name,
+			description: 'A mini-app',
+			resources: {
+				'/': {
+					src: { ref: { $link: tileCid(index + 5000) }, mimeType: 'text/html' },
+					'content-type': 'text/html'
+				},
+				...(picture
+					? { '/shot.png': { src: { ref: { $link: tileCid(index) }, mimeType: 'image/png' } } }
+					: {})
+			},
+			...(picture ? { screenshots: [{ src: '/shot.png' }] } : {})
+		}
+	}
+});
+async function openTiles({ labels = [], records, mobile = false, profile = {} }) {
+	const opened = await open({ mobile });
+	const { page } = opened;
+	const maker = { did: tileDid, handle: 'tiles.test', displayName: 'Tiles', labels };
+	const tiles = {
+		pictures: [],
+		loader: [],
+		listings: 0,
+		profiles: 0,
+		failListing: false,
+		...profile
+	};
+	const json = (route, body, status = 200) =>
+		route.fulfill({
+			status,
+			contentType: 'application/json',
+			headers: { 'access-control-allow-origin': '*' },
+			body: JSON.stringify(body)
+		});
+	// The page reads the account once. Whatever asks for it again is told it cannot be had:
+	// the cards go by what the page knows.
+	await page.route(
+		/https:\/\/public\.api\.bsky\.app\/xrpc\/app\.bsky\.actor\.getProfile/,
+		(route) =>
+			tiles.profiles++ ? json(route, { error: 'InternalServerError' }, 500) : json(route, maker)
+	);
+	await page.route(/https:\/\/public\.api\.bsky\.app\/xrpc\/com\.atproto\.identity\./, (route) =>
+		json(route, { did: tileDid })
+	);
+	await page.route(/^https:\/\/plc\.directory\//, (route) =>
+		json(route, {
+			id: tileDid,
+			service: [
+				{
+					id: '#atproto_pds',
+					type: 'AtprotoPersonalDataServer',
+					serviceEndpoint: 'https://tiles.pds.example'
+				}
+			]
+		})
+	);
+	await page.route(/^https:\/\/tiles\.pds\.example\//, (route) => {
+		const url = new URL(route.request().url());
+		if (url.pathname.endsWith('describeRepo'))
+			return json(route, { did: tileDid, collections: ['ing.dasl.masl'] });
+		if (url.pathname.endsWith('listRecords')) {
+			tiles.listings++;
+			return tiles.failListing ? json(route, {}, 502) : json(route, { records: tiles.records });
+		}
+		return json(route, {}, 404);
+	});
+	tiles.records = records;
+	await page.route(/^https:\/\/cdn\.bsky\.app\/img\/feed_thumbnail\//, (route) => {
+		tiles.pictures.push(route.request().url());
+		return route.fulfill({
+			status: 200,
+			contentType: 'image/svg+xml',
+			body: '<svg xmlns="http://www.w3.org/2000/svg" width="191" height="100"/>'
+		});
+	});
+	await page.route(/webtil\.es/, (route) => {
+		tiles.loader.push(route.request().url());
+		return route.abort();
+	});
+	await page.goto(`${base}/profile/tiles.test`);
+	await page.getByRole('radio', { name: 'Mini-apps' }).click();
+	return { ...opened, tiles };
+}
+
+for (const val of ['porn', '!hide'])
+	test(`mini-apps of an account labelled ${val} ask for no picture and show none`, async () => {
+		const { browser, page, tiles, errors } = await openTiles({
+			labels: [{ src: MODERATION, uri: tileDid, val, cts: date }],
+			records: Array.from({ length: 6 }, (_, index) => tileRecord(index))
+		});
+		try {
+			const cards = page.locator('[data-tile-card]');
+			await cards.nth(5).getByText('Tile 5').waitFor();
+			// Long enough for a picture to have been asked for, had one been let through.
+			await wait(800);
+			assert.deepEqual(tiles.pictures, []);
+			assert.equal(await cards.locator('img').count(), 0);
+			assert.equal(await cards.getByRole('button', { name: 'Show' }).count(), 0);
+			assert.equal(await page.getByRole('button', { name: /^Play mini-app/ }).count(), 0);
+			assert.deepEqual(tiles.loader, []);
+			// The account was not looked up a second time for its cards.
+			assert.equal(tiles.profiles, 1);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+
+test('a mini-app card in a post shows no picture until its author is known, nor when they cannot be', async () => {
+	const pictured = {
+		...tilePost,
+		embed: {
+			...tilePost.embed,
+			external: {
+				...tilePost.embed.external,
+				thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${tileDid}/${tileCid(1)}@jpeg`
+			}
+		}
+	};
+	const { browser, page, errors } = await open({ lead: pictured });
+	try {
+		const pictures = [];
+		await page.route(/^https:\/\/cdn\.bsky\.app\/img\/feed_thumbnail\//, (route) => {
+			pictures.push(route.request().url());
+			return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg/>' });
+		});
+		// The author's lookup is held, then fails.
+		const gate = deferred();
+		let asked = 0;
+		await page.route(
+			(url) => url.pathname.endsWith('app.bsky.actor.getProfile'),
+			async (route) => {
+				if (new URL(route.request().url()).searchParams.get('actor') !== tileDid)
+					return route.fallback();
+				asked++;
+				await gate.promise;
+				return route.fulfill({
+					status: 500,
+					contentType: 'application/json',
+					body: JSON.stringify({ error: 'InternalServerError', message: 'Down' })
+				});
+			}
+		);
+		await page.reload();
+		const card = page.locator(`[data-post-uri="${pictured.uri}"] [data-tile]`);
+		await card.getByText('Pong').waitFor();
+		await wait(600);
+		assert.ok(asked > 0, 'the author was looked up');
+		assert.deepEqual(pictures, []);
+		assert.equal(await card.locator('img').count(), 0);
+		gate.resolve();
+		await card.getByText('The author’s account is unavailable.').waitFor();
+		await wait(300);
+		assert.deepEqual(pictures, []);
+		assert.equal(await card.locator('img').count(), 0);
+		assert.deepEqual(
+			errors.filter((error) => !/500/.test(error)),
+			[]
+		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('mini-apps on a profile load pictures as cards come near, list a mini-app once, and can be retried', async () => {
+	const records = [
+		...Array.from({ length: 30 }, (_, index) => tileRecord(index)),
+		tileRecord(30, { picture: false, name: 'No picture' }),
+		// The first mini-app published again: the same start page under the same name.
+		{ ...tileRecord(0), uri: `at://${tileDid}/ing.dasl.masl/again` }
+	];
+	const { browser, page, tiles, errors } = await openTiles({
+		records,
+		mobile: true,
+		profile: { failListing: true }
+	});
+	try {
+		// A listing that fails says so plainly, and can be tried again.
+		await page.getByText('These mini-apps could not be loaded').waitFor();
+		tiles.failListing = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		const cards = page.locator('[data-tile-card]');
+		await cards.first().getByText('Tile 0').waitFor();
+		await cards.first().locator('img').waitFor();
+		await wait(600);
+		// Many cards are in the page; only those near the window have asked for a picture.
+		assert.ok((await cards.count()) >= 12);
+		const early = tiles.pictures.length;
+		assert.ok(early >= 1 && early <= 6, `${early} pictures asked for at first`);
+		assert.equal(await cards.locator('img').count(), early);
+		await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+		await page.waitForFunction(
+			(count) => document.querySelectorAll('[data-tile-card] img').length > count,
+			early
+		);
+		// Every record once, the one without a picture among them.
+		await page.getByText('No picture').waitFor();
+		await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+		await wait(400);
+		assert.equal(await cards.count(), 31);
+		assert.equal(await cards.filter({ hasText: 'No picture' }).locator('img').count(), 0);
+		assert.equal(new Set(tiles.pictures).size, tiles.pictures.length);
+		// Nothing of a mini-app itself before Play.
+		assert.deepEqual(tiles.loader, []);
+		assert.deepEqual(
+			errors.filter((error) => !/502/.test(error)),
+			[]
+		);
+	} finally {
+		await browser.close();
+	}
+});

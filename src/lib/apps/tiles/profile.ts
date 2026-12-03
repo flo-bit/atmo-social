@@ -1,6 +1,5 @@
 import { Blocks } from '@sketchyicons/svelte';
 import { TILE_COLLECTION, parseTilePointer, type TilePointer } from '@atmo-dev/kit/tiles-data';
-import { resolveDid } from '#lib/api.js';
 import { pdsOf, type RepoRecord } from '#lib/pages/data.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
 import type { AtmoApp } from '../types.js';
@@ -10,7 +9,7 @@ export const tiles: AtmoApp = {
 	id: 'tiles',
 	label: 'Mini-apps',
 	icon: Blocks,
-	description: 'Mini-apps on profiles.',
+	description: 'Small apps and games an account has published, on its profile.',
 	profile: {
 		collections: [TILE_COLLECTION],
 		sections: [{ id: 'tiles', label: 'Mini-apps' }],
@@ -37,7 +36,7 @@ type Manifest = {
 	screenshots?: unknown;
 	resources?: Record<string, Resource>;
 };
-type TileRecord = { tile?: Manifest; createdAt?: string };
+type TileRecord = { $type?: string; tile?: Manifest };
 
 const CID = /^b[a-z2-7]{50,120}$/;
 
@@ -70,51 +69,79 @@ function pictureCid(tile: Manifest) {
 }
 
 /**
- * Cards for an account's tile records, newest first. A card is made of the record alone:
- * name, description, and a picture that is loaded from the image CDN, not from the
- * account's server. Records that are not tiles (no manifest, no start page) are left out.
+ * Cards for an account's tile records, in the order they are given: the account's server
+ * lists them newest first, by a key the server set, not by a date the record claims. A card
+ * is made of the record alone: name, description, and a picture that is loaded from the image
+ * CDN, not from the account's server. Records that are not tiles (another type, no manifest,
+ * no start page) are left out, as Play would refuse them. Of several records with the same
+ * start page under the same name (the same mini-app published again) only the first, the
+ * newest, is kept.
  */
 export function profileTiles(did: string, records: RepoRecord<TileRecord>[]): ProfileTile[] {
-	return records
-		.flatMap(({ uri, value }) => {
-			const tile = value?.tile;
-			const pointer = parseTilePointer(uri);
-			if (!pointer || pointer.did !== did) return [];
-			if (!tile || typeof tile !== 'object' || !tile.resources?.['/']) return [];
-			const cid = pictureCid(tile);
-			return [
-				{
-					made: typeof value.createdAt === 'string' ? value.createdAt : '',
-					card: {
-						pointer,
-						title: line(tile.name, 120) ?? 'Mini-app',
-						description: line(tile.description, 300),
-						image: cid && `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/${cid}@jpeg`
-					}
-				}
-			];
-		})
-		.sort((a, b) => b.made.localeCompare(a.made))
-		.map((entry) => entry.card);
+	const seen = new Set<string>();
+	return records.flatMap(({ uri, value }) => {
+		const tile = value?.tile;
+		const pointer = parseTilePointer(uri);
+		if (!pointer || pointer.did !== did || value?.$type !== TILE_COLLECTION) return [];
+		if (!tile || typeof tile !== 'object' || !tile.resources?.['/']) return [];
+		const title = line(tile.name, 120) ?? 'Mini-app';
+		const start = tile.resources['/'].src?.ref?.$link;
+		if (typeof start === 'string') {
+			const same = `${start}\n${title}`;
+			if (seen.has(same)) return [];
+			seen.add(same);
+		}
+		const cid = pictureCid(tile);
+		return [
+			{
+				pointer,
+				title,
+				description: line(tile.description, 300),
+				image: cid && `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/${cid}@jpeg`
+			}
+		];
+	});
 }
 
-/** Read from the account's own server: only this one collection, a few small pages. */
-async function loadTiles(actor: string) {
-	const did = await resolveDid(actor.replace(/^@/, ''));
-	const pds = await pdsOf(did);
-	const records: RepoRecord<TileRecord>[] = [];
-	let cursor: string | undefined;
-	for (let request = 0; request < 5; request++) {
-		const search = new URLSearchParams({ repo: did, collection: TILE_COLLECTION, limit: '100' });
-		if (cursor) search.set('cursor', cursor);
-		const response = await fetch(`${pds}/xrpc/com.atproto.repo.listRecords?${search}`);
-		if (!response.ok) throw new Error('These mini-apps could not be read');
-		const page = (await response.json()) as { records?: RepoRecord<TileRecord>[]; cursor?: string };
-		records.push(...(page.records ?? []));
-		cursor = page.cursor;
-		if (!cursor || !page.records?.length) break;
+/** How long the account's server gets for each answer. */
+const TIMEOUT = 8000;
+/** Records read at most: five requests. An account with more shows its newest. */
+const MOST = 500;
+const UNREAD = 'These mini-apps could not be loaded';
+
+/**
+ * An account's tiles, read from its own server: only this one collection, a few small pages.
+ * Gives up, with a plain message, when the server is slow, down or answers something else.
+ */
+export async function loadTiles(did: string, timeout = TIMEOUT): Promise<ProfileTile[]> {
+	try {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const pds = await Promise.race([
+			pdsOf(did),
+			new Promise<never>((_, reject) => (timer = setTimeout(reject, timeout)))
+		]).finally(() => clearTimeout(timer));
+		const records: RepoRecord<TileRecord>[] = [];
+		let cursor: string | undefined;
+		while (records.length < MOST) {
+			const search = new URLSearchParams({ repo: did, collection: TILE_COLLECTION, limit: '100' });
+			if (cursor) search.set('cursor', cursor);
+			const response = await fetch(`${pds}/xrpc/com.atproto.repo.listRecords?${search}`, {
+				signal: AbortSignal.timeout(timeout)
+			});
+			if (!response.ok) throw new Error(UNREAD);
+			const page = (await response.json()) as {
+				records?: RepoRecord<TileRecord>[];
+				cursor?: string;
+			};
+			if (!Array.isArray(page.records)) throw new Error(UNREAD);
+			records.push(...page.records);
+			cursor = page.cursor;
+			if (!cursor || !page.records.length) break;
+		}
+		return profileTiles(did, records);
+	} catch {
+		throw new Error(UNREAD);
 	}
-	return profileTiles(did, records);
 }
 
 const PAGE = 12;
@@ -125,8 +152,9 @@ export const tileList = (did: string) =>
 		let all: Promise<ProfileTile[]> | undefined;
 		return new Pager<ProfileTile>(
 			async (cursor) => {
+				// From the start (the first page, a refresh, a retry) they are read again.
+				if (cursor === undefined) all = undefined;
 				all ??= loadTiles(did);
-				all.catch(() => (all = undefined));
 				const from = Number(cursor ?? 0);
 				const found = await all;
 				return {

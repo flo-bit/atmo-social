@@ -309,10 +309,21 @@ guide has the security model). This app adds the pointer, the author and moderat
 
 An account's own mini-apps are also listed on its profile, under **Mini-apps** (an `AtmoApp`
 profile section, `src/lib/apps/tiles/profile.ts`), for accounts that have `ing.dasl.masl`
-records. The cards are made from the records themselves, read from the account's server in one
-listing: name, description, and the first screenshot or icon through the image CDN, chosen as
-Kit's `loadTileCard` chooses it. Each card is the same player with the same moderation, and
-opens over the page. Nothing else of a mini-app is fetched before Play.
+records. Each card is the same player with the same moderation, and opens over the page.
+
+- The cards are made from the records themselves, read from the account's server in one
+  listing (eight seconds an answer, then "These mini-apps could not be loaded" with Try
+  again; pulling the page down reads it again). At most the newest 500 records are read.
+- A card has the name, the description, and the first screenshot or icon through the image
+  CDN, chosen as Kit's `loadTileCard` chooses it. A picture is asked for when its card comes
+  near the window. A mini-app without a picture has a compact card with no picture box.
+- They are in the server's order, newest first. A record that Play would refuse (another
+  `$type`, no start page) has no card. A mini-app published again, with the same start page
+  under the same name, is listed once, as its newest record.
+- No picture is asked for or shown before the author's moderation is known (`tilePicture`),
+  in posts and here, and none when the author cannot be looked up. On a profile the page has
+  already read the account, so its cards are moderated from the start, without a second lookup.
+- Nothing else of a mini-app is fetched before Play.
 
 Not included: posting a mini-app, an apps page, reporting a mini-app, and labels on the tile
 record itself.
@@ -326,7 +337,8 @@ answers are written to the signed-in account's repository. Because this app has 
 - the index is not told about a new answer (it accepts that only from its own site), so it
   can take a moment to show up elsewhere. Answers given here are remembered for five minutes
   (`src/lib/apps/events/answers.svelte.ts`) and laid over what the index says: on the event's
-  page, in event cards in posts, and in the reader's own lists
+  page, in event cards in posts, and in the reader's own lists. This memory is per tab: another
+  open tab shows the index's answer until the index has caught up
 - places given only as an address have no map (Kit looks them up through the host app)
 - editing an event and managing talks open atmo.rsvp
 
@@ -335,7 +347,9 @@ reader is going to, soonest first, above the popular ones. **See all** opens `/e
 with everything they are going to, are interested in, and went to, under three tabs. The index
 filters answers by account and status but orders them only by when they were given, and cannot
 filter by the event's date, so an account's answers are all read (up to 1000) and ordered on
-the device (`answeredEvents` and `byDate` in `src/lib/apps/events/api.ts`).
+the device (`answeredEvents` and `byDate` in `src/lib/apps/events/api.ts`). An event is
+upcoming until its end; one that names no end is taken to last six hours. Cancelled and
+postponed events are listed nowhere, nor is one whose start is not a date.
 
 ## Structure
 
