@@ -1,10 +1,11 @@
-import type { ChatBskyConvoDefs } from '@atcute/bluesky';
-import { get, post } from './api.js';
-import { MessageOutbox } from './state/message-outbox.svelte.js';
-import { Pager, pager } from './state/pager.svelte.js';
+import { chat } from './chat/store.svelte.js';
+import { systemText } from './chat/system.js';
+import { DELETED, MESSAGE, SYSTEM, groupOf, type Convo, type Message } from './chat/types.js';
 import { session } from './state/session.svelte.js';
 
-export type Convo = ChatBskyConvoDefs.ConvoView;
+export { chat } from './chat/store.svelte.js';
+export { sortMessages } from './chat/log.js';
+export type { Convo, Message } from './chat/types.js';
 
 /** Everyone in the conversation except the viewer. */
 export const others = (convo: Convo) => {
@@ -12,137 +13,47 @@ export const others = (convo: Convo) => {
 	return rest.length ? rest : convo.members;
 };
 export function convoName(convo: Convo): string {
-	const group = convo.kind as { name?: string } | undefined;
 	return (
-		group?.name ||
+		groupOf(convo)?.name ||
 		others(convo)
 			.map((m) => m.displayName || m.handle)
 			.join(', ')
 	);
 }
+/** The name to show for someone in a conversation; "You" for the viewer. */
+export const nameIn = (
+	profiles: Iterable<{ did: string; handle: string; displayName?: string }>
+) => {
+	// Kept: an iterator can only be read once.
+	const list = [...profiles];
+	return (did: string | undefined) => {
+		if (did && did === session.did) return 'You';
+		for (const p of list) if (p.did === did) return p.displayName || p.handle;
+		return 'Someone';
+	};
+};
+/** The line under a conversation's name. */
 export function preview(message: Convo['lastMessage'], convo: Convo): string {
 	if (!message) return 'No messages yet';
-	if (message.$type === 'chat.bsky.convo.defs#deletedMessageView') return 'Message deleted';
-	if (message.$type !== 'chat.bsky.convo.defs#messageView') return 'Conversation updated';
+	const name = nameIn(convo.members);
+	if (message.$type === DELETED) return 'Message deleted';
+	if (message.$type === SYSTEM) return systemText(message as Message, name);
+	if (message.$type !== MESSAGE) return 'Chat updated';
 	const mine = message.sender.did === session.did;
-	const sender = convo.members.find((m) => m.did === message.sender.did);
-	const prefix = mine
-		? 'You: '
-		: convo.members.length > 2 && sender
-			? `${sender.displayName || sender.handle}: `
-			: '';
-	return prefix + (message.text || (message.embed ? 'Shared a post' : ''));
+	const prefix = mine ? 'You: ' : groupOf(convo) ? `${name(message.sender.did)}: ` : '';
+	const embed = (message.embed as { $type?: string } | undefined)?.$type;
+	const body =
+		message.text ||
+		(embed === 'chat.bsky.embed.joinLink#view' ? 'Group invite' : embed ? 'Shared a post' : '');
+	return prefix + body;
 }
 
-export const convoPager = (status: 'accepted' | 'request') =>
-	pager(
-		`convos:${status}`,
-		() =>
-			new Pager<Convo>(
-				async (cursor) => {
-					const r = await get('chat.bsky.convo.listConvos', { status, cursor, limit: 30 });
-					return { items: r.convos, cursor: r.cursor };
-				},
-				{ key: (convo) => convo.id, persist: `convos:${status}` }
-			)
-	);
-
-// Message views, deleted placeholders and system notices share id, rev and sentAt.
-export type Message = {
-	id: string;
-	rev?: string;
-	sentAt: string;
-	$type?: string;
-	[key: string]: any;
-};
-export type Thread = { convo?: Convo; messages: Message[]; cursor?: string; complete: boolean };
-
-export const sortMessages = (list: Message[]) =>
-	[...new Map(list.map((m) => [m.id, m])).values()].sort((a, b) =>
-		a.sentAt < b.sentAt ? -1 : a.sentAt > b.sentAt ? 1 : 0
-	);
-
-// Open conversations stay in memory, so returning to one shows it at once.
-const threads = new Map<string, Thread>();
-// Entries belong to the account that loaded them.
-const k = (id: string) => `${session.did}:${id}`;
-const loading = new Map<string, Promise<void>>();
-const outboxes = new Map<string, MessageOutbox>();
-
-export function messageOutbox(id: string): MessageOutbox {
-	const key = k(id);
-	const did = session.did;
-	let hit = outboxes.get(key);
-	if (!hit) {
-		const outbox: MessageOutbox = new MessageOutbox(
-			async (message) => {
-				if (session.did !== did) throw new Error('Account changed');
-				const confirmed = await post('chat.bsky.convo.sendMessage', {
-					convoId: id,
-					message: {
-						text: message.text,
-						facets: message.facets?.length ? message.facets : undefined
-					}
-				});
-				return { ...confirmed, $type: 'chat.bsky.convo.defs#messageView' } as Message;
-			},
-			() => session.did === did && outboxes.get(key) === outbox
-		);
-		hit = outbox;
-		outboxes.set(key, hit);
-	}
-	return hit;
-}
-
-export const hasUnsentMessages = () =>
-	[...outboxes.values()].some((outbox) => outbox.messages.some((message) => message.delivery));
-
+export const convoPager = (status: 'accepted' | 'request') => chat.pager(status);
+export const messageOutbox = (id: string) => chat.outbox(id);
+export const hasUnsentMessages = () => chat.unsent;
 /** Drop private memory and invalidate sends before another account is restored. */
-export function clearChat() {
-	threads.clear();
-	loading.clear();
-	outboxes.clear();
-}
-
-export function cachedThread(id: string): Thread | undefined {
-	const hit = threads.get(k(id));
-	if (hit) return hit;
-	// The conversation list already knows who this is with.
-	const convo = [...convoPager('accepted').items, ...convoPager('request').items].find(
-		(c) => c.id === id
-	);
-	return convo && { convo, messages: [], complete: false };
-}
-export function saveThread(id: string, thread: Thread) {
-	threads.delete(k(id));
-	threads.set(k(id), thread);
-	if (threads.size > 30) threads.delete(threads.keys().next().value!);
-}
-
+export const clearChat = () => chat.reset();
 /** Load a conversation's latest messages ahead of opening it. */
-export function prefetchThread(id: string): Promise<void> {
-	if (threads.get(k(id))?.complete) return Promise.resolve();
-	const key = k(id);
-	let pending = loading.get(key);
-	if (!pending) {
-		pending = Promise.all([
-			get('chat.bsky.convo.getConvo', { convoId: id }),
-			get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 })
-		])
-			.then(([info, page]) => {
-				if (k(id) !== key || threads.get(key)?.complete) return;
-				saveThread(id, {
-					convo: info.convo,
-					messages: sortMessages(page.messages as Message[]),
-					cursor: page.cursor,
-					complete: true
-				});
-			})
-			.catch(() => {})
-			.finally(() => {
-				if (loading.get(key) === pending) loading.delete(key);
-			});
-		loading.set(key, pending);
-	}
-	return pending;
-}
+export const prefetchThread = (id: string) => chat.prefetch(id);
+/** Follow the signed-in account's chats: one poller for the lists, the open conversation and the count. */
+export const startChat = () => chat.start();

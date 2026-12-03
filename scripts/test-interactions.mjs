@@ -162,6 +162,7 @@ async function open({
 		if (nsid === 'chat.bsky.convo.getConvo') return json(route, { convo });
 		if (nsid === 'chat.bsky.convo.getMessages') return json(route, { messages: state.messages });
 		if (nsid === 'chat.bsky.convo.updateRead') return json(route, { convo });
+		if (nsid === 'chat.bsky.convo.getLog') return json(route, { logs: [], cursor: '1' });
 		if (nsid === 'chat.bsky.convo.sendMessage') {
 			if (state.messageGate) await state.messageGate.promise;
 			if (state.failMessage)

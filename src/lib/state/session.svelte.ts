@@ -7,7 +7,7 @@ import {
 import { goto } from '$app/navigation';
 import { AccountSwitchError } from '@svelte-atproto/oauth/browser';
 import { auth } from '../atproto.js';
-import { clearChat, hasUnsentMessages } from '../chat.js';
+import { clearChat, hasUnsentMessages, startChat } from '../chat.js';
 import { clearPublications, publications } from './publications.svelte.js';
 import { BSKY_LABELER, get, post, setHandler, setLabelers, settleAuth } from '../api.js';
 import { dropPagers } from './pager.svelte.js';
@@ -244,6 +244,8 @@ class Session {
 		await Promise.allSettled([this.loadProfile(), this.loadPrefs()]);
 		if (did !== this.did) return;
 		this.prefsReady = true;
+		// Chats follow their own event log, which also keeps `unreadMessages`.
+		startChat();
 		void this.pollUnread();
 		this.#timer = setInterval(() => {
 			if (document.visibilityState === 'visible') void this.pollUnread();
@@ -308,13 +310,9 @@ class Session {
 	async pollUnread() {
 		if (!this.did) return;
 		const did = this.did;
-		const [notifications, messages] = await Promise.allSettled([
-			get('app.bsky.notification.getUnreadCount'),
-			get('chat.bsky.convo.getUnreadCounts')
-		]);
-		if (did !== this.did) return;
-		if (notifications.status === 'fulfilled') this.unreadNotifications = notifications.value.count;
-		if (messages.status === 'fulfilled') this.unreadMessages = messages.value.unreadAcceptedConvos;
+		const notifications = await get('app.bsky.notification.getUnreadCount').catch(() => null);
+		if (did !== this.did || !notifications) return;
+		this.unreadNotifications = notifications.count;
 	}
 
 	/** Gate an action behind sign-in; opens the login dialog when signed out. */

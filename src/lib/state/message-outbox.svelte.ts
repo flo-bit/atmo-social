@@ -3,6 +3,8 @@ import type { Message } from '../chat.js';
 export type OutgoingMessage = Message & {
 	text: string;
 	facets?: unknown[];
+	/** The message this one answers. */
+	replyTo?: Message;
 	sender: { did: string };
 	delivery?: 'queued' | 'sending' | 'failed';
 	error?: string;
@@ -16,10 +18,22 @@ export class MessageOutbox {
 	#running = false;
 	#send: (message: OutgoingMessage) => Promise<Message>;
 	#valid: () => boolean;
+	#online: () => boolean;
 
-	constructor(send: (message: OutgoingMessage) => Promise<Message>, valid = () => true) {
+	constructor(
+		send: (message: OutgoingMessage) => Promise<Message>,
+		valid = () => true,
+		/** Without a connection, messages wait instead of failing. */
+		online = () => true
+	) {
 		this.#send = send;
 		this.#valid = valid;
+		this.#online = online;
+	}
+
+	/** Send what has been waiting, e.g. once the connection is back. */
+	resume() {
+		void this.#pump();
 	}
 
 	get messages(): Message[] {
@@ -35,7 +49,7 @@ export class MessageOutbox {
 		);
 	}
 
-	add(text: string, facets: unknown[], did: string) {
+	add(text: string, facets: unknown[], did: string, replyTo?: Message) {
 		const message: OutgoingMessage = {
 			$type: 'chat.bsky.convo.defs#messageView',
 			id: `local:${crypto.randomUUID()}`,
@@ -43,6 +57,7 @@ export class MessageOutbox {
 			sender: { did },
 			text,
 			facets,
+			replyTo,
 			delivery: 'queued'
 		};
 		this.#entries = [...this.#entries, { local: message }];
@@ -91,7 +106,7 @@ export class MessageOutbox {
 		this.#running = true;
 		try {
 			for (;;) {
-				if (!this.#valid()) return;
+				if (!this.#valid() || !this.#online()) return;
 				const next = this.#entries.find((entry) => entry.local.delivery === 'queued');
 				if (!next) return;
 				this.#patch(next.local.id, { delivery: 'sending' });

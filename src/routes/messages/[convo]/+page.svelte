@@ -1,142 +1,141 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
 		Button,
 		Icon,
 		IconButton,
+		Modal,
 		Textarea,
 		editorJsonToBlueskyPost,
 		textToDoc
 	} from '@atmo-dev/kit';
-	import { BellOff, Copy, Ellipsis, LogOut, Send, Trash2, UserRound } from '@sketchyicons/svelte';
-	import { copy } from '#lib/actions.js';
-	import { errorMessage, get, post } from '#lib/api.js';
 	import {
-		cachedThread,
-		convoName,
-		others,
-		messageOutbox,
-		saveThread,
-		sortMessages,
-		type Convo,
-		type Message
-	} from '#lib/chat.js';
+		ArrowDown,
+		BellOff,
+		Ellipsis,
+		LogOut,
+		Send,
+		UserRound,
+		Users,
+		X
+	} from '@sketchyicons/svelte';
+	import { errorMessage } from '#lib/api.js';
+	import { chat, convoName, nameIn, others } from '#lib/chat.js';
+	import { visibleMessages } from '#lib/chat/log.js';
+	import { groupReactions } from '#lib/chat/reactions.svelte.js';
+	import { mentionFacets, systemText } from '#lib/chat/system.js';
+	import { groupOf, isLocked, isMessage, isSystem, type Message } from '#lib/chat/types.js';
+	import GroupInfo from '#lib/components/chat/GroupInfo.svelte';
+	import MessageItem from '#lib/components/chat/MessageItem.svelte';
 	import Menu from '#lib/components/Menu.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import QuoteCard from '#lib/components/post/QuoteCard.svelte';
 	import SignedOut from '#lib/components/SignedOut.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
-	import Text from '#lib/components/Text.svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { clock, day } from '#lib/util/format.js';
+	import { day, displayName, plural } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 
-	const REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
-
 	let convoId = $derived(page.params.convo!);
-	let convo = $state.raw<Convo>();
-	let messages = $state.raw<Message[]>([]);
-	let cursor = $state<string>();
-	let loaded = $state(false);
-	let loadingOlder = $state(false);
-	let error = $state('');
+	let thread = $derived(session.signedIn ? chat.thread(convoId) : undefined);
+	let convo = $derived(thread?.convo);
+	let group = $derived(groupOf(convo));
+	let outbox = $derived(chat.outbox(convoId));
+	let shown = $derived(visibleMessages(thread?.messages ?? [], outbox.messages, session.did));
+	let name = $derived(nameIn(thread?.profiles.values() ?? []));
+	let locked = $derived(isLocked(convo));
+	let request = $derived(convo?.status === 'request');
+
 	let text = $state('');
-	let outbox = $derived(messageOutbox(convoId));
-	// A confirmed send can also arrive in a loaded page before it is reconciled; show it once.
-	let shown = $derived.by(() => {
-		const ids = new Set(messages.map((message) => message.id));
-		return sortMessages([...messages, ...outbox.messages.filter((m) => !ids.has(m.id))]);
-	});
 	let field = $state<HTMLTextAreaElement | null>(null);
+	let replyTo = $state.raw<Message>();
+	let loadingOlder = $state(false);
+	let info = $state(false);
+	let who = $state.raw<Message>();
+	/** Messages that arrived while reading further up. */
+	let unseen = $state(0);
 
-	const isMessage = (m: Message) => m.$type === 'chat.bsky.convo.defs#messageView';
-	const sorted = sortMessages;
-	const nearBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
-	const toBottom = () => scrollTo({ top: document.documentElement.scrollHeight });
+	const root = () => document.documentElement;
+	const nearBottom = () => innerHeight + scrollY >= root().scrollHeight - 120;
+	const toBottom = () => {
+		scrollTo({ top: root().scrollHeight });
+		unseen = 0;
+	};
+	let atBottom = true;
+	$effect(() => {
+		const scroll = () => {
+			atBottom = nearBottom();
+			if (atBottom) unseen = 0;
+		};
+		addEventListener('scroll', scroll, { passive: true });
+		return () => removeEventListener('scroll', scroll);
+	});
 
-	async function markRead() {
-		if (!convo?.unreadCount && !messages.length) return;
-		await post('chat.bsky.convo.updateRead', { convoId }).catch(() => {});
-		void session.pollUnread();
-	}
-
-	// Start from the cached conversation, then keep it current while it is open.
+	// Open: this conversation is followed closely, and counts as read while it is on screen.
 	$effect(() => {
 		const id = convoId;
 		if (!session.signedIn) return;
-		const owner = session.did;
-		const outgoing = messageOutbox(id);
-		const hit = cachedThread(id);
-		convo = hit?.convo;
-		messages = hit?.messages ?? [];
-		cursor = hit?.cursor;
-		loaded = !!hit?.complete;
-		error = '';
-		let stopped = false;
-		if (hit?.complete) void tick().then(toBottom);
-
-		const latest = async (initial: boolean) => {
-			const r = await get('chat.bsky.convo.getMessages', { convoId: id, limit: 40 });
-			// A poll during a send could show the message twice; the first load must still land,
-			// or the conversation would open without its history.
-			if (stopped || (!initial && outgoing.sending)) return;
-			outgoing.reconcile(r.messages as Message[]);
-			const stick = initial || nearBottom();
-			const before = messages.length ? messages[messages.length - 1].id : undefined;
-			// Only a first load defines where older history continues from.
-			if (!loaded) cursor = r.cursor;
-			messages = sorted([...messages, ...(r.messages as Message[])]);
-			const after = messages[messages.length - 1]?.id;
-			if (after !== before || initial) {
-				if (stick) await tick().then(toBottom);
-				void markRead();
-			}
-		};
-		void (async () => {
-			try {
-				const [info] = await Promise.all([
-					get('chat.bsky.convo.getConvo', { convoId: id }),
-					latest(true)
-				]);
-				if (stopped) return;
-				convo = info.convo;
-				loaded = true;
-			} catch (e) {
-				if (!stopped && !loaded) error = errorMessage(e);
-			}
-		})();
-		const timer = setInterval(() => {
-			if (document.visibilityState === 'visible' && loaded) void latest(false).catch(() => {});
-		}, 4000);
+		untrack(() => {
+			chat.openId = id;
+			chat.wake();
+			void chat.load(id);
+			atBottom = true;
+			unseen = 0;
+			replyTo = undefined;
+		});
 		return () => {
-			stopped = true;
-			clearInterval(timer);
-			if (loaded && session.did === owner)
-				saveThread(id, { convo, messages, cursor, complete: true });
+			if (chat.openId === id) chat.openId = null;
 		};
 	});
+	$effect(() => {
+		if (thread?.complete && convo?.unreadCount && chat.reading === convoId)
+			untrack(() => chat.read(convoId));
+	});
+	$effect(() => {
+		if (thread?.gone) {
+			toast('You are no longer in this chat');
+			void goto('/messages', { replaceState: true });
+		}
+	});
 
+	// New messages keep the view at the bottom only if it was there; otherwise they are announced.
+	let lastId: string | undefined;
+	let lastConvo: string | undefined;
+	$effect.pre(() => {
+		const last = shown[shown.length - 1];
+		const id = last?.id;
+		if (lastConvo !== convoId) {
+			lastConvo = convoId;
+			lastId = id;
+			void tick().then(toBottom);
+			return;
+		}
+		if (id === lastId) return;
+		const first = lastId === undefined;
+		lastId = id;
+		if (!last) return;
+		const mine = last.sender?.did === session.did;
+		if (first || mine || atBottom) void tick().then(toBottom);
+		else if (isMessage(last)) unseen++;
+	});
 	// The router resets scroll after a navigation; a cached conversation is already rendered
 	// by then, so put it back at the newest message before the first paint.
 	afterNavigate(() => {
-		if (loaded) toBottom();
+		if (thread?.complete) toBottom();
 	});
 
 	async function older() {
-		if (!cursor || loadingOlder) return;
+		if (!thread?.cursor || loadingOlder) return;
 		loadingOlder = true;
-		const height = document.documentElement.scrollHeight;
+		const height = root().scrollHeight;
 		try {
-			const r = await get('chat.bsky.convo.getMessages', { convoId, limit: 40, cursor });
-			messages = sorted([...(r.messages as Message[]), ...messages]);
-			cursor = r.cursor;
+			await chat.older(convoId);
 			// Keep the viewport on the same message after prepending.
 			await tick();
-			scrollBy({ top: document.documentElement.scrollHeight - height });
+			scrollBy({ top: root().scrollHeight - height });
 		} catch (e) {
 			toast(errorMessage(e));
 		} finally {
@@ -148,8 +147,11 @@
 		const body = text.trim();
 		if (!body || !session.did) return;
 		const { facets } = editorJsonToBlueskyPost(textToDoc(body));
-		outbox.add(body, facets, session.did);
+		// People in the conversation can be mentioned by handle.
+		const people = [...(thread?.profiles.values() ?? [])].filter((p) => p.did !== session.did);
+		outbox.add(body, [...facets, ...mentionFacets(body, people, facets)], session.did, replyTo);
 		text = '';
+		replyTo = undefined;
 		await tick();
 		toBottom();
 		field?.focus();
@@ -158,98 +160,63 @@
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
 			void send();
-		}
+		} else if (event.key === 'Escape' && replyTo) replyTo = undefined;
 	}
 
-	async function react(message: Message, value: string) {
-		const mine = message.reactions?.some(
-			(r: any) => r.value === value && r.sender.did === session.did
-		);
+	const attempt = async (work: () => Promise<unknown>, done?: string) => {
 		try {
-			const r = await post(
-				mine ? 'chat.bsky.convo.removeReaction' : 'chat.bsky.convo.addReaction',
-				{ convoId, messageId: message.id, value }
-			);
-			const updated = { ...(r.message as Message), $type: 'chat.bsky.convo.defs#messageView' };
-			outbox.updateConfirmed(updated);
-			messages = messages.map((m) => (m.id === message.id ? updated : m));
+			await work();
+			if (done) toast(done);
 		} catch (e) {
 			toast(errorMessage(e));
 		}
-	}
-	async function remove(message: Message) {
-		try {
-			await post('chat.bsky.convo.deleteMessageForSelf', { convoId, messageId: message.id });
-			outbox.removeConfirmed(message.id);
-			messages = messages.filter((m) => m.id !== message.id);
-		} catch (e) {
-			toast(errorMessage(e));
-		}
-	}
-	async function accept() {
-		try {
-			await post('chat.bsky.convo.acceptConvo', { convoId });
-			if (convo) convo = { ...convo, status: 'accepted' };
-		} catch (e) {
-			toast(errorMessage(e));
-		}
-	}
-	async function toggleMute() {
-		if (!convo) return;
-		try {
-			const r = await post(
-				convo.muted ? 'chat.bsky.convo.unmuteConvo' : 'chat.bsky.convo.muteConvo',
-				{ convoId }
-			);
-			convo = r.convo;
-			toast(convo.muted ? 'Conversation muted' : 'Conversation unmuted');
-		} catch (e) {
-			toast(errorMessage(e));
-		}
-	}
+	};
+	const remove = (message: Message) => attempt(() => chat.deleteForMe(convoId, message));
+	const accept = () => attempt(() => chat.accept(convoId));
+	const toggleMute = () =>
+		attempt(() => chat.mute(convoId, !convo?.muted), convo?.muted ? 'Chat unmuted' : 'Chat muted');
 	async function leave() {
-		if (!confirm('Leave this conversation?')) return;
-		try {
-			await post('chat.bsky.convo.leaveConvo', { convoId });
+		if (!confirm(request ? 'Decline this request?' : 'Leave this chat?')) return;
+		await attempt(async () => {
+			await chat.leave(convoId);
 			await goto('/messages');
-		} catch (e) {
-			toast(errorMessage(e));
-		}
+		});
 	}
-
-	const sender = (did: string) => convo?.members.find((m) => m.did === did);
-	// Count each reaction once and note whether the viewer used it.
-	function reactions(message: Message) {
-		const counts = new Map<string, { value: string; count: number; mine: boolean }>();
-		for (const r of message.reactions ?? []) {
-			const entry = counts.get(r.value) ?? { value: r.value, count: 0, mine: false };
-			entry.count++;
-			entry.mine ||= r.sender.did === session.did;
-			counts.set(r.value, entry);
-		}
-		return [...counts.values()];
+	function reply(message: Message) {
+		replyTo = message;
+		field?.focus();
 	}
 </script>
 
 <PageHeader
 	title={convo ? convoName(convo) : 'Messages'}
-	subtitle={convo && others(convo).length === 1 ? `@${others(convo)[0].handle}` : undefined}
+	subtitle={!convo
+		? undefined
+		: group
+			? `${group.memberCount} ${plural(group.memberCount, 'member')}`
+			: `@${others(convo)[0].handle}`}
 >
 	{#if convo}
+		{#if group}
+			<IconButton label="Members" onclick={() => (info = true)}
+				><Icon img={Users} size={18} /></IconButton
+			>
+		{/if}
 		<Menu
-			label="Conversation actions"
+			label="Chat actions"
 			items={[
-				others(convo).length === 1 && {
+				!group && {
 					label: 'Go to profile',
 					icon: UserRound,
 					href: profileHref(others(convo)[0])
 				},
+				!!group && { label: 'Members', icon: Users, onselect: () => (info = true) },
 				{
-					label: convo.muted ? 'Unmute conversation' : 'Mute conversation',
+					label: convo.muted ? 'Unmute chat' : 'Mute chat',
 					icon: BellOff,
 					onselect: toggleMute
 				},
-				{ label: 'Leave conversation', icon: LogOut, destructive: true, onselect: leave }
+				!group && { label: 'Leave chat', icon: LogOut, destructive: true, onselect: leave }
 			]}
 		>
 			{#snippet trigger({ props })}
@@ -261,14 +228,17 @@
 
 {#if !session.signedIn}
 	<SignedOut text="Sign in to see your messages" />
-{:else if error}
-	<p class="px-6 py-14 text-center text-sm muted">{error}</p>
-{:else if !loaded}
+{:else if !thread?.complete && thread?.error}
+	<div class="flex flex-col items-center gap-3 px-6 py-14 text-center">
+		<p class="text-sm muted">{thread.error}</p>
+		<Button variant="secondary" size="sm" onclick={() => chat.load(convoId)}>Try again</Button>
+	</div>
+{:else if !thread?.complete}
 	<Spinner />
 {:else}
 	<div class="flex min-h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top))] flex-col">
-		<div class="flex-1 px-4 py-4">
-			{#if cursor}
+		<div class="flex-1 px-4 py-4" role="log" aria-label="Messages">
+			{#if thread.cursor}
 				<div class="mb-4 flex justify-center">
 					<Button variant="ghost" size="sm" loading={loadingOlder} onclick={older}>
 						Earlier messages
@@ -277,126 +247,47 @@
 			{/if}
 			{#each shown as message, index (message.id)}
 				{@const previous = shown[index - 1]}
-				{@const mine = message.sender?.did === session.did}
+				{@const next = shown[index + 1]}
 				{#if !previous || day(previous.sentAt) !== day(message.sentAt)}
 					<p class="my-3 text-center text-xs muted">{day(message.sentAt)}</p>
 				{/if}
 				{#if isMessage(message)}
-					{@const author = sender(message.sender.did)}
-					{@const grouped =
-						previous &&
+					{@const sameAsPrevious =
+						!!previous &&
 						isMessage(previous) &&
 						previous.sender.did === message.sender.did &&
+						day(previous.sentAt) === day(message.sentAt) &&
 						Date.parse(message.sentAt) - Date.parse(previous.sentAt) < 5 * 60_000}
-					<div
-						class="group flex items-end gap-2 {mine ? 'flex-row-reverse' : ''} {grouped
-							? 'mt-0.5'
-							: 'mt-3'}"
+					{@const sameAsNext =
+						!!next &&
+						isMessage(next) &&
+						next.sender.did === message.sender.did &&
+						day(next.sentAt) === day(message.sentAt) &&
+						Date.parse(next.sentAt) - Date.parse(message.sentAt) < 5 * 60_000}
+					<MessageItem
+						{message}
+						author={thread.profiles.get(message.sender.did)}
+						group={!!group}
+						first={!sameAsPrevious}
+						last={!sameAsNext}
+						canReact={!locked && !request}
+						{name}
+						{outbox}
+						online={chat.online}
+						onreply={locked || request ? undefined : reply}
+						ondelete={remove}
+						onwho={(m) => (who = m)}
+					/>
+				{:else if isSystem(message)}
+					<p class="my-3 text-center text-xs muted">{systemText(message, name)}</p>
+				{:else}
+					<p
+						class="mt-3 text-sm muted italic {message.sender?.did === session.did
+							? 'text-right'
+							: ''}"
 					>
-						{#if !mine && convo && convo.members.length > 2}
-							<span class="w-7 shrink-0">
-								{#if author && !grouped}<UserAvatar profile={author} size={28} />{/if}
-							</span>
-						{/if}
-						<div class="flex max-w-[78%] min-w-0 flex-col {mine ? 'items-end' : 'items-start'}">
-							{#if message.embed?.$type === 'app.bsky.embed.record#view' && message.embed.record?.$type === 'app.bsky.embed.record#viewRecord'}
-								<div class="mb-1 w-full max-w-sm"><QuoteCard record={message.embed.record} /></div>
-							{/if}
-							{#if message.text}
-								<div
-									class="rounded-2xl px-3.5 py-2 text-[15px] leading-snug {mine
-										? 'bg-accent-400 text-base-950 [&_a]:text-base-950 [&_a]:underline'
-										: 'recess'}"
-									title={clock(message.sentAt)}
-								>
-									<Text text={message.text} facets={message.facets} />
-								</div>
-							{/if}
-							{#if message.delivery === 'failed'}
-								<div
-									class="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs muted"
-									role="alert"
-								>
-									<span title={message.error}>Delivery unconfirmed</span>
-									<button
-										type="button"
-										class="cursor-pointer action"
-										onclick={() => outbox.retry(message.id)}>Retry</button
-									>
-									<button
-										type="button"
-										class="cursor-pointer hover-action"
-										onclick={() => outbox.discard(message.id)}>Discard</button
-									>
-								</div>
-							{:else if message.delivery}
-								<span class="mt-1 text-xs muted" role="status">Sending…</span>
-							{/if}
-						</div>
-						{#if !message.delivery}
-							<Menu
-								label="Message actions"
-								align={mine ? 'end' : 'start'}
-								items={[
-									...REACTIONS.map((value) => ({
-										label: `React ${value}`,
-										onselect: () => react(message, value)
-									})),
-									!!message.text && {
-										label: 'Copy text',
-										icon: Copy,
-										separated: true,
-										onselect: () => copy(message.text)
-									},
-									{
-										label: 'Delete for me',
-										icon: Trash2,
-										destructive: true,
-										onselect: () => remove(message)
-									}
-								]}
-							>
-								{#snippet trigger({ props })}
-									<button
-										{...props}
-										type="button"
-										aria-label="Message actions"
-										class="cursor-pointer rounded-full p-1.5 muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-sm:opacity-60"
-									>
-										<Icon img={Ellipsis} size={16} />
-									</button>
-								{/snippet}
-							</Menu>
-						{/if}
-					</div>
-					{#if message.reactions?.length}
-						<!-- Tucked under the bubble's edge, on the sender's side. -->
-						<div
-							class="relative z-10 -mt-1.5 flex flex-wrap gap-1 {mine
-								? 'justify-end pr-2'
-								: convo && convo.members.length > 2
-									? 'pl-11'
-									: 'pl-2'}"
-						>
-							{#each reactions(message) as reaction (reaction.value)}
-								<button
-									type="button"
-									class="cursor-pointer rounded-full border line px-1.5 py-px text-[13px] leading-5 {reaction.mine
-										? 'bg-accent-100 dark:bg-accent-950'
-										: 'page'}"
-									aria-pressed={reaction.mine}
-									aria-label="{reaction.value} {reaction.count}"
-									onclick={() => react(message, reaction.value)}
-								>
-									{reaction.value}{#if reaction.count > 1}<span class="ml-1 text-xs muted"
-											>{reaction.count}</span
-										>{/if}
-								</button>
-							{/each}
-						</div>
-					{/if}
-				{:else if message.$type === 'chat.bsky.convo.defs#deletedMessageView'}
-					<p class="mt-3 text-sm muted italic {mine ? 'text-right' : ''}">Message deleted</p>
+						Message deleted
+					</p>
 				{/if}
 			{/each}
 			{#if !shown.length}
@@ -407,15 +298,40 @@
 		<div
 			class="sticky bottom-0 border-t line page px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
 		>
-			{#if convo?.status === 'request'}
+			{#if unseen}
+				<div class="pointer-events-none absolute inset-x-0 -top-11 flex justify-center">
+					<Button size="sm" variant="secondary" class="pointer-events-auto" onclick={toBottom}
+						><Icon img={ArrowDown} size={14} />
+						{unseen === 1 ? 'New message' : `${unseen} new messages`}</Button
+					>
+				</div>
+			{/if}
+			{#if request}
 				<div class="flex items-center justify-between gap-3">
-					<p class="text-sm muted">Accept this request to reply.</p>
+					<p class="text-sm muted">Accept to reply.</p>
 					<div class="flex gap-2">
 						<Button variant="secondary" size="sm" onclick={leave}>Decline</Button>
 						<Button size="sm" onclick={accept}>Accept</Button>
 					</div>
 				</div>
+			{:else if locked}
+				<p class="py-2 text-center text-sm muted">
+					{group?.lockStatus === 'locked-permanently'
+						? 'This chat has ended.'
+						: 'This chat is locked.'}
+				</p>
 			{:else}
+				{#if replyTo}
+					<div class="mb-2 flex items-center gap-2 border-l-2 border-accent-500 pl-2.5 text-[13px]">
+						<span class="min-w-0 flex-1">
+							<span class="block text-xs muted">Replying to {name(replyTo.sender?.did)}</span>
+							<span class="block truncate">{replyTo.text || 'Shared a post'}</span>
+						</span>
+						<IconButton label="Cancel reply" size="sm" onclick={() => (replyTo = undefined)}
+							><Icon img={X} size={15} /></IconButton
+						>
+					</div>
+				{/if}
 				<form
 					class="flex items-end gap-2"
 					onsubmit={(e) => {
@@ -440,4 +356,34 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if group}<GroupInfo bind:open={info} {thread} />{/if}
+
+	<Modal
+		bind:open={
+			() => !!who,
+			(open) => {
+				if (!open) who = undefined;
+			}
+		}
+		title="Reactions"
+	>
+		{#if who}
+			{@const current = thread.messages.find((m) => m.id === who?.id) ?? who}
+			<ul class="grid gap-3">
+				{#each groupReactions(chat.reactions.view(current), session.did) as reaction (reaction.value)}
+					{#each reaction.senders as did (did)}
+						{@const profile = thread.profiles.get(did)}
+						<li class="flex items-center gap-3">
+							{#if profile}<UserAvatar {profile} size={32} />{/if}
+							<span class="min-w-0 flex-1 truncate text-sm"
+								>{did === session.did ? 'You' : profile ? displayName(profile) : 'Someone'}</span
+							>
+							<span class="text-lg">{reaction.value}</span>
+						</li>
+					{/each}
+				{/each}
+			</ul>
+		{/if}
+	</Modal>
 {/if}
