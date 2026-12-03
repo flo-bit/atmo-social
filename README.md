@@ -552,6 +552,30 @@ app is `src/lib/apps/blog/`.
   the thread page. No section when the document names no announcement, when the announcement
   is another account's post, was deleted or is not shown to the reader; a read that failed is
   one line with Try again. A post whose text is not read here keeps the link to its thread.
+- **Publications** open here: `/profile/{actor}/publication/{rkey}` shows a publication's
+  icon, name, description, author, a link to its own site, and its posts newest first. Its
+  name leads there from the reader's byline, blog cards, rows on the Blog page and the
+  profile's list. Posts come from the author's own server: its documents are listed newest
+  first, every publication's together, so pages of fifty are read until one has a post of
+  this publication, at most six a step (`publicationPage`), never the whole collection up
+  front. The page is under the same moderation as the reader, and nothing is read from the
+  author's server before it is known. A publication's own colours are not used: the page
+  keeps the app's.
+- **Subscribing** (`subscriptions.svelte.ts`, `SubscribeButton.svelte`): a
+  `site.standard.graph.subscription` record in the reader's own account, written exactly as
+  atmo.blog writes it (`{ $type, publication, createdAt }`, a key the server chooses), under
+  the sign-in's `transition:generic`. Whether the reader subscribes is read from their own
+  records, that one collection, once per account; atmo.blog asks its index, which this app
+  has no access to as the reader. The button changes at once and goes back, with a notice,
+  if saving fails; it writes nothing before those records are known and one record however
+  often it is clicked. Unsubscribing deletes every record that names the publication, also
+  ones another app wrote. Signed out it opens sign-in. atmo.blog's index hears of a record
+  made here from the network, not from this app, so its own page can show it a moment later.
+- **Subscribed**, a third tab on `/blog` when signed in: the five newest posts of each of the
+  thirty publications most recently subscribed to, newest first (`subscribed.ts`). It is
+  read when the tab is opened: the authors from the app view first, then one page of
+  documents from each author's server, six at a time. A blocked, muted, hidden or
+  taken-down author's server is not asked; a publication that cannot be read is skipped.
 - **Where a post opens**: **Settings → Content and media → Read blog posts here**, kept on this
   device and on by default (`DEFAULT_OPEN` in `settings.svelte.ts`). This app is a reader, not
   a site: nothing is published or indexed under its address, and the post's own site is one
@@ -594,12 +618,12 @@ and any picture the post links to from whatever host the author chose, without a
 Those hosts learn the reader's address and that the picture was shown; pictures outside the
 CDN have no size limit and no reserved space. Nothing is written.
 
-Not included: recommending, subscribing, and a publication's page.
+Not included: recommending, cards for links to a publication, and a publication's colours.
 
 `pnpm test:blog` runs the app in a browser against `pnpm dev` with every request mocked: the
 moderation gates of the reader, the profile section, cards and `/blog`, a busy and a failed
-index, that a card asks nothing before it is near the screen, a line that is a mini-app, and
-the comments under a post.
+index, that a card asks nothing before it is near the screen, a line that is a mini-app, the
+comments under a post, a publication's page and subscribing.
 
 ## Structure
 

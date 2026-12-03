@@ -12,6 +12,10 @@ const PUBLICATION = 'site.standard.publication';
 export const readerHref = (actor: string, rkey: string) =>
 	`/profile/${encodeURIComponent(actor)}/blog/${encodeURIComponent(rkey)}`;
 
+/** A publication's page in this app. */
+export const publicationHref = (actor: string, rkey: string) =>
+	`/profile/${encodeURIComponent(actor)}/publication/${encodeURIComponent(rkey)}`;
+
 /** The site a web address is on, without `www.`. */
 export function hostOf(url: string): string {
 	try {

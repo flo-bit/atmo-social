@@ -9,7 +9,7 @@
 	import { loadAccount, loadInline, loadPublications, postList } from './api.js';
 	import { authorOf, authorQuery, current } from './author.js';
 	import { imageUrl } from './images.js';
-	import { hostOf } from './links.js';
+	import { publicationHref } from './links.js';
 	import { blogVerdict } from './moderation.js';
 	import PostRow from './PostRow.svelte';
 
@@ -55,12 +55,8 @@
 {:else if section === 'publications'}
 	{#if publications?.data}
 		{#each publications.data as publication (publication.rkey)}
-			{@const url =
-				publication.url ?? `https://atmo.blog/profile/${did}/publication/${publication.rkey}`}
 			<a
-				href={url}
-				target="_blank"
-				rel="noopener noreferrer"
+				href={publicationHref(profile?.handle ?? did, publication.rkey)}
 				class="group/publication flex items-center gap-3 border-b line px-4 py-3.5"
 			>
 				<PublicationIcon
@@ -75,7 +71,6 @@
 					{#if publication.description}
 						<span class="line-clamp-2 text-sm leading-snug muted">{publication.description}</span>
 					{/if}
-					<span class="mt-0.5 block truncate text-[13px] muted">{hostOf(url)} ↗</span>
 				</span>
 			</a>
 		{:else}
@@ -93,6 +88,7 @@
 			{#if own.state === 'shown'}
 				<PostRow
 					{post}
+					actor={profile?.handle ?? did}
 					inline={inline?.data}
 					warning={own.covered && !covered ? own.warning : undefined}
 					covered={covered || own.covered}

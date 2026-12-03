@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { formatArticleDate } from '@atmo-dev/kit/articles-data';
 	import { imageUrl } from './images.js';
-	import { hostOf, readerHref } from './links.js';
+	import { hostOf, publicationHref, readerHref } from './links.js';
 	import { opensHere, type BlogPost, type Inline } from './records.js';
 	import { blogSettings } from './settings.svelte.js';
 
@@ -33,16 +33,16 @@
 	let here = $derived(opensHere(post, blogSettings.open, inline));
 </script>
 
-<a
-	href={here ? readerHref(actor, post.rkey) : post.url}
-	target={here ? undefined : '_blank'}
-	rel={here ? undefined : 'noopener noreferrer'}
-	data-sveltekit-preload-code={here ? 'hover' : undefined}
-	class="group/post flex items-start gap-4 border-b line px-4 py-4"
->
+<!-- The row leads to the post (the title's link covers it); the publication's name to its page. -->
+<article class="group/post relative flex items-start gap-4 border-b line px-4 py-4">
 	<span class="min-w-0 flex-1">
-		<span class="block text-[17px] leading-snug font-semibold text-balance group-hover/post:action"
-			>{post.title}</span
+		<a
+			href={here ? readerHref(actor, post.rkey) : post.url}
+			target={here ? undefined : '_blank'}
+			rel={here ? undefined : 'noopener noreferrer'}
+			data-sveltekit-preload-code={here ? 'hover' : undefined}
+			class="block rounded-sm text-[17px] leading-snug font-semibold text-balance group-hover/post:action after:absolute after:inset-0"
+			>{post.title}</a
 		>
 		{#if warning}
 			<span class="mt-1 block text-sm muted">{warning}</span>
@@ -51,10 +51,13 @@
 		{/if}
 		<span class="mt-2 flex items-center gap-x-1.5 text-[13px] whitespace-nowrap muted">
 			{#if publication}
-				<span class="min-w-0 truncate"
-					>{author && author !== post.publicationName
-						? `${author} · ${post.publicationName}`
-						: post.publicationName}</span
+				{#if author && author !== post.publicationName}
+					<span class="min-w-0 truncate">{author}</span>
+					<span aria-hidden="true">·</span>
+				{/if}
+				<a
+					href={publicationHref(actor, post.publication)}
+					class="relative z-1 min-w-0 truncate hover-action">{post.publicationName}</a
 				>
 				<span aria-hidden="true">·</span>
 			{/if}
@@ -73,4 +76,4 @@
 			class="aspect-[4/3] w-24 shrink-0 rounded-ui recess object-cover sm:w-32"
 		/>
 	{/if}
-</a>
+</article>

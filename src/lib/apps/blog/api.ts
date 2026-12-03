@@ -14,6 +14,7 @@ import {
 	parseInline,
 	publicationKey,
 	publicationOf,
+	selfLabels,
 	type BlogPost,
 	type Inline
 } from './records.js';
@@ -268,3 +269,99 @@ export const postList = (did: string) =>
 				(post) => post.rkey
 			)
 	);
+
+export type LoadedPublication = {
+	account: Account;
+	publication: Publication;
+	/** The publication record. */
+	value: unknown;
+	/** What its author declared about it. */
+	labels: string[];
+};
+
+const publicationReads = new Map<string, Promise<LoadedPublication | null>>();
+/** One publication from its author's server; null when the record is not a blog's. */
+export function loadPublication(actor: string, rkey: string): Promise<LoadedPublication | null> {
+	const key = `${actor.toLowerCase()}/${rkey}`;
+	let hit = publicationReads.get(key);
+	if (!hit) {
+		if (publicationReads.size > 200) publicationReads.clear();
+		hit = (async () => {
+			const account = await loadAccount(actor);
+			// Bridged accounts mirror other networks' pages; they are not blogs here.
+			if (isBridged(account.handle, account.pds)) return null;
+			const value = await record(account, PUBLICATION_COLLECTION, rkey);
+			const publication = publicationOf(account.did, rkey, value);
+			return publication ? { account, publication, value, labels: selfLabels(value) } : null;
+		})();
+		hit.catch(() => publicationReads.get(key) === hit && publicationReads.delete(key));
+		publicationReads.set(key, hit);
+	}
+	return hit;
+}
+
+type DocumentPage = { records: Listed[]; cursor?: string };
+/** Pages of an account's documents read for one page of a publication's posts, at most. */
+export const PUBLICATION_READS = 6;
+
+/**
+ * The next posts of one publication. An account's documents are listed newest first, every
+ * publication's together, so pages are read until one has a post of this publication: at
+ * most `PUBLICATION_READS` of them a step, never the whole collection up front. A stretch
+ * that long without one ends the list.
+ */
+export async function publicationPage(
+	read: (cursor?: string) => Promise<DocumentPage>,
+	toPost: (entry: Listed) => BlogPost | null,
+	cursor?: string,
+	reads = PUBLICATION_READS
+): Promise<{ items: BlogPost[]; cursor?: string }> {
+	const items: BlogPost[] = [];
+	let next = cursor;
+	for (let page = 0; page < reads && !items.length; page++) {
+		const found = await read(next);
+		for (const entry of found.records) {
+			const post = toPost(entry);
+			if (post) items.push(post);
+		}
+		next = found.cursor;
+		if (!next) break;
+	}
+	return { items, cursor: items.length ? next : undefined };
+}
+
+/** A publication's posts, newest first. */
+export const publicationPosts = (did: string, rkey: string) =>
+	pager(
+		`blog:publication:${did}/${rkey}`,
+		() =>
+			new Pager<BlogPost>(
+				async (cursor) => {
+					const found = await loadPublication(did, rkey);
+					if (!found) return { items: [] };
+					const { account, publication, value } = found;
+					return publicationPage(
+						(at) => list(account, DOCUMENT_COLLECTION, at),
+						(entry) => blogPost(account.did, rkeyOf(entry.uri), entry.value, publication, value),
+						cursor
+					);
+				},
+				(post) => post.rkey
+			)
+	);
+
+/**
+ * The newest posts of one publication, from the first page of its account's documents: for
+ * the reader's subscriptions, where many publications are read at once.
+ */
+export async function recentPosts(did: string, rkey: string, most = 5): Promise<BlogPost[]> {
+	const found = await loadPublication(did, rkey);
+	if (!found) return [];
+	const { account, publication, value } = found;
+	const page = await list(account, DOCUMENT_COLLECTION, undefined, 50);
+	return page.records
+		.flatMap(
+			(entry) => blogPost(account.did, rkeyOf(entry.uri), entry.value, publication, value) ?? []
+		)
+		.slice(0, most);
+}

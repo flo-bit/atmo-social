@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Avatar, Button } from '@atmo-dev/kit';
-	import { ArticleView, PublicationIcon, imageCid, publicationUrl } from '@atmo-dev/kit/articles';
+	import { ArticleView, PublicationIcon, imageCid } from '@atmo-dev/kit/articles';
 	import { appLinkEmbeds } from '#lib/embeds/index.js';
 	import { coverSize, loadBody, loadPost } from '#lib/apps/blog/api.js';
 	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
 	import Comments from '#lib/apps/blog/Comments.svelte';
 	import { commentsPost } from '#lib/apps/blog/comments.js';
 	import { COVER_SIZES, blobImage, firstImage, imageUrl } from '#lib/apps/blog/images.js';
-	import { hostOf } from '#lib/apps/blog/links.js';
+	import { hostOf, publicationHref } from '#lib/apps/blog/links.js';
 	import { blogVerdict, revealed } from '#lib/apps/blog/moderation.js';
 	import { showsText } from '#lib/apps/blog/records.js';
 	import MathStyles from '#lib/apps/blog/MathStyles.svelte';
@@ -127,9 +127,7 @@
 				{#snippet byline()}
 					<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
 						<a
-							href={publication.url ?? publicationUrl(post.did, publication.rkey)}
-							target="_blank"
-							rel="noopener noreferrer"
+							href={publicationHref(handle, publication.rkey)}
 							class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
 						>
 							{#if publication.icon}

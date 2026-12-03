@@ -8,7 +8,7 @@
 	import { findPost, type LoadedPost } from './api.js';
 	import { authorOf, authorQuery } from './author.js';
 	import { imageUrl } from './images.js';
-	import { hostOf, readerHref, type BlogLink } from './links.js';
+	import { hostOf, publicationHref, readerHref, type BlogLink } from './links.js';
 	import { blogCard, blogVerdict } from './moderation.js';
 	import { opensHere } from './records.js';
 	import { blogSettings } from './settings.svelte.js';
@@ -90,19 +90,16 @@
 	{@attach inView}
 >
 	{#if data && post && !refused && form !== 'link'}
-		<a
-			href={here ? readerHref(data.account.handle ?? post.did, post.rkey) : post.url}
-			target={here ? undefined : '_blank'}
-			rel={here ? undefined : 'noopener noreferrer'}
-			data-no-nav
-			data-sveltekit-preload-code={here ? 'hover' : undefined}
-			class="group/post block overflow-hidden rounded-ui border line"
-		>
+		<!-- The card leads to the post (the title's link covers it); the publication's name to its page. -->
+		<div data-no-nav class="group/post relative overflow-hidden rounded-ui border line">
 			{#if cover}
 				<img src={cover} alt="" class="aspect-[1.91/1] w-full border-b line recess object-cover" />
 			{/if}
-			<span class="block p-3">
-				<span class="flex items-center gap-1.5 text-xs font-medium muted">
+			<div class="p-3">
+				<a
+					href={publicationHref(data.account.handle ?? post.did, post.publication)}
+					class="relative z-1 flex w-fit max-w-full items-center gap-1.5 text-xs font-medium hover-action muted"
+				>
 					{#if form === 'card'}
 						<PublicationIcon
 							name={post.publicationName}
@@ -113,10 +110,14 @@
 						/>
 					{/if}
 					<span class="truncate">{post.publicationName}</span>
-				</span>
-				<span
-					class="mt-1 line-clamp-2 text-[15px] leading-snug font-semibold group-hover/post:action"
-					>{post.title}</span
+				</a>
+				<a
+					href={here ? readerHref(data.account.handle ?? post.did, post.rkey) : post.url}
+					target={here ? undefined : '_blank'}
+					rel={here ? undefined : 'noopener noreferrer'}
+					data-sveltekit-preload-code={here ? 'hover' : undefined}
+					class="mt-1 line-clamp-2 text-[15px] leading-snug font-semibold group-hover/post:action after:absolute after:inset-0"
+					>{post.title}</a
 				>
 				{#if verdict.state === 'shown' && verdict.warning}
 					<span class="mt-0.5 block text-sm muted">{verdict.warning}</span>
@@ -129,8 +130,8 @@
 							>{hostOf(post.url)} ↗</span
 						>{/if}
 				</span>
-			</span>
-		</a>
+			</div>
+		</div>
 	{:else}
 		{@render fallback()}
 	{/if}

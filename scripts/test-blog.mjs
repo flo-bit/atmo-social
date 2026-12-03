@@ -12,6 +12,7 @@ const shot = (page, name) =>
 		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
 		: undefined;
 const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const SUBSCRIPTION = 'site.standard.graph.subscription';
 const date = '2026-11-18T12:00:00.000Z';
 const person = (name, extra = {}) => ({
 	did: `did:plc:${name}`,
@@ -30,6 +31,8 @@ const gone = person('gone');
 const broken = person('broken');
 const bridged = person('bridged', { handle: 'example.com.web.brid.gy' });
 const mirror = person('mirror');
+/** An account with several pages of documents, in two publications. */
+const prolific = person('prolific');
 /** A clean account whose post labels itself adult. */
 const selfLabelled = person('selflabelled');
 // Authors of mini-apps (tiles); a tile is only read from a DID of the real shape.
@@ -74,6 +77,7 @@ const people = [
 	broken,
 	bridged,
 	mirror,
+	prolific,
 	selfLabelled
 ];
 const label = (who, val, src = LABELER) => ({ src, uri: who.did, val, cts: date });
@@ -418,6 +422,11 @@ async function open({
 		directory: [],
 		lookups: [],
 		/** Threads asked for, by the post's key; replies written; whether a thread read fails. */
+		/** The reader's subscription records, newest first; deletes; cursors of a long document list. */
+		subscriptions: [],
+		deletes: [],
+		cursors: [],
+		failSubscribe: false,
 		threads: [],
 		/** Posts asked for one by one, for cards in articles. */
 		posts: [],
@@ -515,6 +524,33 @@ async function open({
 				cid: 'bafy',
 				value
 			});
+			if (collection === SUBSCRIPTION) {
+				state.records.push('subscriptions');
+				return json(route, {
+					records: state.subscriptions.map((entry) => record(entry.rkey, entry.value))
+				});
+			}
+			if (collection === 'site.standard.document' && who === prolific) {
+				// Three pages: this publication's, another's, this publication's again.
+				const cursor = url.searchParams.get('cursor') ?? '';
+				state.cursors.push(cursor);
+				const numbered = (name, site) => ({
+					...document(who),
+					site: publicationUri(who, site),
+					path: `/${name}`,
+					title: `Prolific ${name}`
+				});
+				const pages = {
+					'': { names: ['a1', 'a2', 'a3'], site: '3pub', cursor: 'two' },
+					two: { names: ['b1', 'b2'], site: '3other', cursor: 'three' },
+					three: { names: ['c1', 'c2'], site: '3pub' }
+				};
+				const found = pages[cursor];
+				return json(route, {
+					records: found.names.map((name) => record(`3k${name}`, numbered(name, found.site))),
+					cursor: found.cursor
+				});
+			}
 			if (collection === 'site.standard.publication' && who !== mirror)
 				return json(route, { records: [record('3pub', publication(who))] });
 			if (collection === 'site.standard.document')
@@ -602,11 +638,25 @@ async function open({
 				})
 			});
 		}
+		if (nsid === 'com.atproto.repo.deleteRecord') {
+			const input = route.request().postDataJSON();
+			state.deletes.push({ host: url.hostname, ...input });
+			state.subscriptions = state.subscriptions.filter((entry) => entry.rkey !== input.rkey);
+			return json(route, {});
+		}
 		if (nsid === 'app.bsky.feed.getFeedGenerator')
 			return json(route, { error: 'InvalidRequest', message: 'could not find feed' }, 400);
 		if (nsid === 'app.bsky.unspecced.getPostThreadV2') return json(route, { thread: [] });
 		if (nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
+			if (input.collection === SUBSCRIPTION) {
+				state.writes.push({ host: url.hostname, ...input });
+				if (state.failSubscribe)
+					return json(route, { error: 'InternalServerError', message: 'Down' }, 500);
+				const rkey = `3sub${state.writes.length}`;
+				state.subscriptions.unshift({ rkey, value: input.record });
+				return json(route, { uri: `at://${alice.did}/${SUBSCRIPTION}/${rkey}`, cid: 'bafy' });
+			}
 			const uri = `at://${alice.did}/${input.collection}/${input.rkey}`;
 			state.writes.push({ host: url.hostname, ...input });
 			if (state.holdWrites) await state.holdWrites;
@@ -625,6 +675,11 @@ async function open({
 	});
 	const errors = [];
 	const page = await context.newPage();
+	if (process.env.DEBUG)
+		page.on(
+			'console',
+			(message) => message.type() === 'error' && console.log(message.text().slice(0, 600))
+		);
 	page.on('pageerror', (error) => {
 		if (process.env.DEBUG) console.log(error.stack);
 		errors.push(String(error));
@@ -883,12 +938,12 @@ test('the Blog page lists only authors the app view answered for', async () => {
 	const { browser, page, state, errors } = await open({
 		listed: [clean, gone, hidden, muted, adult, bridged, selfLabelled]
 	});
-	const rows = page.locator('a.group\\/post');
+	const rows = page.locator('article.group\\/post');
 	try {
 		await page.goto(`${base}/blog`);
 		await rows.first().waitFor();
 		await settle(page);
-		const titles = await rows.locator('span.font-semibold').allInnerTexts();
+		const titles = await rows.locator('a.font-semibold').allInnerTexts();
 		assert.deepEqual(titles.sort(), ['Clean in Markdown', 'Clean writes']);
 		// A long opening takes two lines, not the page.
 		const opening = rows.filter({ hasText: 'Clean writes' }).getByText(/^Opening of Clean/);
@@ -899,7 +954,9 @@ test('the Blog page lists only authors the app view answered for', async () => {
 			assert.deepEqual(picturesOf(state, who), [], `${who.handle}: pictures asked for`);
 		// A row leads to the reader, which reads the text from the author's own server: the
 		// listing carries none.
-		const hrefs = await rows.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+		const hrefs = await rows
+			.locator('a.font-semibold')
+			.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
 		assert.ok(hrefs.includes(`/profile/clean.test/blog/${OWN}`), hrefs.join(' '));
 		await page.locator(`a[href="/profile/clean.test/blog/${OWN}"]`).click();
 		await page.getByText('Markdown of Clean').waitFor();
@@ -919,7 +976,7 @@ test('the Blog page lists nothing when authors cannot be looked up', async () =>
 		await page.goto(`${base}/blog`);
 		await page.getByRole('button', { name: 'Try again' }).waitFor();
 		await settle(page);
-		assert.equal(await page.locator('a.group\\/post').count(), 0);
+		assert.equal(await page.locator('article.group\\/post').count(), 0);
 		assert.deepEqual(picturesOf(state, clean), []);
 		state.failProfiles = false;
 		await page.getByRole('button', { name: 'Try again' }).click();
@@ -955,9 +1012,10 @@ test('a busy index is waited for; only a failed one is replaced by the sample', 
 		await down.page.goto(`${base}/blog`);
 		await down.page.getByText('Clean writes').waitFor();
 		await settle(down.page);
-		assert.deepEqual(await down.page.locator('a.group\\/post span.font-semibold').allInnerTexts(), [
-			'Clean writes'
-		]);
+		assert.deepEqual(
+			await down.page.locator('article.group\\/post a.font-semibold').allInnerTexts(),
+			['Clean writes']
+		);
 		assert.deepEqual(
 			down.state.records.filter((read) => read.startsWith('example.com.web.brid.gy:')),
 			[]
@@ -985,7 +1043,15 @@ test('a card for a post follows the post’s author, not only the account that s
 	try {
 		await page.goto(`${base}/profile/poster.test/post/clean`);
 		await page.locator('[data-blog-embed="card"]').waitFor();
-		assert.equal(await card.locator('a').getAttribute('href'), `/profile/clean.test/blog/${RKEY}`);
+		assert.equal(
+			await card.locator('a.font-semibold').getAttribute('href'),
+			`/profile/clean.test/blog/${RKEY}`
+		);
+		// The publication's name leads to its page here.
+		assert.equal(
+			await card.getByRole('link', { name: "Clean's notes" }).getAttribute('href'),
+			'/profile/clean.test/publication/3pub'
+		);
 		assert.ok(
 			picturesOf(state, clean).some((path) => path.includes(ICON)),
 			'no icon'
@@ -1365,6 +1431,180 @@ test('a post or profile linked on its own line is this app’s card and opens he
 		assert.match(page.url(), new RegExp(`/blog/${LINKED}$`));
 		assert.ok(!state.hosts.includes('bsky.app'), 'bsky.app was opened');
 		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a publication opens here: from a post’s byline to its page, its posts in pages', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(reader(clean));
+		await page.getByText(body(clean)).waitFor();
+		const byline = page.locator('article').getByRole('link', { name: "Clean's notes" });
+		assert.equal(await byline.getAttribute('href'), '/profile/clean.test/publication/3pub');
+		assert.equal(await byline.getAttribute('target'), null);
+		await byline.click();
+		await page.waitForURL(/\/profile\/clean\.test\/publication\/3pub$/);
+		const view = page.locator('[data-blog-publication="shown"]');
+		await view.getByRole('heading', { name: "Clean's notes" }).waitFor();
+		// Its author, its own site, and its posts.
+		assert.equal(await view.locator('a[href="/profile/clean.test"]').innerText(), 'Clean');
+		const site = view.getByRole('link', { name: /clean\.leaflet\.pub/ });
+		assert.equal(await site.getAttribute('href'), 'https://clean.leaflet.pub/');
+		assert.equal(await site.getAttribute('target'), '_blank');
+		const row = view.locator('article.group\\/post');
+		await row.getByText('Clean writes').waitFor();
+		assert.equal(
+			await row.locator('a.font-semibold').getAttribute('href'),
+			`/profile/clean.test/blog/${RKEY}`
+		);
+		// Signed out, Subscribe is the way in.
+		await view.getByRole('button', { name: 'Subscribe', exact: true }).click();
+		await page.getByRole('dialog').waitFor();
+		assert.equal(state.writes.length, 0);
+		await page.keyboard.press('Escape');
+		await shot(page, 'publication');
+
+		// A long account: pages of documents are read as needed, other publications' passed over.
+		await page.goto(`${base}/profile/prolific.test/publication/3pub`);
+		const rows = page.locator('article.group\\/post a.font-semibold');
+		await page.getByText('Prolific c2').waitFor();
+		assert.deepEqual(await rows.allInnerTexts(), [
+			'Prolific a1',
+			'Prolific a2',
+			'Prolific a3',
+			'Prolific c1',
+			'Prolific c2'
+		]);
+		assert.deepEqual(state.cursors, ['', 'two', 'three']);
+
+		// From a profile's list of publications, and from a row on the Blog page.
+		await page.goto(`${base}/profile/clean.test`);
+		await page.getByRole('radio', { name: 'Blog' }).click();
+		await page.getByRole('tab', { name: 'Publications' }).click();
+		assert.equal(
+			await page.getByRole('link', { name: /Clean's notes/ }).getAttribute('href'),
+			'/profile/clean.test/publication/3pub'
+		);
+		await page.goto(`${base}/blog`);
+		const listed = page.locator('article.group\\/post', { hasText: 'Clean writes' });
+		await listed.waitFor();
+		await listed.getByRole('link', { name: "Clean's notes" }).click();
+		await page.waitForURL(/\/profile\/clean\.test\/publication\/3pub$/);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a publication page shows nothing of a hidden, taken-down or unknown author', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	const shown = async () => {
+		await settle(page);
+		assert.equal(await page.getByRole('heading', { level: 2 }).count(), 0);
+		assert.equal(await page.locator('article.group\\/post').count(), 0);
+		assert.equal(await page.getByRole('button', { name: /^Subscribe/ }).count(), 0);
+	};
+	try {
+		await page.goto(`${base}/profile/hidden.test/publication/3pub`);
+		await page.getByText('Hidden by moderators').waitFor();
+		await shown();
+		await page.goto(`${base}/profile/gone.test/publication/3pub`);
+		await page.getByText('This publication is not available').waitFor();
+		await shown();
+		await page.goto(`${base}/profile/broken.test/publication/3pub`);
+		await page.getByRole('button', { name: 'Try again' }).waitFor();
+		await shown();
+		// Bridged accounts are not blogs.
+		await page.goto(`${base}/profile/${bridged.handle}/publication/3pub`);
+		await page.getByText('Publication not found').waitFor();
+		await shown();
+		// A muted author: behind one Show, and nothing read before it.
+		await page.goto(`${base}/profile/muted.test/publication/3pub`);
+		await page.getByRole('button', { name: 'Show' }).waitFor();
+		await shown();
+		for (const who of [hidden, gone, broken, muted]) {
+			assert.deepEqual(
+				state.records.filter((read) => read.startsWith(`${who.handle}:`)),
+				[],
+				who.handle
+			);
+			assert.deepEqual(picturesOf(state, who), [], who.handle);
+		}
+		await page.getByRole('button', { name: 'Show' }).click();
+		await page.getByRole('heading', { name: "Muted's notes" }).waitFor();
+		await settle(page);
+		assert.deepEqual(picturesOf(state, muted), [], 'a muted account’s pictures were loaded');
+		assert.deepEqual(
+			errors.filter((error) => !/500|Internal Server Error|taken down/.test(error)),
+			[]
+		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('subscribing writes one record to the reader’s account, lasts a reload, and fills the Subscribed tab', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	const subject = publicationUri(clean);
+	try {
+		await page.goto(reader(clean));
+		await page.getByText(body(clean)).waitFor();
+		await page.locator('article').getByRole('link', { name: "Clean's notes" }).click();
+		const view = page.locator('[data-blog-publication="shown"]');
+		const button = view.locator('[data-subscribe]');
+		await view.getByRole('button', { name: 'Subscribe', exact: true, disabled: false }).waitFor();
+		assert.equal(await button.getAttribute('aria-pressed'), 'false');
+
+		// A double click writes one record.
+		await button.dblclick();
+		await view.getByRole('button', { name: 'Subscribed', exact: true }).waitFor();
+		await settle(page);
+		const created = state.writes.filter((write) => write.collection === SUBSCRIPTION);
+		assert.equal(created.length, 1);
+		assert.equal(created[0].host, 'alice.pds.fixture.invalid');
+		assert.equal(created[0].repo, alice.did);
+		assert.equal(created[0].rkey, undefined);
+		assert.deepEqual(Object.keys(created[0].record).sort(), ['$type', 'createdAt', 'publication']);
+		assert.equal(created[0].record.$type, SUBSCRIPTION);
+		assert.equal(created[0].record.publication, subject);
+		assert.equal(await button.getAttribute('aria-pressed'), 'true');
+		await shot(page, 'publication-subscribed');
+
+		// Still so after a reload: the state is the reader's own records.
+		await page.reload();
+		await view.getByRole('button', { name: 'Subscribed', exact: true }).waitFor();
+		assert.equal(state.writes.filter((write) => write.collection === SUBSCRIPTION).length, 1);
+
+		// The Blog page lists the newest posts of what the reader subscribes to.
+		await page.goto(`${base}/blog`);
+		await page.getByRole('tab', { name: 'Subscribed' }).click();
+		const rows = page.locator('article.group\\/post');
+		await rows.getByText('Clean writes').waitFor();
+		assert.equal(await rows.count(), 1);
+		await shot(page, 'blog-page-subscribed');
+
+		// Unsubscribing removes the record; a failed subscribe is taken back.
+		await page.goBack();
+		await view.getByRole('button', { name: 'Subscribed', exact: true }).click();
+		await view.getByRole('button', { name: 'Subscribe', exact: true }).waitFor();
+		for (let tries = 0; tries < 50 && !state.deletes.length; tries++)
+			await page.waitForTimeout(100);
+		assert.equal(state.deletes.length, 1);
+		assert.equal(state.deletes[0].collection, SUBSCRIPTION);
+		assert.equal(state.deletes[0].repo, alice.did);
+		assert.equal(state.deletes[0].rkey, 'sub1'.replace('sub', '3sub'));
+		assert.deepEqual(state.subscriptions, []);
+		state.failSubscribe = true;
+		await view.getByRole('button', { name: 'Subscribe', exact: true }).click();
+		await page.getByText('Down').waitFor();
+		await view.getByRole('button', { name: 'Subscribe', exact: true }).waitFor();
+		assert.deepEqual(state.subscriptions, []);
+		assert.deepEqual(
+			errors.filter((error) => !/500|Down/.test(error)),
+			[]
+		);
 	} finally {
 		await browser.close();
 	}
