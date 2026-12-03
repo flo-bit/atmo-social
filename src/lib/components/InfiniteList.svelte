@@ -13,6 +13,7 @@
 		end = false,
 		active = true,
 		held = false,
+		more = 'Load more',
 		onmore
 	}: {
 		pager: Pager<T>;
@@ -26,6 +27,8 @@
 		end?: boolean;
 		/** Stop loading further pages on its own, and offer a button for the next one. */
 		held?: boolean;
+		/** The button's label while held. */
+		more?: string;
 		onmore?: () => void;
 	} = $props();
 
@@ -82,7 +85,7 @@
 		<p class="px-6 pt-14 text-center text-sm muted">{empty}</p>
 	{/if}
 	<div class="flex justify-center py-8">
-		<Button variant="secondary" size="sm" onclick={() => onmore?.()}>Load more</Button>
+		<Button variant="secondary" size="sm" onclick={() => onmore?.()}>{more}</Button>
 	</div>
 {:else if !pager.done}
 	<div bind:this={sentinel}><Spinner /></div>
