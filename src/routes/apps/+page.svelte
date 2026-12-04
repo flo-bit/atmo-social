@@ -24,13 +24,27 @@
 		if (to?.route.id !== '/profile/[actor]/app/[rkey]') forgetOpened();
 	});
 
+	const LABELS: Record<StoreList, string> = { trending: 'Trending', popular: 'Top', new: 'New' };
+	// Trending is asked for when the page opens: with nothing installed lately the store answers
+	// an empty list, and the tab is left out rather than show it (Top is then first).
+	const trending = storeList('trending');
+	$effect(() => {
+		if (!trending.loaded && !trending.loading && !trending.error) void trending.more();
+	});
 	const tabs = $derived([
 		...(session.signedIn ? [{ value: 'installed', label: 'Installed' }] : []),
-		{ value: 'popular', label: 'Popular' },
-		{ value: 'new', label: 'New' }
+		...(trending.empty ? [] : [{ value: 'trending', label: LABELS.trending }]),
+		{ value: 'popular', label: LABELS.popular },
+		{ value: 'new', label: LABELS.new }
 	]);
-	// Signed out there is nothing installed to show.
-	let tab = $derived(chosen && tabs.some((item) => item.value === chosen) ? chosen : tabs[0].value);
+	// Signed out there is nothing installed to show; a Trending that went empty gives way to Top.
+	let tab = $derived(
+		chosen && tabs.some((item) => item.value === chosen)
+			? chosen
+			: chosen === 'trending'
+				? 'popular'
+				: tabs[0].value
+	);
 
 	// The mini-apps the account has installed, here or on mu: the same records.
 	$effect(() => {
@@ -68,7 +82,7 @@
 				</ul>
 			{:else if tiles}
 				<p class="px-6 py-14 text-center text-sm muted">
-					Install a mini-app from Popular or New, or with the download button on its card.
+					Install a mini-app from Trending, Top or New, or with the download button on its card.
 				</p>
 			{:else if installs.failed}
 				<div class="flex flex-col items-center gap-3 px-6 py-14 text-center">
@@ -80,7 +94,7 @@
 			{/if}
 		{:else if value === tab}
 			{@const pager = storeList(value as StoreList)}
-			<ul class="py-1" aria-label="{value === 'new' ? 'New' : 'Popular'} mini-apps">
+			<ul class="py-1" aria-label="{LABELS[value as StoreList]} mini-apps">
 				{#each pager.items as app (app.pointer.uri)}
 					<StoreTile {app} />
 				{/each}

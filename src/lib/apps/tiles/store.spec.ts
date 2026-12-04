@@ -145,6 +145,24 @@ describe('storePage', () => {
 		expect(page.cursor).toBeUndefined();
 	});
 
+	it('asks Trending by its own method, with its rank cursor, and takes an empty answer', async () => {
+		const fetcher = vi.fn(async (url: string) =>
+			url.includes('cursor')
+				? answer({ apps: [] })
+				: answer({ apps: [item('t'), stub('u')], cursor: '24' })
+		);
+		const first = await storePage('trending', undefined, fetcher as typeof fetch);
+		expect(first.items.map((app) => app.pointer.rkey)).toEqual(['t', 'u']);
+		expect(first.items[1].covered).toBe(true);
+		expect(first.cursor).toBe('24');
+		const next = await storePage('trending', first.cursor, fetcher as typeof fetch);
+		expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
+			`https://apps.atmo.tools/xrpc/tools.atmo.apps.listTrending?limit=${STORE_PAGE}`,
+			`https://apps.atmo.tools/xrpc/tools.atmo.apps.listTrending?limit=${STORE_PAGE}&cursor=24`
+		]);
+		expect(next).toEqual({ items: [], cursor: undefined });
+	});
+
 	it('ends a list that gives nothing, whatever cursor it sends', async () => {
 		const fetcher = vi.fn(async () => answer({ apps: [], cursor: 'again' }));
 		expect((await storePage('new', 'x', fetcher)).cursor).toBeUndefined();

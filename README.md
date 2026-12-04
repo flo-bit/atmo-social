@@ -100,7 +100,7 @@ pnpm test:notifications # the notifications screens, same way, with a busy fixtu
 pnpm test:accounts # account switching across two tabs against pnpm dev; fixture logins, mocked network
 pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture login, mocked network
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
-pnpm test:tiles    # the mini-apps library, Popular and New, install buttons and the Saved tab, same way
+pnpm test:tiles    # the mini-apps library, Trending, Top and New, install buttons and the Saved tab, same way
 pnpm test:chat     # chat against pnpm dev and a pretend chat service that checks every request
                    # against the lexicons; no real account. About five minutes.
 pnpm build        # static build in build/
@@ -535,16 +535,20 @@ not copy that rule and keeps its moderation by labels, blocks and mutes (`tileVe
   icon, and the page covers the picture as a card in a post does.
 - Nothing of a mini-app runs before it is opened, and it stops when the page changes.
 
-### Popular and New, from apps.atmo.tools
+### Trending, Top and New, from apps.atmo.tools
 
-The Mini-apps page also has **Popular** and **New**, for everyone, signed out too (the first
-tab then). They are the public lists of [apps.atmo.tools](https://apps.atmo.tools)
-(`tools.atmo.apps.listPopular` and `listNew`, `store.ts`), asked by the reader's browser (GET,
+The Mini-apps page also has **Trending**, **Top** and **New**, for everyone, signed out too
+(Trending is then the first tab). They are the public lists of [apps.atmo.tools](https://apps.atmo.tools)
+(`tools.atmo.apps.listTrending`, `listPopular` and `listNew`, `store.ts`), asked by the reader's browser (GET,
 no cookies, 24 a page, eight seconds an answer) and kept in memory for the session; **Show
 more** asks for the next page with the store's cursor. Each row has the icon (else the
 screenshot), the name, the author and the number of installs, opens the mini-app's own page
 (which waits for Play), and has the install button.
 
+- **Trending** is what accounts installed lately (the count shown is still all installs);
+  **Top** is by installs of all time. Trending is asked for when the page opens; when
+  nobody installed anything lately the store answers an empty list, and the tab is then
+  left out, so Top comes first, rather than an empty list.
 - Only what names its mini-app by its author's DID, with that DID as the author, is listed;
   only pictures from Bluesky's image CDN are shown.
 - **Nothing of a mini-app** (name, pictures, the author's name) is shown before its author's
@@ -559,7 +563,7 @@ screenshot), the name, the author and the number of installs, opens the mini-app
   weighed by the reader's settings as if Bluesky's moderation service had put them on the
   account, so explicit adult content (and any adult label while adult content is off) is left
   out, and the rest is covered and named after its label. Nothing is asked to uncover them.
-- If apps.atmo.tools is down or limits the reader (60 requests a minute), Popular and New say
+- If apps.atmo.tools is down or limits the reader (60 requests a minute), Trending, Top and New say
   so with Try again; Installed is unaffected.
 
 Not included: posting a mini-app, reporting a mini-app, and labels on the tile record itself.

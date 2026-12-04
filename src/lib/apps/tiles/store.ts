@@ -2,14 +2,16 @@ import { parseTilePointer, type TilePointer } from '@atmo-dev/kit/tiles-data';
 import { Pager, pager, type Page } from '#lib/state/pager.svelte.js';
 
 /**
- * Florian's mini-app store, apps.atmo.tools: its public lists of mini-apps, Popular and New.
+ * Florian's mini-app store, apps.atmo.tools: its public lists of mini-apps,
+ * Trending, Top (`listPopular`, by installs of all time) and New.
  * Asked from the reader's browser (the limit is per address), GET only, without cookies, and
  * kept in memory for the session. Nothing it sends is shown before the author's moderation
  * for this reader is known (`entry.ts`).
  */
 export const STORE = 'https://apps.atmo.tools';
-export type StoreList = 'popular' | 'new';
+export type StoreList = 'trending' | 'popular' | 'new';
 const METHODS: Record<StoreList, string> = {
+	trending: 'tools.atmo.apps.listTrending',
 	popular: 'tools.atmo.apps.listPopular',
 	new: 'tools.atmo.apps.listNew'
 };
@@ -146,7 +148,7 @@ export function storePage(
 /** Forgets what was kept: for tests. */
 export const forgetStore = () => kept.clear();
 
-/** Popular or New, a page at a time; the same list across visits of the page. */
+/** Trending, Top or New, a page at a time; the same list across visits of the page. */
 export const storeList = (list: StoreList) =>
 	pager(
 		`tiles:store:${list}`,

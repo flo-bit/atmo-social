@@ -158,6 +158,13 @@ export const storeStub = (record, by, installs, labels) => ({
 export const hidden = tileRecord(maker.did, 'hidden', 5, { name: 'Hidden Gem' });
 export const warned = tileRecord(maker.did, 'warned', 6, { name: 'Warned Thing' });
 export const defaultStore = () => ({
+	listTrending: {
+		'': {
+			apps: [storeItem(chess, maker, 9), storeStub(warned, maker, 20, ['!warn'])],
+			cursor: '2'
+		},
+		2: { apps: [storeItem(notes, maker, 0)] }
+	},
 	listPopular: {
 		'': {
 			apps: [
@@ -186,7 +193,7 @@ export async function open({
 	profiles = {},
 	/** Whether the feed has the post that carries a mini-app. */
 	tilePosts = true,
-	/** apps.atmo.tools' lists, by method name's end (`listPopular`, `listNew`): `{ apps, cursor }` by cursor. */
+	/** apps.atmo.tools' lists, by method name's end (`listTrending`, `listPopular`, `listNew`): `{ apps, cursor }` by cursor. */
 	store = defaultStore()
 } = {}) {
 	const browser = await chromium.launch();

@@ -7,6 +7,7 @@ import {
 	MODERATION,
 	chess,
 	date,
+	defaultStore,
 	install,
 	maker,
 	me,
@@ -124,7 +125,9 @@ test('a mini-app is installed from a post, shows in the library, opens and is un
 		await page.getByRole('button', { name: 'Back' }).click();
 		await page.waitForURL('**/apps');
 		await page
-			.getByText('Install a mini-app from Popular or New, or with the download button on its card.')
+			.getByText(
+				'Install a mini-app from Trending, Top or New, or with the download button on its card.'
+			)
 			.waitFor();
 		assert.equal(state.listings, 1);
 		assert.deepEqual(errors, []);
@@ -256,8 +259,8 @@ test('signed out, the button and the library ask for sign-in and nothing is read
 		await page.keyboard.press('Escape');
 		await dialog.waitFor({ state: 'detached' });
 		await page.getByRole('link', { name: 'Mini-apps', exact: true }).click();
-		// Nothing installed to show: the store's lists, and no Installed tab.
-		await page.getByRole('tab', { name: 'Popular', selected: true }).waitFor();
+		// Nothing installed to show: the store's lists, Trending first, and no Installed tab.
+		await page.getByRole('tab', { name: 'Trending', selected: true }).waitFor();
 		assert.equal(await page.getByRole('tab', { name: 'Installed' }).count(), 0);
 		assert.equal(state.listings, 0);
 		assert.deepEqual(state.writes, []);
@@ -598,12 +601,17 @@ test('the page of a mini-app that does not exist says so', async () => {
 	}
 });
 
-test('signed out, Popular and New show nothing of a mini-app before its author is known', async () => {
-	const { browser, page, state, errors } = await open({ signedIn: false });
+test('signed out, Top and New show nothing of a mini-app before its author is known', async () => {
+	// Nothing installed lately: Trending is left out and Top comes first.
+	const { browser, page, state, errors } = await open({
+		signedIn: false,
+		store: { ...defaultStore(), listTrending: { '': { apps: [] } } }
+	});
 	try {
 		state.profileGate = deferred();
 		await visit(page, '/apps');
-		await page.getByRole('tab', { name: 'Popular', selected: true }).waitFor();
+		await page.getByRole('tab', { name: 'Top', selected: true }).waitFor();
+		assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Top', 'New']);
 		await storeRows(page).first().waitFor();
 		await wait(400);
 		// The authors are being looked up: no name, no picture, no author yet.
@@ -635,15 +643,16 @@ test('signed out, Popular and New show nothing of a mini-app before its author i
 		await page.locator('[data-store-tile*="/chess"][data-entry="shown"]').waitFor();
 		assert.equal(await page.getByRole('button', { name: 'Show more' }).count(), 0);
 
-		// New, then Popular again: kept for the session, not asked again.
+		// New, then Top again: kept for the session, not asked again.
 		await page.getByRole('tab', { name: 'New' }).click();
 		await page.locator('[data-store-tile*="/notes"][data-entry="shown"]').waitFor();
 		assert.match(await page.locator('[data-store-tile*="/notes"]').innerText(), /0 installs/);
-		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.getByRole('tab', { name: 'Top' }).click();
 		await page.locator('[data-store-tile*="/chess"]').waitFor();
 		assert.deepEqual(
 			state.storeAsked.map((asked) => asked.path),
 			[
+				'/xrpc/tools.atmo.apps.listTrending?limit=24',
 				'/xrpc/tools.atmo.apps.listPopular?limit=24',
 				'/xrpc/tools.atmo.apps.listPopular?limit=24&cursor=two',
 				'/xrpc/tools.atmo.apps.listNew?limit=24'
@@ -663,6 +672,34 @@ test('signed out, Popular and New show nothing of a mini-app before its author i
 		await wait(400);
 		assert.deepEqual(state.loader, []);
 		assert.deepEqual(state.writes, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('Trending comes first signed out, and goes on with its rank cursor', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: false });
+	try {
+		await visit(page, '/apps');
+		await page.getByRole('tab', { name: 'Trending', selected: true }).waitFor();
+		assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Trending', 'Top', 'New']);
+		const list = page.getByRole('list', { name: 'Trending mini-apps' });
+		await list.locator('[data-store-tile*="/chess"][data-entry="shown"]').waitFor();
+		// The store's covered stub stays covered here too.
+		const warned = list.locator('[data-store-tile*="/warned"]');
+		assert.equal(await warned.getAttribute('data-entry'), 'covered');
+		assert.doesNotMatch(await warned.innerText(), /Warned Thing/);
+		await page.getByRole('button', { name: 'Show more' }).click();
+		await list.locator('[data-store-tile*="/notes"][data-entry="shown"]').waitFor();
+		assert.equal(await page.getByRole('button', { name: 'Show more' }).count(), 0);
+		assert.deepEqual(
+			state.storeAsked.map((asked) => asked.path),
+			[
+				'/xrpc/tools.atmo.apps.listTrending?limit=24',
+				'/xrpc/tools.atmo.apps.listTrending?limit=24&cursor=2'
+			]
+		);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -692,8 +729,8 @@ test('signed in, blocked authors are left out, a failed lookup stays covered, an
 	try {
 		await visit(page, '/apps');
 		await page.getByRole('tab', { name: 'Installed', selected: true }).waitFor();
-		await page.getByText('Install a mini-app from Popular or New').waitFor();
-		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.getByText('Install a mini-app from Trending, Top or New').waitFor();
+		await page.getByRole('tab', { name: 'Top' }).click();
 		const row = page.locator('[data-store-tile*="/pong"][data-entry="shown"]');
 		await row.waitFor();
 		const lostRow = page.locator('[data-store-tile*="/lost"]');
@@ -717,7 +754,7 @@ test('signed in, blocked authors are left out, a failed lookup stays covered, an
 	}
 });
 
-test('Popular asks for no author before the reader’s label preferences are in', async () => {
+test('Top asks for no author before the reader’s label preferences are in', async () => {
 	const { browser, page, state, errors } = await open();
 	try {
 		// As right after signing in, before the preferences (and the labelers in them) are read.
@@ -732,7 +769,7 @@ test('Popular asks for no author before the reader’s label preferences are in'
 		});
 		const before = state.profileBatches.length;
 		await visit(page, '/apps');
-		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.getByRole('tab', { name: 'Top' }).click();
 		await storeRows(page).first().waitFor();
 		await wait(600);
 		assert.equal(state.profileBatches.length, before);
@@ -754,13 +791,13 @@ test('Popular asks for no author before the reader’s label preferences are in'
 	}
 });
 
-test('when apps.atmo.tools is down, Popular says so and the installed ones still show', async () => {
+test('when apps.atmo.tools is down, Top says so and the installed ones still show', async () => {
 	const { browser, page, state, errors } = await open({ installs: [install('3aaa', chess)] });
 	try {
 		state.storeDown = true;
 		await visit(page, '/apps');
 		await page.getByRole('link', { name: 'Open Chess' }).waitFor();
-		await page.getByRole('tab', { name: 'Popular' }).click();
+		await page.getByRole('tab', { name: 'Top' }).click();
 		await page.getByText('apps.atmo.tools is not answering right now').waitFor();
 		state.storeDown = false;
 		await page.getByRole('button', { name: 'Try again' }).click();
