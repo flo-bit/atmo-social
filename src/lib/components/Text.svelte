@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import {
 		parseMarkdown,
+		inlineText,
 		parsePlainText,
 		safeWebUrl,
 		type RichTextBlock,
@@ -98,15 +99,6 @@
 	}
 	const inlineCode = 'rounded bg-base-200 px-1 py-0.5 font-mono text-[0.9em] dark:bg-base-800';
 	const link = 'action';
-
-	function plain(node: Node): string {
-		if (node.type === 'text' || node.type === 'code' || node.type === 'math') return node.value;
-		if (node.type === 'break') return '\n';
-		if (node.type === 'mention' || node.type === 'tag') return node.text;
-		// Article Markdown only; post text never has one.
-		if (node.type === 'footnoteReference') return '';
-		return (node.children as Node[]).map(plain).join('');
-	}
 </script>
 
 {#snippet prose(inlines: Node[])}
@@ -148,8 +140,8 @@
 					rel="noopener noreferrer nofollow ugc"
 					class={link}>{@render prose(node.children)}</a
 				>
-			{:else}{plain(node)}{/if}
-		{:else}{plain(node)}{/if}
+			{:else}{inlineText(node)}{/if}
+		{:else}{inlineText(node)}{/if}
 	{/each}
 {/snippet}
 

@@ -4,6 +4,6 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
-# Kit 0.28.0 was published on 2026-12-03 at 22:44 UTC; this can go a day after that.
+# Kit 0.30.0 was published on 2026-12-04 at 15:10 UTC; this can go a day after that.
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.28.0'
+  - '@atmo-dev/kit@0.30.0'
