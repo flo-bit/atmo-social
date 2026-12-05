@@ -42,9 +42,12 @@
 		</span>
 	</span>
 	<ToggleGroup
-		value={settings.parallax}
+		bind:value={
+			() => settings.parallax,
+			// Pressing the chosen option again would leave none chosen; it stays as it is.
+			(mode) => mode && saveSettings({ parallax: mode as ParallaxMode })
+		}
 		aria-labelledby="parallax-label"
-		onValueChange={(mode) => mode && saveSettings({ parallax: mode as ParallaxMode })}
 	>
 		<ToggleGroupItem value="off">Off</ToggleGroupItem>
 		<ToggleGroupItem value="button">Button</ToggleGroupItem>

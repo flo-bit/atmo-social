@@ -1,22 +1,28 @@
 <script lang="ts">
 	import { settings } from '#lib/state/ui.svelte.js';
-	import { isAutomatic, parallax, phase as phaseOf, toggle, turnedOff } from './state.svelte.js';
+	import { isAutomatic, parallax, phase as phaseOf, toggle } from './state.svelte.js';
 
 	// The 3D switch on a photo. Shown only when 3D photos are on in Settings and the browser
 	// has WebGPU. In posts it shows on hover or focus with a mouse, always on touch screens.
-	// In Automatic it is pressed while the photo may be 3D, and turns it off for the session.
 	let { key, large = false }: { key: string | undefined; large?: boolean } = $props();
 
 	let phase = $derived(key ? phaseOf(key) : undefined);
-	let pressed = $derived(key ? (isAutomatic() ? !turnedOff.has(key) : !!phase) : false);
+	// As the photo is now. In Automatic, pressing a photo in 3D turns it off for the session,
+	// and pressing a flat one asks for it (`toggle`).
+	let pressed = $derived(!!phase);
+	let label = $derived(pressed ? 'Show flat' : 'Show in 3D');
+	let automatic = $derived(isAutomatic());
+	let shown = $derived(
+		settings.parallax !== 'off' && parallax.works && !(automatic && parallax.stopped)
+	);
 </script>
 
-{#if key && settings.parallax !== 'off' && parallax.works && !parallax.stopped}
+{#if key && shown}
 	<button
 		type="button"
-		aria-label={pressed ? 'Show flat' : 'Show in 3D'}
+		aria-label={label}
 		aria-pressed={pressed}
-		title={pressed ? 'Show flat' : 'Show in 3D'}
+		title={label}
 		onclick={(event) => {
 			event.stopPropagation();
 			toggle(key);

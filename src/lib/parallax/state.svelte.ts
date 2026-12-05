@@ -15,6 +15,8 @@ export const turnedOn = new SvelteMap<string, Phase>();
 const automatic = new SvelteMap<string, Phase>();
 /** In Automatic: photos turned off with their button, for the rest of the session. */
 export const turnedOff = new SvelteSet<string>();
+/** In Automatic: flat photos asked for with their button, which come before the others. */
+const wanted = new SvelteSet<string>();
 
 export const parallax = $state({
 	/** False once the device turned out not to run it; the buttons go away. */
@@ -51,8 +53,13 @@ export function phase(key: string): Phase | undefined {
 /** The 3D button: on and off, or in Automatic off and back on for this photo. */
 export function toggle(key: string) {
 	if (isAutomatic()) {
-		if (turnedOff.has(key)) turnedOff.delete(key);
-		else turnedOff.add(key);
+		if (automatic.has(key)) {
+			turnedOff.add(key);
+			wanted.delete(key);
+		} else {
+			turnedOff.delete(key);
+			wanted.add(key);
+		}
 		askForTilt();
 		reschedule();
 		return;
@@ -100,12 +107,16 @@ export function watch(key: string, node: Element, first = false) {
 	observer ??= new IntersectionObserver(
 		(entries) => {
 			const now = performance.now();
-			for (const { target, intersectionRatio } of entries)
+			for (const { target, intersectionRatio, intersectionRect, rootBounds } of entries) {
+				// Half the photo in view, or (for one taller than the window) half the window.
+				const covers = rootBounds && intersectionRect.height >= rootBounds.height / 2;
+				const inView = intersectionRatio >= 0.5 || !!covers;
 				for (const item of watched)
-					if (item.node === target) item.since = intersectionRatio >= 0.5 ? now : undefined;
+					if (item.node === target) item.since = inView ? (item.since ?? now) : undefined;
+			}
 			reschedule();
 		},
-		{ threshold: [0, 0.5, 1] }
+		{ threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 1] }
 	);
 	observer.observe(node);
 	return () => {
@@ -121,7 +132,13 @@ function reschedule() {
 }
 
 if (typeof window !== 'undefined') {
-	addEventListener('scroll', () => reschedule(), { passive: true, capture: true });
+	addEventListener(
+		'scroll',
+		() => {
+			if (watched.size) reschedule();
+		},
+		{ passive: true, capture: true }
+	);
 	// In Automatic nothing was tapped to turn a photo 3D; the first tap on a photo asks for tilt.
 	addEventListener(
 		'click',
@@ -149,8 +166,9 @@ function schedule() {
 	for (const item of watched) {
 		if (item.since === undefined) continue;
 		const due = item.since + DWELL - now;
-		// Already in 3D stays a candidate; a newcomer waits for its dwell.
-		if (due > 0 && !automatic.has(item.key)) {
+		const asked = wanted.has(item.key);
+		// Already in 3D or asked for stays a candidate; a newcomer waits for its dwell.
+		if (due > 0 && !automatic.has(item.key) && !asked) {
 			waiting = Math.min(waiting, due);
 			continue;
 		}
@@ -158,7 +176,7 @@ function schedule() {
 		candidates.push({
 			key: item.key,
 			distance: Math.abs(box.top + box.height / 2 - middle),
-			first: item.first
+			first: item.first || asked
 		});
 	}
 	const chosen = pick(candidates, turnedOff, MOST);
