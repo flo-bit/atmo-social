@@ -121,8 +121,9 @@ describe('translateRichText', () => {
 			[spoiler],
 			model({ 'Am Ende': 'In the end', 'stirbt er': 'he dies', leider: 'sadly' }, log)
 		);
-		// The words go to the model readable, and come back scrambled under a spoiler facet.
-		expect(log).toEqual(['Am Ende <x1>stirbt er</x1> leider']);
+		// The sentence goes with the spoiler scrambled; its words go on their own, and come back
+		// scrambled under a spoiler facet.
+		expect(log).toEqual([`Am Ende <x1>||${rot18('stirbt er')}||</x1> leider`, 'stirbt er']);
 		expect(out.text).toBe(`In the end ||${rot18('he dies')}|| sadly`);
 		expect(covered(out.text, out.facets)).toEqual([rot18('he dies')]);
 		// And it is still a spoiler where the app draws it.
@@ -130,6 +131,22 @@ describe('translateRichText', () => {
 		const paragraph = blocks[0] as { children: { type: string; children?: unknown[] }[] };
 		expect(paragraph.children.map((node) => node.type)).toEqual(['text', 'spoiler', 'text']);
 		expect(paragraph.children[1].children).toEqual([{ type: 'text', value: 'he dies' }]);
+	});
+
+	it('never shows spoiler words the model moves out of their tag', async () => {
+		const words = 'der Butler';
+		const hidden = `Es war ||${rot18(words)}||.`;
+		const byteStart = bytes('Es war ||');
+		const spoiler = {
+			index: { byteStart, byteEnd: byteStart + bytes(words) },
+			features: [{ $type: SPOILER }]
+		};
+		// A model that empties the tag and writes its words after it.
+		const out = await translateRichText(hidden, [spoiler], async (text) =>
+			text.replace(/<x1>(.*)<\/x1>/, '<x1></x1> $1').replace('der Butler', 'the butler')
+		);
+		expect(out.text).not.toContain('the butler');
+		expect(covered(out.text, out.facets)).toEqual([rot18('the butler')]);
 	});
 
 	it('keeps Markdown the model keeps, and text with nothing to translate as it is', async () => {

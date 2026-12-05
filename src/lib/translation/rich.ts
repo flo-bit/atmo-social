@@ -4,8 +4,9 @@ import { rot18, SPOILER } from '#lib/spoiler.js';
 /**
  * Translating post text without breaking it. Mentions, links, tags and code are sent inside
  * numbered tags (`<x1>@bob</x1>`) so the sentence keeps its sense and its order, and come back
- * as they were, whatever the model wrote between the tags. Spoilers are translated inside
- * theirs and scrambled again. The text goes line by line, because the model joins lines, with
+ * as they were, whatever the model wrote between the tags. A spoiler goes into the sentence
+ * scrambled, as written; its words are translated on their own and scrambled again, so the
+ * model can never move them out from under the cover. The text goes line by line, because the model joins lines, with
  * Markdown list, quote and heading marks kept in front. A line whose tags do not come back
  * whole is translated in pieces between them instead.
  */
@@ -124,11 +125,10 @@ async function tagged(
 		.map((part) => {
 			if ('plain' in part) return part.plain;
 			if ('raw' in part) return part.raw;
+			// A spoiler goes in scrambled and its words on their own (below): words the model moves
+			// out of the tag would otherwise show uncovered.
 			const id = kept.indexOf(part as { range: Range }) + 1;
-			const inner = part.range.spoiler
-				? spoilerWords(text, part.range)
-				: text.slice(part.range.start, part.range.end);
-			return `<x${id}>${inner}</x${id}>`;
+			return `<x${id}>${text.slice(part.range.start, part.range.end)}</x${id}>`;
 		})
 		.join('');
 	const result = await translate(source);
@@ -141,13 +141,19 @@ async function tagged(
 		if (!part || seen.has(id)) return;
 		seen.add(id);
 		if (match.index > pos) out.push({ plain: result.slice(pos, match.index) });
-		out.push({ range: part.range, inner: match[2] });
+		out.push({ range: part.range });
 		pos = match.index + match[0].length;
 	}
 	if (pos < result.length) out.push({ plain: result.slice(pos) });
 	if (seen.size !== kept.length) return;
 	if (out.some((part) => 'plain' in part && TAG.test(part.plain))) return;
-	return out;
+	return Promise.all(
+		out.map(async (part) =>
+			'range' in part && part.range.spoiler
+				? { range: part.range, inner: await run(spoilerWords(text, part.range), translate) }
+				: part
+		)
+	);
 }
 
 /** One line in pieces: the text between kept stretches, and each spoiler's words. */
