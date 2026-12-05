@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { searchForWorkspaceRoot, type Plugin } from 'vite';
@@ -14,11 +15,32 @@ const kitRoot = dirname(dirname(require.resolve('@atmo-dev/kit/theme.css')));
 const oauthRoot = dirname(dirname(dirname(require.resolve('@svelte-atproto/oauth/browser'))));
 // 3D photos (src/lib/parallax): ONNX Runtime's build that loads its WebAssembly from where it
 // is told (`load.ts`). The default one would put its 29 MB file into the app, over the largest
-// file Cloudflare serves.
+// file Cloudflare serves. That file comes from jsDelivr, checked against the installed copy.
 const ortDist = dirname(require.resolve('onnxruntime-web/webgpu'));
 const ortVersion: string = JSON.parse(
 	readFileSync(join(dirname(ortDist), 'package.json'), 'utf8')
 ).version;
+const ortWasmIntegrity = `sha384-${createHash('sha384')
+	.update(readFileSync(join(ortDist, 'ort-wasm-simd-threaded.asyncify.wasm')))
+	.digest('base64')}`;
+
+/**
+ * The library builds in a second model (FastDepth, 5 MB) that nothing here asks for; without
+ * this, every build ships it. It points at nothing instead.
+ */
+function skipFastDepth(): Plugin {
+	return {
+		name: 'atmo-skip-fastdepth',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!/img-auto-parallax\/dist\/models-[^/]*\.mjs$/.test(id)) return;
+			return code.replace(
+				'new URL("../models/fastdepth-320x256.onnx", import.meta.url)',
+				'"data:,fastdepth-not-included"'
+			);
+		}
+	};
+}
 
 /**
  * The Worker's own routes (`/api/*`, `src/worker`), answered by the dev server too, the same
@@ -52,7 +74,10 @@ export default defineConfig({
 		dedupe: ['svelte', 'bits-ui'],
 		alias: [{ find: /^onnxruntime-web\/webgpu$/, replacement: join(ortDist, 'ort.webgpu.min.mjs') }]
 	},
-	define: { __ORT_VERSION__: JSON.stringify(ortVersion) },
+	define: {
+		__ORT_VERSION__: JSON.stringify(ortVersion),
+		__ORT_WASM_INTEGRITY__: JSON.stringify(ortWasmIntegrity)
+	},
 	// The event UI imports a map worker by URL, which the dependency optimizer cannot bundle.
 	// Two of its dependencies are bundled all the same. The date library has to be the one
 	// copy bits-ui also uses: date fields do not recognise values from a second copy, and the
@@ -72,6 +97,7 @@ export default defineConfig({
 	},
 	plugins: [
 		workerRoutes(),
+		skipFastDepth(),
 		tailwindcss(),
 		sveltekit({
 			// The same cached shell must boot at every offline deep link.

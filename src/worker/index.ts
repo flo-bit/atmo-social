@@ -2,9 +2,9 @@ import { imageResponse } from './image.js';
 import { tileCardResponse } from './tile-card.js';
 
 /**
- * The Worker in front of the static app (`wrangler.jsonc`). It runs only for `/api/*` (mini-app cards, and post images for the 3D view)
- * (`run_worker_first`); everything else is the build's files, with `index.html` for unknown
- * paths. The dev server answers the same routes (`vite.config.ts`).
+ * The Worker in front of the static app (`wrangler.jsonc`). It runs only for `/api/*`
+ * (`run_worker_first`): mini-app cards, and post images for 3D photos. Everything else is the
+ * build's files, with `index.html` for unknown paths. The dev server answers the same routes (`vite.config.ts`).
  */
 
 type Env = { ASSETS?: { fetch: (request: Request) => Promise<Response> } };

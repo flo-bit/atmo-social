@@ -13,6 +13,8 @@ declare global {
 declare global {
 	/** The installed onnxruntime-web version (`vite.config.ts`), for its runtime files. */
 	const __ORT_VERSION__: string;
+	/** Subresource integrity of its WebAssembly file, as installed (`vite.config.ts`). */
+	const __ORT_WASM_INTEGRITY__: string;
 }
 
 export {};

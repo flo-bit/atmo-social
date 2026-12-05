@@ -23,6 +23,7 @@ describe('the post image pass-through', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toBe('image/jpeg');
 		expect(response.headers.get('cache-control')).toBe('public, max-age=604800, immutable');
+		expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin');
 		expect(await response.text()).toBe('pixels');
 		expect(asked).toEqual([thumb]);
 	});
@@ -35,6 +36,7 @@ describe('the post image pass-through', () => {
 			thumb.replace('cdn.bsky.app', 'cdn.bsky.app.example.com'),
 			`${thumb}?x=1`,
 			`${thumb}/../../x`,
+			thumb.replace('did:plc:', 'did:plc:..%2F'),
 			''
 		]) {
 			const response = await imageResponse(ask(url), { fetch });

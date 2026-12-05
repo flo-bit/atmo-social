@@ -1,7 +1,7 @@
 // Which photos can be shown in 3D, and where their pixels are read from.
 
 const POST_IMAGE =
-	/^https:\/\/cdn\.bsky\.app\/img\/(feed_thumbnail|feed_fullsize)\/plain\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-z0-9]+)(@(jpeg|png|webp))?$/;
+	/^https:\/\/cdn\.bsky\.app\/img\/(feed_thumbnail|feed_fullsize)\/plain\/(did:[a-z0-9]+:[a-zA-Z0-9._:-]+)\/([a-z0-9]+)(@(jpeg|png|webp))?$/;
 
 /**
  * One key for a photo in every size (thumbnail in a post, full size in the viewer), so a photo

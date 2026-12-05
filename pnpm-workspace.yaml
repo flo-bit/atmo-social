@@ -8,6 +8,6 @@ allowBuilds:
   '@vgpu/adapter-node': false
   protobufjs: false
   webgpu: false
-# Kit 0.32.0 was published on 2026-12-05 at 10:20 UTC; this can go a day after that.
+# Kit 0.32.0 was published on 2026-12-05 at 10:25 UTC; this can go a day after that.
 minimumReleaseAgeExclude:
   - '@atmo-dev/kit@0.32.0'

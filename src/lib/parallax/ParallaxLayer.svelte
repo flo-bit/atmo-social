@@ -3,6 +3,7 @@
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { parallax, ready, turnedOn } from './state.svelte.js';
 	import { readableUrl } from './source.js';
+	import { load, NoGpu } from './load.js';
 
 	// The photo in 3D, laid exactly over the flat one it belongs to, which stays underneath: no
 	// change in size, and the flat photo shows until the first 3D frame fades in.
@@ -30,15 +31,17 @@
 
 	$effect(() => {
 		let gone = false;
-		import('./load.js')
-			.then(({ load }) => load())
+		load()
 			.then(() => {
 				if (!gone) loaded = true;
 			})
-			.catch(() => {
+			.catch((error) => {
 				if (gone) return;
 				turnedOn.delete(key);
-				toast('3D could not be loaded. Try again later.');
+				if (error instanceof NoGpu) {
+					parallax.works = false;
+					toast('This device can’t show photos in 3D.');
+				} else toast('3D could not be loaded. Try again later.');
 			});
 		return () => (gone = true);
 	});
@@ -46,10 +49,12 @@
 	function failed(event: Event) {
 		const { state } = (event as CustomEvent<{ state: 'unsupported' | 'error' }>).detail;
 		turnedOn.delete(key);
-		if (state === 'unsupported') {
-			parallax.works = false;
-			toast('This device can’t show photos in 3D.');
-		} else toast('This photo can’t be shown in 3D.');
+		// The GPU was there (`load.ts`); `unsupported` here is the model failing to load.
+		toast(
+			state === 'unsupported'
+				? '3D could not be loaded. Try again later.'
+				: 'This photo can’t be shown in 3D.'
+		);
 	}
 
 	// Pointer on a computer, tilt on a phone where it is allowed; with reduced motion only the

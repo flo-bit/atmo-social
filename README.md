@@ -788,8 +788,10 @@ viewer and back in its post; pressing again shows it flat.
 
 - **Nothing loads until the first press**: not the library (about 100 KB compressed, in its
   own chunks), not ONNX Runtime's WebAssembly (29 MB, 6 MB compressed, from jsDelivr at the
-  installed version, as Cloudflare serves no static file over 25 MiB), not the depth model
-  (19 MB, served with the app, left out of the service worker's cache). Readers who never
+  installed version and checked against the installed copy's hash, as Cloudflare serves no
+  static file over 25 MiB; its script is served with the app), not the depth model
+  (19 MB, served with the app, left out of the service worker's cache). GPUs without
+  `shader-f16` get the library's other build of the model (27 MB) from Hugging Face instead. Readers who never
   switch it on carry only the setting and the hidden button.
 - **At most three photos are in 3D at once**; turning on a fourth turns off the oldest. A photo
   out of view lets go of the GPU after a second and draws again from its kept depth map when it

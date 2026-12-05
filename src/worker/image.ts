@@ -9,7 +9,7 @@
 /** A week, as the CDN keeps them; an image under one address never changes. */
 const TTL = 604800;
 const ALLOWED =
-	/^https:\/\/cdn\.bsky\.app\/img\/(feed_thumbnail|feed_fullsize)\/plain\/did:[a-z0-9]+:[a-zA-Z0-9._:%-]+\/[a-z0-9]+(@(jpeg|png|webp))?$/;
+	/^https:\/\/cdn\.bsky\.app\/img\/(feed_thumbnail|feed_fullsize)\/plain\/did:[a-z0-9]+:[a-zA-Z0-9._:-]+\/[a-z0-9]+(@(jpeg|png|webp))?$/;
 
 /** The CDN address an `/api/image` request names, if it is a post image. */
 export function postImageUrl(request: Request): string | undefined {
@@ -58,6 +58,8 @@ export async function imageResponse(
 			'content-type': type,
 			'cache-control': `public, max-age=${TTL}, immutable`,
 			'x-content-type-options': 'nosniff',
+			// For this app only, not a free mirror of the CDN for other sites.
+			'cross-origin-resource-policy': 'same-origin',
 			'content-security-policy': "default-src 'none'; sandbox"
 		}
 	});
