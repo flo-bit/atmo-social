@@ -39,6 +39,15 @@ import { toast } from '#lib/state/toast.svelte.js';
 import { openReport } from '#lib/state/ui.svelte.js';
 import { compact, plural } from '#lib/util/format.js';
 import { postHref } from '#lib/util/uri.js';
+import { canTranslate, googleTranslate } from '#lib/translation/browser.js';
+import {
+	offer,
+	showOriginal,
+	sourceOf,
+	targetLanguage,
+	translate,
+	translation
+} from '#lib/translation/state.svelte.js';
 import type { MenuItem } from '../Menu.svelte';
 
 type PostView = AppBskyFeedDefs.PostView;
@@ -71,6 +80,11 @@ export function postMenu(
 	const author = profileState(post.author);
 	const href = postHref(post);
 	const quote = mine ? undefined : quoteOf(post, session.did);
+	// In place where the browser can and the post is in another language; otherwise, as for a
+	// post marked with the wrong language, Google Translate.
+	const source = sourceOf(post.uri, post.cid, post.record, post.embed);
+	const from = canTranslate() ? offer(source) : null;
+	const shown = from && translation(source)?.shown;
 	return [
 		!!text && { label: 'Copy post text', icon: Copy, onselect: () => copy(text) },
 		{
@@ -79,14 +93,13 @@ export function postMenu(
 			onselect: () => copy(new URL(href, location.origin).toString(), 'Link copied')
 		},
 		!!text && {
-			label: 'Translate',
+			label: shown ? 'Show original' : 'Translate',
 			icon: Languages,
-			onselect: () =>
-				window.open(
-					`https://translate.google.com/?sl=auto&tl=${encodeURIComponent(navigator.language.split('-')[0])}&text=${encodeURIComponent(text)}`,
-					'_blank',
-					'noopener'
-				)
+			onselect: () => {
+				if (shown) showOriginal(source);
+				else if (from && translation(source)?.status !== 'failed') translate(source, from);
+				else window.open(googleTranslate(text, targetLanguage()), '_blank', 'noopener');
+			}
 		},
 		// Tuning requests are only understood by Discover.
 		feedback?.feed === DISCOVER && {

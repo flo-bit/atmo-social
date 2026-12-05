@@ -2,12 +2,13 @@
 	import type { Snippet } from 'svelte';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi, type DisplayRestrictions } from '#lib/moderation.js';
-	import { withoutEmbedLink } from '#lib/post-text.js';
+	import { shownText, sourceOf } from '#lib/translation/state.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { shownEmbed } from '#lib/state/shadow.svelte.js';
 	import type { ThreadNumber } from '#lib/prefetch.js';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
+	import Translation from './Translation.svelte';
 	import { tilePointer } from '#lib/apps/tiles/index.js';
 
 	// A post's text and embed, behind its content warning when it has one.
@@ -31,9 +32,9 @@
 		bleed?: `${number}px ${number}px`;
 	} = $props();
 
-	let source = $derived(post.record as { text?: string; facets?: unknown });
 	// The embed already shows where a closing link to it leads.
-	let record = $derived(withoutEmbedLink(source.text, source.facets, post.embed));
+	let source = $derived(sourceOf(post.uri, post.cid, post.record, post.embed));
+	let record = $derived(shownText(source));
 	let media = $derived(postUi(post, 'media', session.moderation));
 	let revealed = $state(false);
 	let [left, right] = $derived(bleed.split(' '));
@@ -79,6 +80,7 @@
 	{:else if thread || note}
 		<p class={text}>{@render remarks()}</p>
 	{/if}
+	<Translation post={source} class={large ? 'mt-1.5' : 'mt-1'} />
 	{#if post.embed}
 		<div class={large ? 'mt-3' : 'mt-2'} style="--bleed-l: {left}; --bleed-r: {right}">
 			<Embed

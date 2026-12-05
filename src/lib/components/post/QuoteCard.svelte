@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { postUi, causeLabel, shutOut } from '#lib/moderation.js';
-	import { withoutEmbedLink } from '#lib/post-text.js';
+	import { shownText, sourceOf } from '#lib/translation/state.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { currentPost } from '#lib/state/shadow.svelte.js';
 	import { ago, displayName } from '#lib/util/format.js';
@@ -9,6 +9,7 @@
 	import UserAvatar from '../UserAvatar.svelte';
 	import Text from '../Text.svelte';
 	import Embed from './Embed.svelte';
+	import Translation from './Translation.svelte';
 	import { tilePointer } from '#lib/apps/tiles/index.js';
 
 	// app.bsky.embed.record#viewRecord
@@ -16,7 +17,8 @@
 
 	let href = $derived(postHref(record));
 	let value = $derived(record.value ?? {});
-	let body = $derived(withoutEmbedLink(value.text, value.facets, record.embeds?.[0]));
+	let source = $derived(sourceOf(record.uri, record.cid, value, record.embeds?.[0]));
+	let body = $derived(shownText(source));
 	// Moderation expects a post view; a quoted record has the same relevant fields. A block or
 	// mute made in this session counts at once.
 	let asPost = $derived(currentPost({ ...record, record: value, embed: record.embeds?.[0] }));
@@ -73,6 +75,7 @@
 		</div>
 		{#if body.text}
 			<Text text={body.text} facets={body.facets} markdown class="mt-1 text-sm leading-snug" />
+			<Translation post={source} class="mt-0.5" />
 		{/if}
 		{#if record.embeds?.[0]}
 			<div class="mt-2">

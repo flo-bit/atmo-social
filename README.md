@@ -16,6 +16,15 @@ reads mini-app cards (`src/worker/`, see [Mini-apps](#mini-apps)).
   written `||like this||`, shown covered until clicked. A spoiler is saved in ROT18 (ROT13 for
   letters, ROT5 for digits) under parfait's `social.parfait.richtext.facet#spoiler` facet, so
   other apps show scrambled text and parfait shows it as a spoiler (`src/lib/spoiler.ts`)
+- Translation in place, by the browser's own on-device translator (Chrome and Edge), for posts,
+  replies and quoted posts not in the reader's languages: the browser's, and the post languages
+  chosen in settings. The post's `langs` decide; without them (or with several), the browser's
+  language detector, when its model is already on the device. A quiet Translate under the post
+  (and in its menu) puts the translation in its place, with "Translated from …" and Show
+  original. Mentions, links, tags and code are kept as written and spoilers stay covered
+  (`src/lib/translation/`). Translations are kept in memory for the session, per post, version
+  and language. Where the browser has no translator, or a language pair fails, Translate opens
+  Google Translate in a new tab
 - Mini-apps posted from mu (DASL web tiles) played inside the post, in place or over the page;
   see [Mini-apps](#mini-apps)
 - Threads with ancestors and replies nested under the post they answer (indented only where a

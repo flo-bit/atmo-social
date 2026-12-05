@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { causeLabel, postUi } from '#lib/moderation.js';
-	import { withoutEmbedLink } from '#lib/post-text.js';
+	import { shownText, sourceOf } from '#lib/translation/state.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { shownEmbed } from '#lib/state/shadow.svelte.js';
 	import { anchorReplyKey, settings } from '#lib/state/ui.svelte.js';
@@ -15,6 +15,7 @@
 	import { tilePointer } from '#lib/apps/tiles/index.js';
 	import Labels from './Labels.svelte';
 	import PostActions from './PostActions.svelte';
+	import Translation from './Translation.svelte';
 
 	// The focused post of a thread, shown larger with full details.
 	let {
@@ -34,7 +35,8 @@
 		post.record as { text?: string; facets?: unknown; createdAt?: string; langs?: string[] }
 	);
 	// The embed already shows where a closing link to it leads.
-	let body = $derived(withoutEmbedLink(record.text, record.facets, post.embed));
+	let source = $derived(sourceOf(post.uri, post.cid, post.record, post.embed));
+	let body = $derived(shownText(source));
 	let ui = $derived(postUi(post, 'view', session.moderation));
 	let media = $derived(postUi(post, 'media', session.moderation));
 	let revealed = $state(false);
@@ -109,6 +111,7 @@
 		{:else if thread}
 			<p class="mt-3 text-lg leading-snug">{@render number()}</p>
 		{/if}
+		<Translation post={source} class="mt-2" />
 		{#if post.embed}
 			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">
 				<Embed
