@@ -1,7 +1,8 @@
+import { imageResponse } from './image.js';
 import { tileCardResponse } from './tile-card.js';
 
 /**
- * The Worker in front of the static app (`wrangler.jsonc`). It runs only for `/api/*`
+ * The Worker in front of the static app (`wrangler.jsonc`). It runs only for `/api/*` (mini-app cards, and post images for the 3D view)
  * (`run_worker_first`); everything else is the build's files, with `index.html` for unknown
  * paths. The dev server answers the same routes (`vite.config.ts`).
  */
@@ -15,6 +16,11 @@ export default {
 		if (pathname === '/api/tile-card')
 			return tileCardResponse(request, {
 				// Cloudflare's cache for this data centre; there is none outside Workers.
+				cache: (globalThis.caches as unknown as { default?: Cache } | undefined)?.default,
+				waitUntil: (promise) => context.waitUntil(promise)
+			});
+		if (pathname === '/api/image')
+			return imageResponse(request, {
 				cache: (globalThis.caches as unknown as { default?: Cache } | undefined)?.default,
 				waitUntil: (promise) => context.waitUntil(promise)
 			});

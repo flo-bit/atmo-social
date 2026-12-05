@@ -37,6 +37,9 @@
 	import { publications } from '#lib/state/publications.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import Home from '#lib/components/Home.svelte';
+	import Parallax from '#lib/parallax/Parallax.svelte';
+	import ParallaxButton from '#lib/parallax/ParallaxButton.svelte';
+	import { photoKey } from '#lib/parallax/source.js';
 	import { warmComposer } from '#lib/components/composer/load.js';
 	import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
 	import { goBack, navigated } from '#lib/components/PageHeader.svelte';
@@ -174,8 +177,8 @@
 			if (
 				moved < 8 &&
 				!event.defaultPrevented &&
-				target instanceof HTMLImageElement &&
-				target.closest('[data-slot="photo-lightbox-track"]')
+				target instanceof Element &&
+				target.closest('[data-lightbox-photo]')
 			)
 				lightbox.open = false;
 		};
@@ -541,8 +544,20 @@
 	photos={lightbox.photos}
 	bind:open={lightbox.open}
 	bind:index={lightbox.index}
-	class="[&_[data-lightbox-slide]>img]:size-full [&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
-/>
+	class="[&_[data-lightbox-photo]>img]:size-full [&_button[aria-label='Close_dialog']]:top-[calc(1rem+env(safe-area-inset-top))]"
+>
+	{#snippet photo({ photo, current, image })}
+		<div data-lightbox-photo class="relative size-full">
+			{@render image()}
+			{#if current}
+				<Parallax key={photoKey(photo.src)} src={photo.src} alt={photo.alt} fit="contain" large />
+			{/if}
+		</div>
+	{/snippet}
+	{#snippet actions({ photo })}
+		<ParallaxButton key={photoKey(photo.src)} large />
+	{/snippet}
+</PhotoLightbox>
 {#if session.signedIn}
 	{#if Composer}<Composer />{/if}
 	<Reporter />

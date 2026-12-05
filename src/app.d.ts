@@ -10,4 +10,9 @@ declare global {
 	}
 }
 
+declare global {
+	/** The installed onnxruntime-web version (`vite.config.ts`), for its runtime files. */
+	const __ORT_VERSION__: string;
+}
+
 export {};

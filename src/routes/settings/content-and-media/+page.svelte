@@ -32,6 +32,12 @@
 	onchange={(nested) => saveSettings({ threadView: nested ? 'tree' : 'linear' })}
 />
 <SettingToggle
+	label="3D photos"
+	description="A button on photos that adds depth to move around in. The first time, it downloads about 25 MB."
+	checked={settings.parallax}
+	onchange={(parallax) => saveSettings({ parallax })}
+/>
+<SettingToggle
 	label="Read blog posts here"
 	description="Otherwise they open on their own site."
 	checked={blogSettings.open === 'here'}

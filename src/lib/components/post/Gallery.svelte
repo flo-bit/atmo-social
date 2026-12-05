@@ -2,6 +2,9 @@
 	import { Icon } from '@atmo-dev/kit';
 	import { ChevronLeft, ChevronRight } from '@sketchyicons/svelte';
 	import { showPhotos } from '#lib/state/ui.svelte.js';
+	import Parallax from '#lib/parallax/Parallax.svelte';
+	import ParallaxButton from '#lib/parallax/ParallaxButton.svelte';
+	import { photoKey } from '#lib/parallax/source.js';
 
 	type Image = {
 		thumb: string;
@@ -56,27 +59,33 @@
 		aria-label="{images.length} images"
 	>
 		{#each images as image, index (index)}
-			<button
-				type="button"
-				class="relative h-full shrink-0 cursor-pointer snap-start overflow-hidden rounded-ui border line recess"
+			<div
+				class="group/photo relative h-full shrink-0 snap-start"
 				style="aspect-ratio:{ratio(image)}"
-				aria-label={image.alt ? `View image: ${image.alt}` : `View image ${index + 1}`}
-				onclick={() => showPhotos(photos, index)}
 			>
-				<img
-					src={image.thumb}
-					alt={image.alt ?? ''}
-					decoding="sync"
-					draggable="false"
-					class="absolute inset-0 size-full object-cover"
-				/>
-				{#if image.alt}
-					<span
-						class="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1 py-px text-[10px] font-semibold tracking-wide text-white"
-						aria-hidden="true">ALT</span
-					>
-				{/if}
-			</button>
+				<button
+					type="button"
+					class="absolute inset-0 cursor-pointer overflow-hidden rounded-ui border line recess"
+					aria-label={image.alt ? `View image: ${image.alt}` : `View image ${index + 1}`}
+					onclick={() => showPhotos(photos, index)}
+				>
+					<img
+						src={image.thumb}
+						alt={image.alt ?? ''}
+						decoding="sync"
+						draggable="false"
+						class="absolute inset-0 size-full object-cover"
+					/>
+					<Parallax key={photoKey(image.thumb)} src={image.thumb} alt={image.alt} />
+					{#if image.alt}
+						<span
+							class="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1 py-px text-[10px] font-semibold tracking-wide text-white"
+							aria-hidden="true">ALT</span
+						>
+					{/if}
+				</button>
+				<ParallaxButton key={photoKey(image.thumb)} />
+			</div>
 		{/each}
 	</div>
 	{#if !atStart}

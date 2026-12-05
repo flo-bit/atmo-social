@@ -10,6 +10,8 @@ const assets = [
 ].filter(
 	(path) =>
 		!path.endsWith('.map') &&
+		// The 3D photos' depth model (19 MB), for the few who use it; the HTTP cache keeps it.
+		!path.endsWith('.onnx') &&
 		!['/oauth-client-metadata.json', '/_headers', '/_redirects'].includes(path)
 );
 const assetPaths = new Set(assets.map((path) => new URL(path, worker.location.origin).pathname));

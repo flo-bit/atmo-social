@@ -2,8 +2,9 @@
 
 A social client for the Atmosphere, written in Svelte 5 with
 [Atmo Kit](https://github.com/flo-bit/atmo-kit). It talks to the Bluesky AppView and chat
-service directly from the browser. Its only server part is one endpoint on its Worker, which
-reads mini-app cards (`src/worker/`, see [Mini-apps](#mini-apps)).
+service directly from the browser. Its only server part is two endpoints on its Worker, which
+read mini-app cards and pass post photos through for 3D photos (`src/worker/`, see
+[Mini-apps](#mini-apps) and [3D photos](#3d-photos)).
 
 ## What it covers
 
@@ -143,9 +144,9 @@ are saved on this device and applied before first paint.
 ## Deployment
 
 The build is a static single-page app. Serve `build/` from the site root with `index.html`
-as the fallback for unknown paths, and `/api/*` from the Worker in `src/worker/` (one route,
-`/api/tile-card`, which needs no bindings or secrets). Without it the app works, and mini-apps
-named in articles, chat and descriptions stay links. `pnpm dev` answers the same routes.
+as the fallback for unknown paths, and `/api/*` from the Worker in `src/worker/` (two routes,
+`/api/tile-card` and `/api/image`, which need no bindings or secrets). Without it the app works,
+mini-apps named in articles, chat and descriptions stay links, and 3D photos fail with a note. `pnpm dev` answers the same routes.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
 the prerendered `/oauth-client-metadata.json`:
@@ -773,6 +774,37 @@ moderation gates of the reader, the profile section, cards and `/blog`, a busy a
 index, that a card asks nothing before it is near the screen, a line that is a mini-app, the
 comments under a post, a publication's page and subscribing.
 
+## 3D photos
+
+Off until switched on under **Settings → Content and media → 3D photos**. Then photos in posts
+have a small **3D** button in their bottom-right corner (on hover or focus with a mouse, always
+on a touch screen; the ALT badge keeps the left corner), and the photo viewer has one beside the
+position. Pressing it turns that photo into a fake-3D view in place, using antfu's
+[img-auto-parallax](https://github.com/antfu/img-auto-parallax) (MIT; the Depth Anything V2
+Small model is Apache-2.0): the depth is estimated on the device with WebGPU, and the photo
+moves with the pointer, or on a phone with its tilt (in posts, with scrolling until tilt
+readings arrive). iOS asks before sharing tilt; the 3D button's own tap asks. A photo stays in 3D in the
+viewer and back in its post; pressing again shows it flat.
+
+- **Nothing loads until the first press**: not the library (about 100 KB compressed, in its
+  own chunks), not ONNX Runtime's WebAssembly (29 MB, 6 MB compressed, from jsDelivr at the
+  installed version, as Cloudflare serves no static file over 25 MiB), not the depth model
+  (19 MB, served with the app, left out of the service worker's cache). Readers who never
+  switch it on carry only the setting and the hidden button.
+- **At most three photos are in 3D at once**; turning on a fourth turns off the oldest. A photo
+  out of view lets go of the GPU after a second and draws again from its kept depth map when it
+  returns; a photo in a post follows nothing while the viewer is open over it.
+- **Reduced motion**: the pointer only (no scrolling or tilt), with half the depth and slower
+  easing.
+- **Without WebGPU** (Firefox on macOS, older browsers, a page not on HTTPS) the buttons are not
+  shown, or go away after the first press finds no GPU, with a short note.
+- **Pixels**: the Bluesky CDN sends no CORS headers, so the photo is read through
+  `/api/image` on this origin (`src/worker/image.ts`), which passes only post photos
+  (`feed_thumbnail` and `feed_fullsize` on `cdn.bsky.app`) and is cached for a week.
+
+The code is in `src/lib/parallax/`. Kit's `PhotoLightbox` takes it through two optional
+snippets, `photo` and `actions`.
+
 ## Structure
 
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling
@@ -782,4 +814,4 @@ comments under a post, a publication's page and subscribing.
   overrides for likes, follows and similar
 - `src/lib/components/` — app-specific UI built from Kit components
 - `src/routes/` — screens; paths match bsky.app, so its links can be opened here
-- `src/worker/` — the Worker's routes (`/api/tile-card`), also answered by `pnpm dev`
+- `src/worker/` — the Worker's routes (`/api/tile-card`, `/api/image`), also answered by `pnpm dev`

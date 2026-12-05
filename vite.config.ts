@@ -3,7 +3,8 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { searchForWorkspaceRoot, type Plugin } from 'vite';
 
 // The installed libraries, which `pnpm kit:local` and `pnpm oauth:local` point at checkouts
@@ -11,6 +12,13 @@ import { searchForWorkspaceRoot, type Plugin } from 'vite';
 const require = createRequire(import.meta.url);
 const kitRoot = dirname(dirname(require.resolve('@atmo-dev/kit/theme.css')));
 const oauthRoot = dirname(dirname(dirname(require.resolve('@svelte-atproto/oauth/browser'))));
+// 3D photos (src/lib/parallax): ONNX Runtime's build that loads its WebAssembly from where it
+// is told (`load.ts`). The default one would put its 29 MB file into the app, over the largest
+// file Cloudflare serves.
+const ortDist = dirname(require.resolve('onnxruntime-web/webgpu'));
+const ortVersion: string = JSON.parse(
+	readFileSync(join(dirname(ortDist), 'package.json'), 'utf8')
+).version;
 
 /**
  * The Worker's own routes (`/api/*`, `src/worker`), answered by the dev server too, the same
@@ -40,14 +48,19 @@ function workerRoutes(): Plugin {
 }
 
 export default defineConfig({
-	resolve: { dedupe: ['svelte', 'bits-ui'] },
+	resolve: {
+		dedupe: ['svelte', 'bits-ui'],
+		alias: [{ find: /^onnxruntime-web\/webgpu$/, replacement: join(ortDist, 'ort.webgpu.min.mjs') }]
+	},
+	define: { __ORT_VERSION__: JSON.stringify(ortVersion) },
 	// The event UI imports a map worker by URL, which the dependency optimizer cannot bundle.
 	// Two of its dependencies are bundled all the same. The date library has to be the one
 	// copy bits-ui also uses: date fields do not recognise values from a second copy, and the
 	// event editor fails to render. The markdown parser pulls in a CommonJS module that the
 	// browser cannot load unbundled.
 	optimizeDeps: {
-		exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data'],
+		// The 3D photos' library finds its model next to its own files, which bundling loses.
+		exclude: ['@atmo-dev/kit/events', '@atmo-dev/kit/events-data', 'img-auto-parallax'],
 		include: ['@atmo-dev/kit > @internationalized/date', '@atmo-dev/kit > mdast-util-from-markdown']
 	},
 	// OAuth loopback requires the literal IPv4 address; the port must not silently change.

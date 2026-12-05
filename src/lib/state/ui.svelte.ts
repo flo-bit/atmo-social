@@ -266,6 +266,8 @@ export type LocalSettings = {
 	threadView: 'tree' | 'linear';
 	/** Apps (see lib/apps) switched off; the others have a place in the navigation and on profiles. */
 	appsOff: string[];
+	/** A 3D button on post photos (src/lib/parallax). Off until chosen: it downloads about 25 MB. */
+	parallax: boolean;
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -276,7 +278,8 @@ const settingDefaults: LocalSettings = {
 	hidePostLines: false,
 	showLabels: false,
 	threadView: 'tree',
-	appsOff: []
+	appsOff: [],
+	parallax: false
 };
 function readSettings(): LocalSettings {
 	try {
