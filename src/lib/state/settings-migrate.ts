@@ -1,3 +1,5 @@
+import { readMode } from '../parallax/pick.js';
+
 /**
  * Bring settings stored by an older version up to date, and leave out what cannot be read.
  *
@@ -6,6 +8,7 @@
  *   switched off (`appsOff`). The old list cannot tell an app never chosen from one switched
  *   off, so every app starts on; the ones a reader did switch on stay on.
  * - A list of apps off that is not a list of ids is dropped, so every app is on again.
+ * - 3D photos were on or off; on is now the button (`readMode`). Anything else is dropped.
  */
 export function migrateSettings(stored: unknown): Record<string, unknown> {
 	if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
@@ -16,5 +19,10 @@ export function migrateSettings(stored: unknown): Record<string, unknown> {
 		!(Array.isArray(rest.appsOff) && rest.appsOff.every((id) => typeof id === 'string'))
 	)
 		delete rest.appsOff;
+	if ('parallax' in rest) {
+		const mode = readMode(rest.parallax);
+		if (mode) rest.parallax = mode;
+		else delete rest.parallax;
+	}
 	return { ...(hideSidebar ? { minimalUi: true } : {}), ...rest };
 }

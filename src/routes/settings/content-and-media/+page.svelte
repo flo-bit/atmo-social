@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { ToggleGroup, ToggleGroupItem } from '@atmo-dev/kit';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import type { ParallaxMode } from '#lib/parallax/pick.js';
 	import SettingToggle from '#lib/components/SettingToggle.svelte';
 	import { blogSettings, setBlogOpen } from '#lib/apps/blog/settings.svelte.js';
 	import { saveSettings, settings } from '#lib/state/ui.svelte.js';
@@ -31,12 +33,24 @@
 	checked={settings.threadView === 'tree'}
 	onchange={(nested) => saveSettings({ threadView: nested ? 'tree' : 'linear' })}
 />
-<SettingToggle
-	label="3D photos"
-	description="A button on photos that adds depth to move around in. The first time, it downloads about 25 MB."
-	checked={settings.parallax}
-	onchange={(parallax) => saveSettings({ parallax })}
-/>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b line px-4 py-3">
+	<span class="min-w-0 flex-1 basis-56">
+		<span class="block text-[15px]" id="parallax-label">3D photos</span>
+		<span class="mt-0.5 block text-sm leading-snug muted">
+			Depth to move around in, with a button on each photo or as photos come into view. The first
+			one downloads about 25 MB.
+		</span>
+	</span>
+	<ToggleGroup
+		value={settings.parallax}
+		aria-labelledby="parallax-label"
+		onValueChange={(mode) => mode && saveSettings({ parallax: mode as ParallaxMode })}
+	>
+		<ToggleGroupItem value="off">Off</ToggleGroupItem>
+		<ToggleGroupItem value="button">Button</ToggleGroupItem>
+		<ToggleGroupItem value="auto">Automatic</ToggleGroupItem>
+	</ToggleGroup>
+</div>
 <SettingToggle
 	label="Read blog posts here"
 	description="Otherwise they open on their own site."

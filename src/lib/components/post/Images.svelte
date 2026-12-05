@@ -39,6 +39,7 @@
 >
 	{#each shown as image, index (index)}
 		<div
+			data-photo
 			class="group/photo relative min-h-0 min-w-0 {shown.length === 3 && index === 0
 				? 'row-span-2'
 				: ''}"

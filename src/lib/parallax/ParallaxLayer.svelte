@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
 	import { toast } from '#lib/state/toast.svelte.js';
-	import { parallax, ready, turnedOn } from './state.svelte.js';
+	import { failed as fail, isAutomatic, parallax, ready } from './state.svelte.js';
 	import { readableUrl } from './source.js';
 	import { load, NoGpu } from './load.js';
 
@@ -37,24 +37,28 @@
 			})
 			.catch((error) => {
 				if (gone) return;
-				turnedOn.delete(key);
+				const automatic = isAutomatic();
+				fail(key, true);
 				if (error instanceof NoGpu) {
 					parallax.works = false;
-					toast('This device can’t show photos in 3D.');
-				} else toast('3D could not be loaded. Try again later.');
+					// Nobody asked for this photo in Automatic: no note, the buttons just go.
+					if (!automatic) toast('This device can’t show photos in 3D.');
+				} else if (!automatic) toast('3D could not be loaded. Try again later.');
 			});
 		return () => (gone = true);
 	});
 
 	function failed(event: Event) {
 		const { state } = (event as CustomEvent<{ state: 'unsupported' | 'error' }>).detail;
-		turnedOn.delete(key);
+		const automatic = isAutomatic();
 		// The GPU was there (`load.ts`); `unsupported` here is the model failing to load.
-		toast(
-			state === 'unsupported'
-				? '3D could not be loaded. Try again later.'
-				: 'This photo can’t be shown in 3D.'
-		);
+		fail(key, state === 'unsupported');
+		if (!automatic)
+			toast(
+				state === 'unsupported'
+					? '3D could not be loaded. Try again later.'
+					: 'This photo can’t be shown in 3D.'
+			);
 	}
 
 	// Pointer on a computer, tilt on a phone where it is allowed; with reduced motion only the

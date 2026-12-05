@@ -12,6 +12,13 @@ describe('migrateSettings', () => {
 		expect(migrateSettings({ apps: ['events'] })).toEqual({});
 	});
 
+	it('reads 3D photos switched on as the button', () => {
+		expect(migrateSettings({ parallax: true })).toEqual({ parallax: 'button' });
+		expect(migrateSettings({ parallax: false })).toEqual({ parallax: 'off' });
+		expect(migrateSettings({ parallax: 'auto' })).toEqual({ parallax: 'auto' });
+		expect(migrateSettings({ parallax: 'sometimes' })).toEqual({});
+	});
+
 	it('keeps apps switched off', () => {
 		expect(migrateSettings({ appsOff: ['grain'] })).toEqual({ appsOff: ['grain'] });
 	});

@@ -60,6 +60,7 @@
 	>
 		{#each images as image, index (index)}
 			<div
+				data-photo
 				class="group/photo relative h-full shrink-0 snap-start"
 				style="aspect-ratio:{ratio(image)}"
 			>

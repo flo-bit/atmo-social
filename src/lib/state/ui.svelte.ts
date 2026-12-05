@@ -4,6 +4,7 @@ import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { session } from './session.svelte.js';
 import { migrateSettings } from './settings-migrate.js';
+import type { ParallaxMode } from '../parallax/pick.js';
 
 type PostView = AppBskyFeedDefs.PostView;
 
@@ -266,8 +267,11 @@ export type LocalSettings = {
 	threadView: 'tree' | 'linear';
 	/** Apps (see lib/apps) switched off; the others have a place in the navigation and on profiles. */
 	appsOff: string[];
-	/** A 3D button on post photos (src/lib/parallax). Off until chosen: it downloads about 25 MB. */
-	parallax: boolean;
+	/**
+	 * 3D photos (src/lib/parallax): off, a button on each photo, or by themselves as they come
+	 * into view. Off until chosen: the first one downloads about 25 MB.
+	 */
+	parallax: ParallaxMode;
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -279,7 +283,7 @@ const settingDefaults: LocalSettings = {
 	showLabels: false,
 	threadView: 'tree',
 	appsOff: [],
-	parallax: false
+	parallax: 'off'
 };
 function readSettings(): LocalSettings {
 	try {
