@@ -115,11 +115,16 @@
 		if (!hasFiles(event)) return;
 		if (--dragDepth <= 0) dragging = false;
 	}
+	// Runs before anything else sees the drop: the open composer stops the drop from reaching
+	// the window, and the overlay must not stay on once it closes.
+	function endDrag() {
+		dragDepth = 0;
+		dragging = false;
+	}
 	function drop(event: DragEvent) {
 		if (!hasFiles(event)) return;
 		event.preventDefault();
-		dragDepth = 0;
-		dragging = false;
+		endDrag();
 		const files = [...(event.dataTransfer?.files ?? [])].filter((f) =>
 			/^(image|video)\//.test(f.type)
 		);
@@ -134,6 +139,8 @@
 	ondragleave={dragLeave}
 	ondragover={(e) => hasFiles(e) && e.preventDefault()}
 	ondrop={drop}
+	ondropcapture={endDrag}
+	ondragend={endDrag}
 />
 
 {#if dragging && !composer.open}
