@@ -54,7 +54,7 @@
 	<div
 		bind:this={strip}
 		onscroll={measure}
-		class="gallery flex h-[200px] snap-x gap-2 overflow-x-auto overscroll-x-contain sm:h-[300px]"
+		class="gallery flex h-[200px] snap-x gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain sm:h-[300px]"
 		role="group"
 		aria-label="{images.length} images"
 	>
