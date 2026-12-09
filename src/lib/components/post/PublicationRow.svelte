@@ -16,13 +16,17 @@
 			<button
 				type="button"
 				class="cursor-pointer action"
-				onclick={() => retryPublication(entry.post.uri)}>Retry</button
+				onclick={() => retryPublication(entry.post.uri)}
 			>
+				Retry
+			</button>
 			<button
 				type="button"
 				class="cursor-pointer hover-action"
-				onclick={() => discardPublication(entry.post.uri)}>Discard</button
+				onclick={() => discardPublication(entry.post.uri)}
 			>
+				Discard
+			</button>
 		</div>
 	{:else if entry.status === 'sending'}
 		<p class="pr-4 pb-3 pl-[70px] text-xs muted" role="status">Posting…</p>

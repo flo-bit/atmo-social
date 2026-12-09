@@ -143,8 +143,10 @@
 						<button
 							type="button"
 							class="cursor-pointer font-medium action"
-							onclick={() => (session.loginOpen = true)}>Sign in</button
-						> to comment
+							onclick={() => (session.loginOpen = true)}
+						>
+							Sign in
+						</button> to comment
 					</p>
 				{/if}
 
@@ -165,9 +167,9 @@
 				{#if replies.tree.length > limit || replies.hiddenCount}
 					<div class="flex flex-wrap justify-center gap-2 py-4">
 						{#if replies.tree.length > limit}
-							<Button variant="ghost" size="sm" onclick={() => (limit += COMMENTS_STEP)}
-								>Show more</Button
-							>
+							<Button variant="ghost" size="sm" onclick={() => (limit += COMMENTS_STEP)}>
+								Show more
+							</Button>
 						{/if}
 						{#if replies.hiddenCount}
 							<Button

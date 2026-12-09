@@ -42,8 +42,10 @@
 			<button
 				type="button"
 				class="cursor-pointer text-sm font-medium action"
-				onclick={() => (revealed = !revealed)}>{revealed ? 'Hide' : 'Show'}</button
+				onclick={() => (revealed = !revealed)}
 			>
+				{revealed ? 'Hide' : 'Show'}
+			</button>
 		{/if}
 	</div>
 {/snippet}

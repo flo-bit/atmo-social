@@ -164,17 +164,15 @@
 							class="{quiet} disabled:cursor-default disabled:opacity-60"
 							disabled={loading.has(tail.uri)}
 							{@attach whenVisible(() => onpreload?.(tail.post))}
-							onclick={() => onmore(tail.post)}>Show more</button
+							onclick={() => onmore(tail.post)}
 						>
+							Show more
+						</button>
 					{:else}
 						<!-- No room left to move these in. -->
-						<a href={postHref(tail.post)} class={quiet}
-							>{total(below) || unloaded} more {plural(
-								total(below) || unloaded,
-								'reply',
-								'replies'
-							)}</a
-						>
+						<a href={postHref(tail.post)} class={quiet}>
+							{total(below) || unloaded} more {plural(total(below) || unloaded, 'reply', 'replies')}
+						</a>
 					{/if}
 				</div>
 			{/if}

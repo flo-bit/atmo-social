@@ -215,9 +215,9 @@
 >
 	{#if convo}
 		{#if group}
-			<IconButton label="Members" onclick={() => (info = true)}
-				><Icon img={Users} size={18} /></IconButton
-			>
+			<IconButton label="Members" onclick={() => (info = true)}>
+				<Icon img={Users} size={18} />
+			</IconButton>
 		{/if}
 		<Menu
 			label="Chat actions"
@@ -319,10 +319,10 @@
 		>
 			{#if unseen}
 				<div class="pointer-events-none absolute inset-x-0 -top-11 flex justify-center">
-					<Button size="sm" variant="secondary" class="pointer-events-auto" onclick={toBottom}
-						><Icon img={ArrowDown} size={14} />
-						{unseen === 1 ? 'New message' : `${unseen} new messages`}</Button
-					>
+					<Button size="sm" variant="secondary" class="pointer-events-auto" onclick={toBottom}>
+						<Icon img={ArrowDown} size={14} />
+						{unseen === 1 ? 'New message' : `${unseen} new messages`}
+					</Button>
 				</div>
 			{/if}
 			{#if request}
@@ -346,9 +346,9 @@
 							<span class="block text-xs muted">Replying to {name(replyTo.sender?.did)}</span>
 							<span class="block truncate">{replyTo.text || 'Shared a post'}</span>
 						</span>
-						<IconButton label="Cancel reply" size="sm" onclick={() => (replyTo = undefined)}
-							><Icon img={X} size={15} /></IconButton
-						>
+						<IconButton label="Cancel reply" size="sm" onclick={() => (replyTo = undefined)}>
+							<Icon img={X} size={15} />
+						</IconButton>
 					</div>
 				{/if}
 				<form
@@ -368,9 +368,9 @@
 						class="field-sizing-content max-h-40 min-h-11 flex-1 resize-none"
 						onkeydown={keydown}
 					/>
-					<IconButton label="Send" type="submit" variant="primary" disabled={!text.trim()}
-						><Icon img={Send} size={18} /></IconButton
-					>
+					<IconButton label="Send" type="submit" variant="primary" disabled={!text.trim()}>
+						<Icon img={Send} size={18} />
+					</IconButton>
 				</form>
 			{/if}
 		</div>
@@ -395,9 +395,9 @@
 						{@const profile = thread.profiles.get(did)}
 						<li class="flex items-center gap-3">
 							{#if profile}<UserAvatar {profile} size={32} />{/if}
-							<span class="min-w-0 flex-1 truncate text-sm"
-								>{did === session.did ? 'You' : profile ? displayName(profile) : 'Someone'}</span
-							>
+							<span class="min-w-0 flex-1 truncate text-sm">
+								{did === session.did ? 'You' : profile ? displayName(profile) : 'Someone'}
+							</span>
 							<span class="text-lg">{reaction.value}</span>
 						</li>
 					{/each}

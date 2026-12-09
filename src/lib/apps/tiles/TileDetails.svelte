@@ -59,9 +59,9 @@
 			>
 				<UserAvatar profile={author} size={36} link={false} />
 				<span class="min-w-0">
-					<span class="block truncate text-sm font-medium"
-						>{author.displayName || author.handle}</span
-					>
+					<span class="block truncate text-sm font-medium">
+						{author.displayName || author.handle}
+					</span>
 					<span class="block truncate text-xs muted">@{author.handle}</span>
 				</span>
 			</a>
@@ -76,8 +76,10 @@
 					onclick={() => {
 						open = false;
 						void installs.uninstall(pointer.uri);
-					}}>Uninstall</Button
+					}}
 				>
+					Uninstall
+				</Button>
 			{/if}
 			{#if view.info && view.href}
 				<Button
@@ -86,8 +88,10 @@
 					onclick={() => {
 						open = false;
 						openTile(pointer);
-					}}>Open</Button
+					}}
 				>
+					Open
+				</Button>
 			{/if}
 		</div>
 	</div>

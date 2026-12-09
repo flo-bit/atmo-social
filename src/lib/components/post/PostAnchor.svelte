@@ -67,9 +67,9 @@
 			<UserAvatar profile={post.author} size={48} />
 		</div>
 		<a href={profileHref(post.author)} class="min-w-0 flex-1 pt-3">
-			<span class="block truncate leading-snug font-semibold hover-action"
-				>{displayName(post.author)}</span
-			>
+			<span class="block truncate leading-snug font-semibold hover-action">
+				{displayName(post.author)}
+			</span>
 			<span class="flex min-w-0 gap-1.5 text-sm muted">
 				<span class="truncate">@{post.author.handle}</span>
 				<span aria-hidden="true">·</span>
@@ -77,8 +77,9 @@
 					class="shrink-0"
 					datetime={record.createdAt}
 					title={fullDate(record.createdAt ?? post.indexedAt)}
-					>{ago(record.createdAt ?? post.indexedAt)}</time
 				>
+					{ago(record.createdAt ?? post.indexedAt)}
+				</time>
 			</span>
 		</a>
 		<div class="pt-3"><FollowButton profile={post.author} /></div>
@@ -93,8 +94,10 @@
 				<button
 					type="button"
 					class="cursor-pointer text-sm font-medium action"
-					onclick={() => (revealed = !revealed)}>{revealed ? 'Hide' : 'Show'}</button
+					onclick={() => (revealed = !revealed)}
 				>
+					{revealed ? 'Hide' : 'Show'}
+				</button>
 			{/if}
 		</div>
 	{/if}

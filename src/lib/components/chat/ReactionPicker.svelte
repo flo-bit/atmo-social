@@ -74,16 +74,20 @@
 					class="grid size-10 cursor-pointer place-items-center rounded-full text-xl transition-transform hover:recess disabled:cursor-default disabled:opacity-30 motion-safe:hover:scale-110 {on
 						? 'recess'
 						: ''}"
-					onclick={() => pick(emoji)}>{emoji}</button
+					onclick={() => pick(emoji)}
 				>
+					{emoji}
+				</button>
 			{/each}
 			<button
 				type="button"
 				aria-label="More emoji"
 				disabled={full}
 				class="grid size-10 cursor-pointer place-items-center rounded-full muted hover:recess disabled:cursor-default disabled:opacity-30"
-				onclick={() => (more = true)}><Icon img={Plus} size={18} /></button
+				onclick={() => (more = true)}
 			>
+				<Icon img={Plus} size={18} />
+			</button>
 		</div>
 		{#if full}<p class="px-2 pt-1 pb-1.5 text-xs muted">Up to 5 reactions per message</p>{/if}
 	{/if}

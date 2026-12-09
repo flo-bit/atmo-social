@@ -165,10 +165,10 @@
 					<span class="font-medium action" role="status">Live</span>
 					{#if channel.viewers !== null}
 						<span aria-hidden="true">·</span>
-						<span class="tabular-nums"
-							>{formatCount(channel.viewers)}
-							<span class="max-sm:sr-only">watching</span></span
-						>
+						<span class="tabular-nums">
+							{formatCount(channel.viewers)}
+							<span class="max-sm:sr-only">watching</span>
+						</span>
 					{/if}
 				{:else if channel.settled || initial === false}
 					<span role="status">Offline</span>

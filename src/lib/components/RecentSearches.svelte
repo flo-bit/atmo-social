@@ -61,8 +61,10 @@
 						<Icon img={History} size={17} class="shrink-0 muted" />
 						<span class="min-w-0 truncate">
 							{#each queryParts(query, session.did ?? undefined) as part, index (index)}<span
-									class={part.filter ? 'action' : ''}>{part.text}</span
-								>{/each}
+									class={part.filter ? 'action' : ''}
+								>
+									{part.text}
+								</span>{/each}
 						</span>
 					</a>
 					<IconButton label="Remove “{query}”" size="sm" onclick={() => forgetQuery(query)}>

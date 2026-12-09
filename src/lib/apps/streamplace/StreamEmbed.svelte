@@ -216,13 +216,14 @@
 				<span class="min-w-0">
 					<span
 						class="line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/link:action"
-						>{record?.title || external?.().title || 'Stream'}</span
 					>
-					<span class="mt-0.5 block truncate text-xs muted"
-						>{meta}{#if shown.kind === 'channel' && !playable}&nbsp;· {live
+						{record?.title || external?.().title || 'Stream'}
+					</span>
+					<span class="mt-0.5 block truncate text-xs muted">
+						{meta}{#if shown.kind === 'channel' && !playable}&nbsp;· {live
 								? 'Live'
-								: 'Offline'}{/if}{#if form === 'row' && verdict.cover && profile !== false}&nbsp;· {verdict.cover}{/if}</span
-					>
+								: 'Offline'}{/if}{#if form === 'row' && verdict.cover && profile !== false}&nbsp;· {verdict.cover}{/if}
+					</span>
 				</span>
 			</a>
 		</div>

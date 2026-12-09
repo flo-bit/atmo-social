@@ -27,9 +27,9 @@
 	<div class="min-w-0 flex-1">
 		<div class="flex items-center gap-3">
 			<a href={profileHref(profile)} class="min-w-0 flex-1">
-				<span class="block truncate text-[15px] leading-snug font-semibold hover-action"
-					>{displayName(profile)}</span
-				>
+				<span class="block truncate text-[15px] leading-snug font-semibold hover-action">
+					{displayName(profile)}
+				</span>
 				<span class="flex items-center gap-2 text-sm muted">
 					<span class="truncate">@{profile.handle}</span>
 					{#if profile.viewer?.followedBy}<Badge class="shrink-0">Follows you</Badge>{/if}

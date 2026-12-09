@@ -99,8 +99,10 @@
 			<time
 				class="relative ml-auto shrink-0 pl-2 text-sm muted"
 				datetime={item.at}
-				title={fullDate(item.at)}>{ago(item.at)}</time
+				title={fullDate(item.at)}
 			>
+				{ago(item.at)}
+			</time>
 			{#if follows && item.authors.length === 1}
 				<span class="relative ml-2"><FollowButton profile={first} /></span>
 			{/if}
@@ -109,9 +111,9 @@
 		<p class="mt-1.5 text-[15px] leading-snug wrap-anywhere">
 			{#each said.names as author, index (author.did)}
 				{index ? ' and ' : ''}
-				<a href={profileHref(author)} class="relative font-semibold hover-action"
-					>{displayName(author)}</a
-				>
+				<a href={profileHref(author)} class="relative font-semibold hover-action">
+					{displayName(author)}
+				</a>
 			{/each}
 			{#if said.others}
 				and {said.others}
@@ -143,8 +145,9 @@
 						<a
 							href={postHref(post)}
 							class="relative block truncate py-0.5 text-sm leading-snug hover-action muted"
-							>{shown(post).text}</a
 						>
+							{shown(post).text}
+						</a>
 					</li>
 				{/each}
 				{#if item.postCount > 3}

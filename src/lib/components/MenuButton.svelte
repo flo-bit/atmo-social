@@ -10,5 +10,7 @@
 	aria-haspopup="dialog"
 	aria-expanded={drawer.open}
 	class="shrink-0 sm:hidden"
-	onclick={() => (drawer.open = true)}><Icon img={Menu} /></IconButton
+	onclick={() => (drawer.open = true)}
 >
+	<Icon img={Menu} />
+</IconButton>

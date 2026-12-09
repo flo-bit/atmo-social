@@ -28,8 +28,10 @@
 					onclick={() => {
 						t.action?.run();
 						dismissToast(t.id);
-					}}>{t.action.label}</button
+					}}
 				>
+					{t.action.label}
+				</button>
 			{/if}
 		</div>
 	{/each}

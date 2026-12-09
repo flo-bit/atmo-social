@@ -82,8 +82,10 @@
 			<Button
 				variant="secondary"
 				size="sm"
-				onclick={() => (profile.error ? profile.reload() : view.retry())}>Try again</Button
+				onclick={() => (profile.error ? profile.reload() : view.retry())}
 			>
+				Try again
+			</Button>
 		{/if}
 	</div>
 {:else}

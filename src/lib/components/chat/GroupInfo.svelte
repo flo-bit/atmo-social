@@ -146,14 +146,14 @@
 	<a href={profileHref(member)} class="flex min-w-0 flex-1 items-center gap-3">
 		<UserAvatar profile={member} size={36} link={false} />
 		<span class="min-w-0 flex-1">
-			<span class="block truncate text-sm font-medium"
-				>{displayName(member)}{#if member.did === session.did}<span class="ml-1 font-normal muted"
-						>· you</span
-					>{/if}</span
-			>
-			<span class="block truncate text-xs muted"
-				>@{member.handle}{role(member) === 'owner' ? ' · admin' : ''}</span
-			>
+			<span class="block truncate text-sm font-medium">
+				{displayName(member)}{#if member.did === session.did}<span class="ml-1 font-normal muted">
+						· you
+					</span>{/if}
+			</span>
+			<span class="block truncate text-xs muted">
+				@{member.handle}{role(member) === 'owner' ? ' · admin' : ''}
+			</span>
 		</span>
 	</a>
 {/snippet}
@@ -170,8 +170,10 @@
 					variant="secondary"
 					disabled={there}
 					loading={busy === profile.did}
-					onclick={() => add(profile)}>{there ? 'Added' : 'Add'}</Button
+					onclick={() => add(profile)}
 				>
+					{there ? 'Added' : 'Add'}
+				</Button>
 			{/snippet}
 		</PeopleSearch>
 		<div class="mt-5"><Button variant="ghost" onclick={() => (adding = false)}>Back</Button></div>
@@ -202,8 +204,10 @@
 							onclick={() => {
 								name = group?.name ?? '';
 								renaming = true;
-							}}><Icon img={Pencil} size={14} /> Rename</Button
+							}}
 						>
+							<Icon img={Pencil} size={14} /> Rename
+						</Button>
 					{/if}
 					<Button size="sm" variant="secondary" onclick={() => (adding = true)}>Add people</Button>
 				</span>
@@ -220,15 +224,17 @@
 							label="Decline {displayName(request.requestedBy)}"
 							size="sm"
 							onclick={() => answer(request.requestedBy, false)}
-							><Icon img={X} size={16} /></IconButton
 						>
+							<Icon img={X} size={16} />
+						</IconButton>
 						<IconButton
 							label="Let {displayName(request.requestedBy)} in"
 							size="sm"
 							variant="secondary"
 							onclick={() => answer(request.requestedBy, true)}
-							><Icon img={Check} size={16} /></IconButton
 						>
+							<Icon img={Check} size={16} />
+						</IconButton>
 					</li>
 				{/each}
 			</ul>
@@ -244,8 +250,10 @@
 							size="sm"
 							variant="ghost"
 							loading={busy === member.did}
-							onclick={() => remove(member)}>Remove</Button
+							onclick={() => remove(member)}
 						>
+							Remove
+						</Button>
 					{/if}
 				</li>
 			{/each}
@@ -269,16 +277,20 @@
 						<Button
 							size="sm"
 							variant="secondary"
-							onclick={() => copy(`https://bsky.app/chat/${link.code}`)}>Copy</Button
+							onclick={() => copy(`https://bsky.app/chat/${link.code}`)}
 						>
+							Copy
+						</Button>
 					{/if}
 					{#if admin && !locked}
 						<Button
 							size="sm"
 							variant="ghost"
 							loading={busy === 'link'}
-							onclick={() => setLink(!link)}>{link ? 'Turn off' : 'Turn on'}</Button
+							onclick={() => setLink(!link)}
 						>
+							{link ? 'Turn off' : 'Turn on'}
+						</Button>
 					{/if}
 				</span>
 			</div>
@@ -294,8 +306,10 @@
 				variant="ghost"
 				class="red text-accent-700 dark:text-accent-300"
 				loading={busy === 'leave'}
-				onclick={leave}>Leave group</Button
+				onclick={leave}
 			>
+				Leave group
+			</Button>
 		</div>
 	{/if}
 </Modal>

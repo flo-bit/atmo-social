@@ -182,8 +182,10 @@
 				variant={shown && body ? 'secondary' : 'primary'}
 				href={post.url}
 				target="_blank"
-				rel="noopener noreferrer">Read on {site} ↗</Button
+				rel="noopener noreferrer"
 			>
+				Read on {site} ↗
+			</Button>
 			{#if post.bskyPost && !commented}
 				<Button variant="ghost" href={postHref({ uri: post.bskyPost })}>Comments</Button>
 			{/if}

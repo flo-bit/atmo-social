@@ -130,8 +130,10 @@
 				class="cursor-pointer font-medium action"
 				onclick={() => {
 					revealed = focusPlay = true;
-				}}>Show</button
+				}}
 			>
+				Show
+			</button>
 		</div>
 	{:else if seen}
 		<Card {...props} {ref} />

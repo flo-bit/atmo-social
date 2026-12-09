@@ -68,9 +68,10 @@
 	</div>
 </div>
 <p class="mt-2 flex items-center gap-1.5 text-xs muted">
-	<span class="mr-auto tabular-nums"
-		>{total.toLocaleString()} {total === 1 ? unit : `${unit}s`}</span
-	>
+	<span class="mr-auto tabular-nums">
+		{total.toLocaleString()}
+		{total === 1 ? unit : `${unit}s`}
+	</span>
 	Less
 	{#each shades as tone (tone)}<span class="size-3 rounded-[3px] {tone}"></span>{/each}
 	More

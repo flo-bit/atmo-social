@@ -15,8 +15,9 @@
 							{#each keys as key (key)}
 								<kbd
 									class="min-w-6 rounded-md border line recess px-1.5 py-0.5 text-center font-sans text-xs font-medium"
-									>{key}</kbd
 								>
+									{key}
+								</kbd>
 							{/each}
 						</dd>
 					</div>

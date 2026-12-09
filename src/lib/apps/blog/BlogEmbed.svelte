@@ -117,8 +117,9 @@
 					rel={here ? undefined : 'noopener noreferrer'}
 					data-sveltekit-preload-code={here ? 'hover' : undefined}
 					class="mt-1 line-clamp-2 text-[15px] leading-snug font-semibold group-hover/post:action after:absolute after:inset-0"
-					>{post.title}</a
 				>
+					{post.title}
+				</a>
 				{#if verdict.state === 'shown' && verdict.warning}
 					<span class="mt-0.5 block text-sm muted">{verdict.warning}</span>
 				{:else if post.description}
@@ -126,9 +127,9 @@
 				{/if}
 				<span class="mt-1.5 flex items-center gap-x-1.5 text-xs muted">
 					<time datetime={post.publishedAt}>{formatArticleDate(post.publishedAt)}</time>
-					{#if !here}<span aria-hidden="true">·</span><span class="truncate"
-							>{hostOf(post.url)} ↗</span
-						>{/if}
+					{#if !here}<span aria-hidden="true">·</span><span class="truncate">
+							{hostOf(post.url)} ↗
+						</span>{/if}
 				</span>
 			</div>
 		</div>

@@ -105,16 +105,16 @@
 	{#each inlines as node, index (index)}
 		{#if node.type === 'text'}{node.value}
 		{:else if node.type === 'break'}<br />
-		{:else if node.type === 'strong'}<strong class="font-semibold"
-				>{@render prose(node.children)}</strong
-			>
+		{:else if node.type === 'strong'}<strong class="font-semibold">
+				{@render prose(node.children)}
+			</strong>
 		{:else if node.type === 'emphasis'}<em>{@render prose(node.children)}</em>
 		{:else if node.type === 'delete'}<s>{@render prose(node.children)}</s>
 		{:else if node.type === 'code'}<code class={inlineCode}>{node.value}</code>
 		{:else if node.type === 'spoiler'}
-			{#if opened.includes(node.id)}<span class="rounded bg-base-200 dark:bg-base-800"
-					>{@render prose(node.children)}</span
-				>
+			{#if opened.includes(node.id)}<span class="rounded bg-base-200 dark:bg-base-800">
+					{@render prose(node.children)}
+				</span>
 			{:else}<span
 					data-no-nav
 					role="button"
@@ -124,12 +124,14 @@
 					onclick={(event) => reveal(event, node.id)}
 					onkeydown={(event) => {
 						if (event.key === 'Enter' || event.key === ' ') reveal(event, node.id);
-					}}>{@render prose(node.children)}</span
-				>{/if}
+					}}
+				>
+					{@render prose(node.children)}
+				</span>{/if}
 		{:else if node.type === 'mention'}<a href={profileHref(node.actor)} class={link}>{node.text}</a>
-		{:else if node.type === 'tag'}<a href="/hashtag/{encodeURIComponent(node.tag)}" class={link}
-				>{node.text}</a
-			>
+		{:else if node.type === 'tag'}<a href="/hashtag/{encodeURIComponent(node.tag)}" class={link}>
+				{node.text}
+			</a>
 		{:else if node.type === 'link'}
 			{@const url = safeWebUrl(node.url)}
 			{@const local = url ? localHref(url) : undefined}
@@ -138,8 +140,10 @@
 					href={url}
 					target="_blank"
 					rel="noopener noreferrer nofollow ugc"
-					class={link}>{@render prose(node.children)}</a
+					class={link}
 				>
+					{@render prose(node.children)}
+				</a>
 			{:else}{inlineText(node)}{/if}
 		{:else}{inlineText(node)}{/if}
 	{/each}
@@ -192,9 +196,9 @@
 				<CodeBlock code={group.value} language={group.lang} />
 			{:else}
 				<p class="wrap-anywhere whitespace-pre-wrap">
-					{#each group.parts as part, at (at)}{#if part.type === 'code'}<code class={inlineCode}
-								>{part.value}</code
-							>{:else}{@render prose(
+					{#each group.parts as part, at (at)}{#if part.type === 'code'}<code class={inlineCode}>
+								{part.value}
+							</code>{:else}{@render prose(
 								part.inlines
 							)}{/if}{/each}{#if index === groups.length - 1}{@render note?.()}{/if}
 				</p>

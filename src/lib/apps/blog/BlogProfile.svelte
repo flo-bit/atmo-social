@@ -65,9 +65,9 @@
 					size={40}
 				/>
 				<span class="min-w-0 flex-1">
-					<span class="block truncate text-[15px] font-semibold group-hover/publication:action"
-						>{publication.name}</span
-					>
+					<span class="block truncate text-[15px] font-semibold group-hover/publication:action">
+						{publication.name}
+					</span>
 					{#if publication.description}
 						<span class="line-clamp-2 text-sm leading-snug muted">{publication.description}</span>
 					{/if}

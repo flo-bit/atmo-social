@@ -35,9 +35,9 @@
 			onclick={() => open(gallery)}
 		>
 			{#if gallery.warning}
-				<span class="absolute inset-0 grid place-items-center p-2 text-center text-xs muted"
-					>Content warning</span
-				>
+				<span class="absolute inset-0 grid place-items-center p-2 text-center text-xs muted">
+					Content warning
+				</span>
 			{:else}
 				<img
 					src={gallery.photos[0].thumb}
@@ -49,8 +49,10 @@
 			{#if count > 1}
 				<span
 					class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-[3px] bg-zinc-900/80 px-1.5 py-1 text-xs font-medium text-zinc-50 tabular-nums"
-					aria-hidden="true"><Icon img={Images} size={16} />{count}</span
+					aria-hidden="true"
 				>
+					<Icon img={Images} size={16} />{count}
+				</span>
 			{/if}
 		</button>
 	{/each}

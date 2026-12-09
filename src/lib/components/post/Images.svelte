@@ -60,14 +60,17 @@
 				{#if image.alt}
 					<span
 						class="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1 py-px text-[10px] font-semibold tracking-wide text-white"
-						aria-hidden="true">ALT</span
+						aria-hidden="true"
 					>
+						ALT
+					</span>
 				{/if}
 				{#if index === 3 && images.length > 4}
 					<span
 						class="absolute inset-0 grid place-items-center bg-black/55 text-lg font-semibold text-white"
-						>+{images.length - 4}</span
 					>
+						+{images.length - 4}
+					</span>
 				{/if}
 			</button>
 			{#if !(index === 3 && images.length > 4)}<ParallaxButton key={photoKey(image.thumb)} />{/if}

@@ -212,9 +212,9 @@
 				{#if mine}
 					<ProfileRow profile={entry.subject} bio={false}>
 						{#snippet action()}
-							<Button size="sm" variant="secondary" onclick={() => removeMember(entry)}
-								>Remove</Button
-							>
+							<Button size="sm" variant="secondary" onclick={() => removeMember(entry)}>
+								Remove
+							</Button>
 						{/snippet}
 					</ProfileRow>
 				{:else}

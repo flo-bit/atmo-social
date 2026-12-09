@@ -95,12 +95,12 @@
 
 <PageHeader title="Notifications" root>
 	{#if session.signedIn}
-		<IconButton label="Refresh" onclick={() => pager.refresh()}
-			><Icon img={RefreshCw} size={18} /></IconButton
-		>
-		<IconButton label="Notification settings" href="/settings/notifications"
-			><Icon img={Settings} size={18} /></IconButton
-		>
+		<IconButton label="Refresh" onclick={() => pager.refresh()}>
+			<Icon img={RefreshCw} size={18} />
+		</IconButton>
+		<IconButton label="Notification settings" href="/settings/notifications">
+			<Icon img={Settings} size={18} />
+		</IconButton>
 	{/if}
 </PageHeader>
 

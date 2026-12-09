@@ -81,8 +81,10 @@
 					{#if image.alt}
 						<span
 							class="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1 py-px text-[10px] font-semibold tracking-wide text-white"
-							aria-hidden="true">ALT</span
+							aria-hidden="true"
 						>
+							ALT
+						</span>
 					{/if}
 				</button>
 				<ParallaxButton key={photoKey(image.thumb)} />

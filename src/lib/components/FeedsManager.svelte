@@ -117,15 +117,17 @@
 							size="sm"
 							disabled={index <= 0}
 							onclick={() => movePinned(feed.value, -1)}
-							><Icon img={ChevronUp} size={17} /></IconButton
 						>
+							<Icon img={ChevronUp} size={17} />
+						</IconButton>
 						<IconButton
 							label="Move down"
 							size="sm"
 							disabled={index === pinned.length - 1}
 							onclick={() => movePinned(feed.value, 1)}
-							><Icon img={ChevronDown} size={17} /></IconButton
 						>
+							<Icon img={ChevronDown} size={17} />
+						</IconButton>
 					{/if}
 					<IconButton
 						label={feed.pinned ? 'Unpin from home' : 'Pin to home'}
@@ -150,9 +152,9 @@
 <section aria-label="Feeds on this device">
 	<div class="flex items-center justify-between px-4 pt-5 pb-2">
 		<Subheading>On this device</Subheading>
-		<Button variant="secondary" size="sm" onclick={newMix}
-			><Icon img={Plus} size={15} /> New mix</Button
-		>
+		<Button variant="secondary" size="sm" onclick={newMix}>
+			<Icon img={Plus} size={15} /> New mix
+		</Button>
 	</div>
 	<ul>
 		{#each localFeeds.items as feed (feed.id)}

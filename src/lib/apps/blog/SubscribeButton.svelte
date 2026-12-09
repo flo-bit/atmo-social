@@ -26,5 +26,7 @@
 	aria-pressed={state.pressed}
 	disabled={state.disabled}
 	data-subscribe={state.pressed ? 'on' : 'off'}
-	onclick={() => subscriptions.set(publication, !state.pressed)}>{state.label}</Button
+	onclick={() => subscriptions.set(publication, !state.pressed)}
 >
+	{state.label}
+</Button>

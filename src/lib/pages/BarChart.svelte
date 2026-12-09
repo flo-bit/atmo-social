@@ -43,9 +43,9 @@
 				class="flex h-full min-w-0 flex-1 flex-col justify-end"
 				title="{entry.label}: {entry.value.toLocaleString()}"
 			>
-				<span class="mb-1 text-center text-[10px] whitespace-nowrap muted tabular-nums"
-					>{entry.value ? compact(entry.value) : ''}</span
-				>
+				<span class="mb-1 text-center text-[10px] whitespace-nowrap muted tabular-nums">
+					{entry.value ? compact(entry.value) : ''}
+				</span>
 				<span
 					class="rounded-t-[5px] bg-accent-500"
 					style="height:{Math.max(

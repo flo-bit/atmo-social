@@ -37,9 +37,9 @@
 		{:else if canTranslate() && known?.status !== 'failed'}
 			<button type="button" class={quiet} onclick={() => translate(post, from!)}>Translate</button>
 		{:else}
-			<a href={google} target="_blank" rel="noopener noreferrer" class={quiet}
-				>Translate{known?.status === 'failed' ? ' with Google' : ''}</a
-			>
+			<a href={google} target="_blank" rel="noopener noreferrer" class={quiet}>
+				Translate{known?.status === 'failed' ? ' with Google' : ''}
+			</a>
 		{/if}
 	</p>
 {/if}

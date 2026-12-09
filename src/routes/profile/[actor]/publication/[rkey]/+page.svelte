@@ -117,8 +117,10 @@
 				href={site}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="mt-3 inline-block text-sm action hover:underline">{hostOf(site)} ↗</a
+				class="mt-3 inline-block text-sm action hover:underline"
 			>
+				{hostOf(site)} ↗
+			</a>
 		</div>
 		{#if posts}
 			<!-- A long stretch of the account's other documents: the list waits to be asked on. -->

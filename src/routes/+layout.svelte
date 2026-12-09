@@ -426,8 +426,10 @@
 			onclick={() => {
 				close();
 				session.loginOpen = true;
-			}}><Icon img={LogIn} /></IconButton
+			}}
 		>
+			<Icon img={LogIn} />
+		</IconButton>
 	{/if}
 {/snippet}
 
@@ -436,8 +438,9 @@
 		label="Back to atmo.social"
 		href="/pages"
 		class="fixed top-[calc(0.75rem+env(safe-area-inset-top))] left-3 z-30 page shadow-sm"
-		><Icon img={ArrowLeft} size={18} /></IconButton
 	>
+		<Icon img={ArrowLeft} size={18} />
+	</IconButton>
 {:else if small.current}
 	{#if !immersive}
 		<IconRail
@@ -511,8 +514,10 @@
 		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
 			? 'translate-y-48'
 			: ''}"
-		onclick={() => compose()}><Icon img={SquarePen} size={22} /></IconButton
+		onclick={() => compose()}
 	>
+		<Icon img={SquarePen} size={22} />
+	</IconButton>
 {/if}
 
 {#if !immersive && !bare}

@@ -80,9 +80,9 @@
 	>
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
-			<Button loading={busy} onclick={join}
-				>{preview.requireApproval ? 'Ask to join' : 'Join'}</Button
-			>
+			<Button loading={busy} onclick={join}>
+				{preview.requireApproval ? 'Ask to join' : 'Join'}
+			</Button>
 		</div>
 	</Modal>
 {/if}

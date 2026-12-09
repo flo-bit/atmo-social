@@ -69,8 +69,9 @@
 							class="flex cursor-pointer items-center gap-1 rounded-full recess py-1 pr-2 pl-3 text-sm"
 							aria-label="Remove {displayName(profile)}"
 							onclick={() => toggle(profile)}
-							>{displayName(profile)}<Icon img={X} size={13} class="muted" /></button
 						>
+							{displayName(profile)}<Icon img={X} size={13} class="muted" />
+						</button>
 					</li>
 				{/each}
 			</ul>

@@ -372,8 +372,10 @@
 				<button
 					type="button"
 					class="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-white hover:bg-white/25"
-					onclick={() => retry++}><Icon img={RotateCcw} size={15} /> Try again</button
+					onclick={() => retry++}
 				>
+					<Icon img={RotateCcw} size={15} /> Try again
+				</button>
 			</div>
 		</div>
 	{:else}
@@ -441,16 +443,20 @@
 					type="button"
 					class="pointer-events-auto grid size-8 cursor-pointer place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
 					aria-label="Turn sound on"
-					onclick={engage}><Icon img={VolumeX} size={16} /></button
+					onclick={engage}
 				>
+					<Icon img={VolumeX} size={16} />
+				</button>
 			</div>
 		{:else if gif && wanted}
 			<button
 				type="button"
 				class="absolute bottom-2 left-2 grid size-8 cursor-pointer place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
 				aria-label={playing ? 'Pause GIF' : 'Play GIF'}
-				onclick={toggle}><Icon img={playing ? Pause : Play} size={15} /></button
+				onclick={toggle}
 			>
+				<Icon img={playing ? Pause : Play} size={15} />
+			</button>
 		{/if}
 
 		{#if engaged && !gif}
@@ -508,9 +514,9 @@
 					>
 						<Icon img={playing ? Pause : Play} size={18} />
 					</button>
-					<span class="px-1.5 text-xs text-white tabular-nums"
-						>{clock(time)} / {clock(duration)}</span
-					>
+					<span class="px-1.5 text-xs text-white tabular-nums">
+						{clock(time)} / {clock(duration)}
+					</span>
 					<span class="flex-1"></span>
 					<div class="group/volume flex items-center">
 						<input

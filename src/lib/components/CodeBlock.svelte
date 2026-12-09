@@ -53,9 +53,9 @@
 
 <div data-no-nav class="code overflow-hidden rounded-ui border line recess {className}">
 	<div class="flex items-center gap-2 border-b line py-1 pr-1 pl-3">
-		<span class="min-w-0 flex-1 truncate font-mono text-xs muted"
-			>{title ?? language ?? 'code'}</span
-		>
+		<span class="min-w-0 flex-1 truncate font-mono text-xs muted">
+			{title ?? language ?? 'code'}
+		</span>
 		<button
 			type="button"
 			class="grid size-7 cursor-pointer place-items-center rounded-md muted hover:text-base-950 dark:hover:text-base-50"

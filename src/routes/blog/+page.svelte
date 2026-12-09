@@ -110,9 +110,9 @@
 			{:else if subscriptions.error}
 				<div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
 					<p class="text-sm muted">{subscriptions.error}</p>
-					<Button variant="secondary" size="sm" onclick={() => subscriptions.load(true)}
-						>Try again</Button
-					>
+					<Button variant="secondary" size="sm" onclick={() => subscriptions.load(true)}>
+						Try again
+					</Button>
 				</div>
 			{:else}
 				<Spinner />

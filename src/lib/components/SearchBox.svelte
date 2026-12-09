@@ -446,8 +446,9 @@
 		aria-hidden="true"
 		class="pointer-events-none absolute inset-y-0 right-[calc(2.5rem+1px)] left-[calc(2.25rem+1px)] flex items-center overflow-hidden text-base leading-normal whitespace-pre sm:text-sm"
 	>
-		{#each parts as part, index (index)}<span class={part.filter ? 'action' : ''}>{part.text}</span
-			>{/each}
+		{#each parts as part, index (index)}<span class={part.filter ? 'action' : ''}>
+				{part.text}
+			</span>{/each}
 	</div>
 	{#if text}
 		<IconButton
@@ -534,8 +535,10 @@
 						<Icon img={History} size={17} class="shrink-0 muted" />
 						<span class="min-w-0 flex-1 truncate">
 							{#each queryParts(row.query, me) as part, index (index)}<span
-									class={part.filter ? 'action' : ''}>{part.text}</span
-								>{/each}
+									class={part.filter ? 'action' : ''}
+								>
+									{part.text}
+								</span>{/each}
 						</span>
 					{:else if row.kind === 'date'}
 						<Icon img={Calendar} size={17} class="shrink-0 muted" />

@@ -53,15 +53,17 @@
 >
 	{#if hidden && !revealed}
 		<div class="flex items-center justify-between gap-3">
-			<span class="text-sm muted"
-				>{causeLabel(shutOut(asPost, session.moderation) ?? ui.blurs[0] ?? ui.filters[0])}</span
-			>
+			<span class="text-sm muted">
+				{causeLabel(shutOut(asPost, session.moderation) ?? ui.blurs[0] ?? ui.filters[0])}
+			</span>
 			{#if !locked}
 				<button
 					type="button"
 					class="cursor-pointer text-sm font-medium action"
-					onclick={() => (revealed = true)}>Show</button
+					onclick={() => (revealed = true)}
 				>
+					Show
+				</button>
 			{/if}
 		</div>
 	{:else}

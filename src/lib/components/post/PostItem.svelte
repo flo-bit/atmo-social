@@ -151,8 +151,9 @@
 						{href}
 						class="shrink-0 hover-action muted"
 						title={fullDate(record.createdAt ?? post.indexedAt)}
-						>{ago(record.createdAt ?? post.indexedAt)}</a
 					>
+						{ago(record.createdAt ?? post.indexedAt)}
+					</a>
 					{#if via}
 						<svelte:element
 							this={via.href ? 'a' : 'span'}
@@ -160,8 +161,10 @@
 							data-via
 							class="ml-auto max-w-28 shrink-0 truncate pl-2 text-xs muted {via.href
 								? 'hover-action'
-								: ''}">{via.label}</svelte:element
+								: ''}"
 						>
+							{via.label}
+						</svelte:element>
 					{/if}
 				</div>
 

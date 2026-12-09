@@ -93,8 +93,10 @@
 				size="sm"
 				variant="secondary"
 				class="absolute top-[calc(0.75rem+env(safe-area-inset-top))] left-3 z-10 rounded-full"
-				onclick={goBack}><Icon img={ArrowLeft} size={17} /></IconButton
+				onclick={goBack}
 			>
+				<Icon img={ArrowLeft} size={17} />
+			</IconButton>
 		{/if}
 		{#if profile.banner && !hideMedia}
 			<button
@@ -121,9 +123,9 @@
 			</button>
 			<div class="flex items-center gap-2 pt-3">
 				{#if mine}
-					<Button size="sm" variant="secondary" onclick={() => (editing = true)}
-						>Edit profile</Button
-					>
+					<Button size="sm" variant="secondary" onclick={() => (editing = true)}>
+						Edit profile
+					</Button>
 				{:else}
 					{#if canMessage}
 						<IconButton label="Message" size="sm" variant="secondary" onclick={message}>

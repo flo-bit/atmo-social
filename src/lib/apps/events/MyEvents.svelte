@@ -63,8 +63,10 @@
 				<a
 					href="/events/going"
 					aria-label="See all your events"
-					class="text-sm font-medium action hover:underline">See all</a
+					class="text-sm font-medium action hover:underline"
 				>
+					See all
+				</a>
 			{/if}
 		</div>
 		{#each shown as { event } (event.uri)}

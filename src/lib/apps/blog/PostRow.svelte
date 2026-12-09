@@ -42,8 +42,9 @@
 			rel={here ? undefined : 'noopener noreferrer'}
 			data-sveltekit-preload-code={here ? 'hover' : undefined}
 			class="block rounded-sm text-[17px] leading-snug font-semibold text-balance group-hover/post:action after:absolute after:inset-0"
-			>{post.title}</a
 		>
+			{post.title}
+		</a>
 		{#if warning}
 			<span class="mt-1 block text-sm muted">{warning}</span>
 		{:else if post.description}
@@ -57,8 +58,10 @@
 				{/if}
 				<a
 					href={publicationHref(actor, post.publication)}
-					class="relative z-1 min-w-0 truncate hover-action">{post.publicationName}</a
+					class="relative z-1 min-w-0 truncate hover-action"
 				>
+					{post.publicationName}
+				</a>
 				<span aria-hidden="true">·</span>
 			{/if}
 			<time datetime={post.publishedAt}>{formatArticleDate(post.publishedAt)}</time>

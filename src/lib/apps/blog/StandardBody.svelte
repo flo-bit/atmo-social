@@ -96,9 +96,9 @@
 			<LinkEmbed url={href} {embeds}>
 				{#snippet fallback()}
 					<p>
-						<a {href} target="_blank" rel="noopener noreferrer nofollow ugc" class={linkClass}
-							>{label || href}</a
-						>
+						<a {href} target="_blank" rel="noopener noreferrer nofollow ugc" class={linkClass}>
+							{label || href}
+						</a>
 					</p>
 				{/snippet}
 			</LinkEmbed>
@@ -125,8 +125,10 @@
 			? 'text-xl'
 			: level === 2
 				? 'text-lg'
-				: 'text-base'} leading-snug font-semibold">{@render children()}</svelte:element
+				: 'text-base'} leading-snug font-semibold"
 	>
+		{@render children()}
+	</svelte:element>
 {/snippet}
 
 {#snippet blockquote({ children }: Of<Shared['blockquote']>)}
@@ -243,27 +245,29 @@
 {/snippet}
 {#snippet footnoteReference({ footnoteId, number }: Of<Shared['footnoteReference']>)}
 	{#if number !== null}
-		<sup
-			><a
+		<sup>
+			<a
 				id="fnref-{footnoteId}"
 				href="#fn-{footnoteId}"
 				aria-label="Footnote {number}"
-				class="scroll-mt-6 {linkClass}">{number}</a
-			></sup
-		>
+				class="scroll-mt-6 {linkClass}"
+			>
+				{number}
+			</a>
+		</sup>
 	{/if}
 {/snippet}
 
-{#snippet strong({ children }: Of<Shared['strong']>)}<strong class="font-semibold"
-		>{@render children()}</strong
-	>{/snippet}
+{#snippet strong({ children }: Of<Shared['strong']>)}<strong class="font-semibold">
+		{@render children()}
+	</strong>{/snippet}
 {#snippet inlineCode({ children }: Of<Shared['inlineCode']>)}
 	<code class="rounded px-1 py-0.5 font-mono text-[0.875em] {recess}">{@render children()}</code>
 {/snippet}
 {#snippet highlight({ children }: Of<Shared['highlight']>)}
-	<mark class="rounded-sm bg-accent-200 px-0.5 text-inherit dark:bg-accent-900"
-		>{@render children()}</mark
-	>
+	<mark class="rounded-sm bg-accent-200 px-0.5 text-inherit dark:bg-accent-900">
+		{@render children()}
+	</mark>
 {/snippet}
 {#snippet link({ href, children }: Of<Shared['link']>)}
 	{@const url = resolveExternalHref(href, baseUrl)}
@@ -272,8 +276,10 @@
 			href={url}
 			target={url.startsWith('#') ? undefined : '_blank'}
 			rel={url.startsWith('#') ? undefined : 'noopener noreferrer nofollow ugc'}
-			class={linkClass}>{@render children()}</a
+			class={linkClass}
 		>
+			{@render children()}
+		</a>
 	{:else}{@render children()}{/if}
 {/snippet}
 {#snippet mention({ did, children }: Of<Shared['mention']>)}

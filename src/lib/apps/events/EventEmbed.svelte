@@ -156,8 +156,9 @@
 				</span>
 				<span
 					class="mt-0.5 line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/event:action"
-					>{value.name || external?.().title || 'Event'}</span
 				>
+					{value.name || external?.().title || 'Event'}
+				</span>
 				{#if where}
 					<span class="mt-1 flex items-center gap-1.5 text-xs muted">
 						<Icon img={MapPin} size={14} class="shrink-0" />

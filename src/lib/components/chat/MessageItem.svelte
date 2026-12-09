@@ -160,19 +160,25 @@
 		{#if message.delivery === 'failed'}
 			<div class="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs muted" role="alert">
 				<span title={message.error}>{message.unsent ? 'Not sent' : 'Delivery unconfirmed'}</span>
-				<button type="button" class="cursor-pointer action" onclick={() => outbox.retry(message.id)}
-					>{message.unsent ? 'Send' : 'Retry'}</button
+				<button
+					type="button"
+					class="cursor-pointer action"
+					onclick={() => outbox.retry(message.id)}
 				>
+					{message.unsent ? 'Send' : 'Retry'}
+				</button>
 				<button
 					type="button"
 					class="cursor-pointer hover-action"
-					onclick={() => outbox.discard(message.id)}>Discard</button
+					onclick={() => outbox.discard(message.id)}
 				>
+					Discard
+				</button>
 			</div>
 		{:else if message.delivery}
-			<span class="mt-1 text-xs muted" role="status"
-				>{online ? 'Sending…' : 'Sends when you’re back online'}</span
-			>
+			<span class="mt-1 text-xs muted" role="status">
+				{online ? 'Sending…' : 'Sends when you’re back online'}
+			</span>
 		{/if}
 	</div>
 	{#if sent && !blocked}
@@ -246,9 +252,9 @@
 				disabled={!canReact}
 				onclick={() => react(reaction.value)}
 			>
-				{reaction.value}{#if reaction.count > 1}<span class="ml-1 text-xs muted"
-						>{reaction.count}</span
-					>{/if}
+				{reaction.value}{#if reaction.count > 1}<span class="ml-1 text-xs muted">
+						{reaction.count}
+					</span>{/if}
 			</button>
 		{/each}
 	</div>

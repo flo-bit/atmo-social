@@ -35,8 +35,9 @@
 				<!-- A kind the service does not report has nothing to set. -->
 				{#if preference}
 					<div role="row" class="flex min-h-13 items-center gap-3 border-b line px-4 py-2">
-						<span role="rowheader" class="min-w-0 flex-1 text-[15px] leading-snug">{row.label}</span
-						>
+						<span role="rowheader" class="min-w-0 flex-1 text-[15px] leading-snug">
+							{row.label}
+						</span>
 						<span role="cell" class="w-28">
 							{#if filterable(preference)}
 								<Select

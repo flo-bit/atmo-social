@@ -63,8 +63,8 @@
 		</span>
 		<span class="font-medium action">Live</span>
 		<span class="min-w-0 flex-1 truncate muted">{stream.record.title}</span>
-		{#if viewers}<span class="shrink-0 text-xs muted tabular-nums"
-				>{formatCount(viewers)} watching</span
-			>{/if}
+		{#if viewers}<span class="shrink-0 text-xs muted tabular-nums">
+				{formatCount(viewers)} watching
+			</span>{/if}
 	</a>
 {/if}

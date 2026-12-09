@@ -29,9 +29,9 @@
 				by @{feed.creator.handle}{feed.likeCount ? ` · ${compact(feed.likeCount)} likes` : ''}
 			</span>
 			{#if feed.description}
-				<span class="mt-1 line-clamp-2 block text-sm leading-snug wrap-anywhere"
-					>{feed.description}</span
-				>
+				<span class="mt-1 line-clamp-2 block text-sm leading-snug wrap-anywhere">
+					{feed.description}
+				</span>
 			{/if}
 		</span>
 	</a>
