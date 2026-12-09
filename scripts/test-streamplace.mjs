@@ -582,6 +582,18 @@ const follow = (page, href) =>
 for (const mobile of [false, true]) {
 	test(`a stream left playing goes on in the corner (${mobile ? 'phone' : 'desktop'})`, async () => {
 		const { browser, page, state, errors } = await channel({ mobile });
+		// Segments keep coming, as from a stream that is live.
+		const segment = () =>
+			state.socket?.send(
+				JSON.stringify({
+					$type: 'place.stream.segment',
+					id: String(Date.now()),
+					creator: streamer.did,
+					startTime: new Date().toISOString(),
+					duration: 2e9
+				})
+			);
+		const segments = setInterval(segment, 1000);
 		try {
 			const mini = page.locator('[data-mini-player]');
 			await page.locator('[data-channel-player] video').waitFor();
@@ -615,6 +627,12 @@ for (const mobile of [false, true]) {
 			await page.locator('[data-channel-player] video[data-mark="kept"]').waitFor();
 			assert.equal(await mini.isHidden(), true);
 			assert.equal(state.sockets, before);
+			// A channel page that does not take the player (behind its warning) leaves it here.
+			await follow(page, '/profile/streamer.test');
+			await mini.waitFor();
+			await follow(page, '/profile/muted.test/live');
+			await page.locator('[data-stream-gate]').waitFor();
+			assert.equal(await mini.isVisible(), true);
 			// Closed: nothing plays and the socket goes.
 			await follow(page, '/profile/carol.test');
 			await mini.waitFor();
@@ -623,7 +641,24 @@ for (const mobile of [false, true]) {
 			assert.equal(await page.locator('video').count(), 0);
 			assert.deepEqual(errors, []);
 		} finally {
+			clearInterval(segments);
 			await browser.close();
 		}
 	});
 }
+
+test('a stream that stops goes from the corner by itself', async () => {
+	const { browser, page, errors } = await channel();
+	try {
+		const mini = page.locator('[data-mini-player]');
+		await page.locator('[data-channel-player] video').waitFor();
+		await follow(page, '/profile/carol.test');
+		await mini.waitFor();
+		// No segments: no longer live after 15 s, and the socket goes with it.
+		await mini.waitFor({ state: 'hidden', timeout: 25_000 });
+		assert.equal(await page.locator('video').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

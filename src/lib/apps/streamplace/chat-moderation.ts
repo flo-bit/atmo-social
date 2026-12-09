@@ -87,6 +87,16 @@ export function moderateChat(channel: Channel, lookup = authorsOf) {
 	}
 	return {
 		senders: senders as ReadonlyMap<string, Profile | null>,
+		/**
+		 * Whether a sender's messages may be shown outside the chat (over the corner player):
+		 * `undefined` while not checked, or while a failed lookup waits to be asked again. Reads
+		 * the viewer's blocks and mutes as they are now, so it is reactive.
+		 */
+		allows(did: string): boolean | undefined {
+			const profile = senders.get(did);
+			if (!profile) return undefined;
+			return listed(streamVerdict(current(profile), session.moderation));
+		},
 		/** New authors are looked up together, a moment after they arrive. */
 		update() {
 			schedule();

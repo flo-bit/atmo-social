@@ -2,7 +2,6 @@
 	import { untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { page } from '$app/state';
 	import { Icon } from '@atmo-dev/kit';
 	import { Volume2, VolumeX, X } from '@sketchyicons/svelte';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
@@ -10,7 +9,7 @@
 	import { chrome } from '#lib/state/ui.svelte.js';
 	import { nextExpiry, nextPops, popsFrom, type Pop, type PopsSeen } from './chat-pops.js';
 	import { channelHref } from './links.js';
-	import { dock, end, watching, type Watched } from './watching.svelte.js';
+	import { dock, end, streaming, watching, type Watched } from './watching.svelte.js';
 
 	/**
 	 * The stream left playing, in a corner of every screen but its own. `top`: the screen has
@@ -19,24 +18,28 @@
 	let { top = false }: { top?: boolean } = $props();
 
 	let watched = $derived(watching.current);
-	// Not on the stream's own page, which takes the player over once it has loaded.
-	let own = $derived(
-		!!watched &&
-			[channelHref(watched.did), channelHref(watched.profile.handle)].includes(
-				page.url.pathname.replace(/\/$/, '')
-			)
-	);
-	let shown = $derived(!!watched && !watching.slot && !own);
+	// Until the channel page has taken the player over, even on that page (it may not, e.g.
+	// behind a warning), the player stays here with its controls.
+	let shown = $derived(!!watched && !watching.slot);
 
 	// Another account's screens do not keep this one's stream.
 	$effect(() => {
 		const now = watched;
 		if (now && now.viewer !== session.did) end(now);
 	});
-	// A stream that ended goes away by itself.
+	// A stream that ended or stopped goes away by itself.
 	$effect(() => {
-		if (shown && watched?.channel.ended) end(watched);
+		if (shown && watched && !streaming(watched)) end(watched);
 	});
+	// So does one that cannot be played (the player shows its error).
+	function failed(node: HTMLElement) {
+		const check = () => {
+			if (watching.current && node.querySelector('[role=alert]')) end(watching.current);
+		};
+		const observer = new MutationObserver(check);
+		observer.observe(node, { childList: true, subtree: true });
+		return () => observer.disconnect();
+	}
 
 	// The video's own sound state, which the player can change by itself (started silently
 	// when the browser refused sound).
@@ -68,26 +71,28 @@
 			return;
 		}
 		const messages = now.channel.messages;
-		void now.chat.senders.size;
 		if (tracked?.watched !== now) tracked = { watched: now, state: popsFrom(messages) };
 		const { state } = tracked;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const run = () => {
 			const time = Date.now();
-			pops = nextPops(
+			const list = nextPops(
 				untrack(() => pops),
 				now.channel.messages,
 				state,
 				{
-					checked: (did) => now.chat.senders.has(did),
+					allows: (did) => now.chat.allows(did),
 					self: session.did,
 					now: time
 				}
 			);
-			const next = nextExpiry(pops);
+			pops = list;
+			const next = nextExpiry(list);
 			if (next !== undefined) timer = setTimeout(run, Math.max(0, next - time) + 20);
 		};
-		untrack(run);
+		// Tracked: runs again when a sender is checked, or blocked or muted meanwhile.
+		void now.chat.senders.size;
+		run();
 		return () => clearTimeout(timer);
 	});
 
@@ -97,15 +102,16 @@
 	const still = new MediaQuery('(prefers-reduced-motion: reduce)', false);
 	let name = $derived(watched ? watched.profile.displayName?.trim() || watched.profile.handle : '');
 	const control =
-		'grid size-7 cursor-pointer place-items-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white';
+		'grid size-8 cursor-pointer place-items-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white';
 </script>
 
-<div
+<aside
+	aria-label={name ? `Live: ${name}` : undefined}
 	data-mini-player
 	data-no-swipe
 	hidden={!shown}
 	class="fixed z-40 aspect-video w-56 overflow-hidden rounded-ui bg-black shadow-lg ring-1 ring-black/10 transition-transform duration-200 motion-reduce:transition-none sm:w-80 dark:ring-white/10 {lowered
-		? 'translate-y-[calc(62px+env(safe-area-inset-bottom))]'
+		? 'translate-y-[62px]'
 		: ''} {top
 		? 'top-[calc(3.5rem+0.75rem+env(safe-area-inset-top))] right-3'
 		: 'bottom-[calc(62px+0.75rem+env(safe-area-inset-bottom))] left-3 sm:right-4 sm:bottom-4 sm:left-auto'}"
@@ -114,6 +120,7 @@
 	<div
 		{@attach dock}
 		{@attach sound}
+		{@attach failed}
 		inert
 		class="pointer-events-none size-full [&_[data-part=controls]]:hidden [&_[role=status]]:hidden [&_button]:hidden"
 	></div>
@@ -130,32 +137,33 @@
 				aria-label={muted ? 'Unmute' : 'Mute'}
 				onclick={toggleSound}
 			>
-				<Icon img={muted ? VolumeX : Volume2} size={15} />
+				<Icon img={muted ? VolumeX : Volume2} size={16} />
 			</button>
 			<button type="button" class={control} aria-label="Close" onclick={() => end(watched)}>
-				<Icon img={X} size={15} />
+				<Icon img={X} size={16} />
 			</button>
 		</div>
-		{#if pops.length}
-			<ul
-				class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-linear-to-t from-black/75 to-transparent px-2 pt-6 pb-1.5 text-xs text-white"
-				aria-live="polite"
-			>
-				{#each pops as pop (pop.message.uri)}
-					{@const author = watched.chat.senders.get(pop.message.author.did) ?? pop.message.author}
-					<li
-						class="flex min-w-0 items-start gap-1.5"
-						data-pop={pop.message.uri}
-						transition:fade={{ duration: still.current ? 0 : 200 }}
-					>
-						<UserAvatar profile={author} size={16} link={false} class="mt-px" />
-						<p class="line-clamp-2 min-w-0 leading-snug break-words">
-							<span class="font-semibold">{author.handle}</span>
-							{pop.message.record.text}
-						</p>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<!-- Kept in place, so the last message fades out too. -->
+		<ul
+			class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-linear-to-t from-black/75 to-transparent px-2 pt-6 pb-1.5 text-xs text-white transition-opacity duration-200 motion-reduce:transition-none {pops.length
+				? ''
+				: 'opacity-0'}"
+			aria-live="polite"
+		>
+			{#each pops as pop (pop.message.uri)}
+				{@const author = watched.chat.senders.get(pop.message.author.did) ?? pop.message.author}
+				<li
+					class="flex min-w-0 items-start gap-1.5"
+					data-pop={pop.message.uri}
+					transition:fade={{ duration: still.current ? 0 : 200 }}
+				>
+					<UserAvatar profile={author} size={16} link={false} class="mt-px" />
+					<p class="line-clamp-2 min-w-0 leading-snug break-words">
+						<span class="font-semibold">{author.handle}</span>
+						{pop.message.record.text}
+					</p>
+				</li>
+			{/each}
+		</ul>
 	{/if}
-</div>
+</aside>

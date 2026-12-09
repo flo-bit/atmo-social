@@ -104,6 +104,34 @@ describe('moderateChat', () => {
 		vi.useRealTimers();
 	});
 
+	it('allows a sender only once checked and cleared, never after a failed lookup', async () => {
+		vi.useFakeTimers();
+		const { channel } = fakeChannel(['did:plc:a', 'did:plc:b', 'did:plc:c']);
+		let down = true;
+		const lookup = vi.fn(async (dids: string[]) => {
+			if (down) throw new Error('down');
+			return new Map(
+				dids.map((did) => [did, { did, viewer: did === 'did:plc:b' ? { muted: true } : {} } as any])
+			);
+		});
+		const chat = moderateChat(channel, lookup);
+		expect(chat.allows('did:plc:a')).toBeUndefined();
+		chat.update();
+		await vi.advanceTimersByTimeAsync(300);
+		// Failed: known as failed, but not cleared.
+		expect(chat.senders.has('did:plc:a')).toBe(true);
+		expect(chat.allows('did:plc:a')).toBeUndefined();
+		down = false;
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(chat.allows('did:plc:a')).toBe(true);
+		expect(chat.allows('did:plc:b')).toBe(false);
+		// A mute made later, on the profile as the chat keeps it, counts at once.
+		(chat.senders.get('did:plc:c') as any).viewer = { muted: true };
+		expect(chat.allows('did:plc:c')).toBe(false);
+		chat.stop();
+		vi.useRealTimers();
+	});
+
 	it('never checks the viewer, whose own cards need no check', async () => {
 		vi.useFakeTimers();
 		const { channel } = fakeChannel(['did:plc:me']);

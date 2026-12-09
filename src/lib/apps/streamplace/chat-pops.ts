@@ -20,22 +20,23 @@ export function popsFrom(messages: readonly ChatMessage[]): PopsSeen {
 
 /**
  * The messages to show over the corner player now; `state` is added to. A message waits until
- * its sender has been checked by the chat's moderation (`checked`), and is passed over if that
- * takes longer than it would be shown for. One taken out of the chat since (hidden, banned)
- * goes at once. The viewer's own messages, system lines and unsent ones are not shown.
+ * the chat's moderation allows its sender (`allows`: `undefined` while not known), and is
+ * passed over if that takes longer than it would be shown for, or if the sender is not allowed.
+ * A pop whose sender is no longer allowed, or which left the chat (hidden, banned), goes at
+ * once. The viewer's own messages, system lines and unsent ones are not shown.
  */
 export function nextPops(
 	pops: Pop[],
 	messages: readonly ChatMessage[],
 	state: PopsSeen,
 	{
-		checked,
+		allows,
 		self,
 		now,
 		time = POP_TIME,
 		max = POP_MAX
 	}: {
-		checked: (did: string) => boolean;
+		allows: (did: string) => boolean | undefined;
 		self: string | null;
 		now: number;
 		time?: number;
@@ -44,20 +45,30 @@ export function nextPops(
 ): Pop[] {
 	const { seen, waiting } = state;
 	const present = new Set(messages.map((message) => message.uri));
-	const next = pops.filter((pop) => pop.until > now && present.has(pop.message.uri));
+	const next = pops.filter(
+		(pop) =>
+			pop.until > now && present.has(pop.message.uri) && allows(pop.message.author.did) === true
+	);
 	for (const message of messages) {
 		const { uri } = message;
 		if (seen.has(uri)) continue;
-		if (message.system || message.pending || message.deleted || message.author.did === self) {
+		const since = waiting.get(uri) ?? now;
+		const allowed = allows(message.author.did);
+		const skip =
+			message.system ||
+			message.pending ||
+			message.deleted ||
+			message.author.did === self ||
+			allowed === false ||
+			// Waited as long as it would have been shown: too late now.
+			now - since >= time;
+		if (skip) {
+			waiting.delete(uri);
 			seen.add(uri);
 			continue;
 		}
-		if (!checked(message.author.did)) {
-			const since = waiting.get(uri) ?? now;
+		if (allowed === undefined) {
 			waiting.set(uri, since);
-			if (now - since < time) continue;
-			waiting.delete(uri);
-			seen.add(uri);
 			continue;
 		}
 		waiting.delete(uri);
@@ -65,7 +76,7 @@ export function nextPops(
 		next.push({ message, until: now + time });
 	}
 	for (const uri of waiting.keys()) if (!present.has(uri)) waiting.delete(uri);
-	return next.filter((pop) => pop.until > now).slice(-max);
+	return next.slice(-max);
 }
 
 /** When the next of these pops goes, or `undefined` for none. */

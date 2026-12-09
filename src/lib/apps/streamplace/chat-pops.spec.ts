@@ -14,8 +14,8 @@ const message = (did: string, extra: Partial<ChatMessage> = {}): ChatMessage =>
 		...extra
 	}) as ChatMessage;
 
-const options = (now: number, checked: (did: string) => boolean = () => true) => ({
-	checked,
+const options = (now: number, allows: (did: string) => boolean | undefined = () => true) => ({
+	allows,
 	self: 'me',
 	now,
 	time: 1000,
@@ -57,19 +57,39 @@ describe('nextPops', () => {
 	it('waits for the sender’s check, and passes over one that takes too long', () => {
 		const state = popsFrom([]);
 		const known = new Set<string>();
-		const checked = (did: string) => known.has(did);
+		const allows = (did: string) => (known.has(did) ? true : undefined);
 		const a = message('a');
 		const b = message('b');
-		expect(nextPops([], [a, b], state, options(0, checked))).toEqual([]);
+		expect(nextPops([], [a, b], state, options(0, allows))).toEqual([]);
 		known.add('a');
-		const pops = nextPops([], [a, b], state, options(400, checked));
+		const pops = nextPops([], [a, b], state, options(400, allows));
 		expect(pops).toEqual([{ message: a, until: 1400 }]);
-		// Still not checked after a pop's whole time: never shown.
-		expect(nextPops(pops, [a, b], state, options(1000, checked)).map((p) => p.message)).toEqual([
-			a
-		]);
+		// Checked only after a pop's whole time: too late, never shown.
 		known.add('b');
-		expect(nextPops([], [a, b], state, options(1100, checked))).toEqual([]);
+		expect(nextPops(pops, [a, b], state, options(1000, allows)).map((p) => p.message)).toEqual([a]);
+		expect(nextPops([], [a, b], state, options(1100, allows))).toEqual([]);
+	});
+
+	it('shows nothing of a sender who is not allowed or whose lookup failed', () => {
+		const state = popsFrom([]);
+		const verdicts: Record<string, boolean | undefined> = { blocked: false, failed: undefined };
+		const allows = (did: string) => verdicts[did];
+		const no = message('blocked');
+		const failed = message('failed');
+		expect(nextPops([], [no, failed], state, options(0, allows))).toEqual([]);
+		expect(nextPops([], [no, failed], state, options(1000, allows))).toEqual([]);
+		expect(state.seen.has(no.uri) && state.seen.has(failed.uri)).toBe(true);
+	});
+
+	it('takes away a shown message whose sender is blocked or muted meanwhile', () => {
+		const state = popsFrom([]);
+		let ok = true;
+		const allows = () => ok;
+		const a = message('a');
+		const pops = nextPops([], [a], state, options(0, allows));
+		expect(pops).toHaveLength(1);
+		ok = false;
+		expect(nextPops(pops, [a], state, options(10, allows))).toEqual([]);
 	});
 
 	it('takes away a message that left the chat (hidden, or its sender banned)', () => {
@@ -83,9 +103,11 @@ describe('nextPops', () => {
 
 describe('keepsPlaying', () => {
 	it('keeps only a live stream that plays', () => {
-		expect(keepsPlaying({ playing: true, live: true, paused: false })).toBe(true);
-		expect(keepsPlaying({ playing: true, live: false, paused: false })).toBe(false);
-		expect(keepsPlaying({ playing: true, live: true, paused: true })).toBe(false);
-		expect(keepsPlaying({ playing: false, live: true, paused: false })).toBe(false);
+		const ok = { playing: true, live: true, paused: false, failed: false };
+		expect(keepsPlaying(ok)).toBe(true);
+		expect(keepsPlaying({ ...ok, live: false })).toBe(false);
+		expect(keepsPlaying({ ...ok, paused: true })).toBe(false);
+		expect(keepsPlaying({ ...ok, playing: false })).toBe(false);
+		expect(keepsPlaying({ ...ok, failed: true })).toBe(false);
 	});
 });

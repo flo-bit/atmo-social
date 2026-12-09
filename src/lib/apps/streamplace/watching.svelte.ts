@@ -98,9 +98,18 @@ export function play(watched: Watched) {
 }
 
 /** Whether a stream left behind keeps playing in the corner. */
-export function keepsPlaying(state: { playing: boolean; live: boolean; paused: boolean }) {
-	return state.playing && state.live && !state.paused;
+export function keepsPlaying(state: {
+	playing: boolean;
+	live: boolean;
+	paused: boolean;
+	failed: boolean;
+}) {
+	return state.playing && state.live && !state.paused && !state.failed;
 }
+
+/** Whether the channel still streams: live, and not ended. Not known yet counts as streaming. */
+export const streaming = (watched: Watched) =>
+	!watched.channel.ended && (watched.channel.live || !watched.channel.settled);
 
 /** The channel page is closing: the stream goes to the corner if it is playing, else stops. */
 export function leave(watched: Watched) {
@@ -108,7 +117,10 @@ export function leave(watched: Watched) {
 	const video = watching.stage?.querySelector('video');
 	// Paused by the viewer. One still starting counts as playing.
 	const paused = !!video && video.paused && video.readyState >= 2;
-	if (!keepsPlaying({ playing: watched.playing, live: watched.channel.live, paused })) end(watched);
+	// The player shows its error: neither engine could play it.
+	const failed = !!watching.stage?.querySelector('[role=alert]');
+	const live = watched.channel.live && !watched.channel.ended;
+	if (!keepsPlaying({ playing: watched.playing, live, paused, failed })) end(watched);
 }
 
 /** Stops the stream: player, socket and chat moderation. */
