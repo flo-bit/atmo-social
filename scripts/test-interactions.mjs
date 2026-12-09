@@ -1200,7 +1200,14 @@ test('a reply is written under its post on a wide screen, and in the dialog on a
 		const row = page.locator('[data-home-view] article', { hasText: 'Post post-2' }).first();
 		await row.getByRole('button', { name: /^Reply/ }).click();
 		const field = row.locator('[data-inline-reply]');
-		await field.getByRole('combobox', { name: 'Post text', exact: true }).fill('Right here');
+		const text = field.getByRole('combobox', { name: 'Post text', exact: true });
+		await text.fill('Right here');
+		// The wheel over the open field scrolls the page.
+		const box = await text.boundingBox();
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		const top = await page.evaluate(() => scrollY);
+		await page.mouse.wheel(0, 300);
+		await page.waitForFunction((top) => scrollY > top + 200, top, { timeout: 3000 });
 		assert.equal(await page.getByRole('dialog').count(), 0);
 		// Writing in the field does not open the post it is under.
 		assert.equal(new URL(page.url()).pathname, '/');
