@@ -569,3 +569,61 @@ test('a mini-app in a video’s description is the small card, unless its author
 		await browser.close();
 	}
 });
+
+/** Follows a link inside the app, as a click on one would. */
+const follow = (page, href) =>
+	page.evaluate((href) => {
+		const link = Object.assign(document.createElement('a'), { href });
+		document.body.append(link);
+		link.click();
+		link.remove();
+	}, href);
+
+for (const mobile of [false, true]) {
+	test(`a stream left playing goes on in the corner (${mobile ? 'phone' : 'desktop'})`, async () => {
+		const { browser, page, state, errors } = await channel({ mobile });
+		try {
+			const mini = page.locator('[data-mini-player]');
+			await page.locator('[data-channel-player] video').waitFor();
+			await page.evaluate(() => (document.querySelector('video').dataset.mark = 'kept'));
+			assert.equal(await mini.isHidden(), true, 'not on the stream’s own page');
+			const before = state.sockets;
+			await follow(page, '/profile/carol.test');
+			await mini.waitFor();
+			// The same player, moved: not a new one.
+			assert.equal(await mini.locator('video').getAttribute('data-mark'), 'kept');
+			// Chat that comes now shows over it, after its sender's check; a blocked one never.
+			const hi = chatMessage(carol, 'hello from carol');
+			const no = chatMessage(blocked, 'from a blocked account');
+			await say(page, state, no, hi);
+			await mini.locator(`[data-pop="${hi.uri}"]`).getByText('hello from carol').waitFor();
+			assert.equal(await mini.locator(`[data-pop="${no.uri}"]`).count(), 0);
+			if (process.env.SCREENSHOTS)
+				await page.screenshot({
+					path: `${process.env.SCREENSHOTS}/mini-player-${mobile ? 'phone' : 'desktop'}.png`
+				});
+			await mini.locator(`[data-pop="${hi.uri}"]`).waitFor({ state: 'detached', timeout: 8000 });
+			if (mobile) {
+				// Above the bottom bar.
+				const box = await mini.boundingBox();
+				const bar = await page.getByRole('navigation', { name: 'Navigation' }).boundingBox();
+				assert.ok(box.y + box.height <= bar.y, `the player ends at ${box.y + box.height}`);
+			}
+			// Back to the stream: the page takes the player over, on the same socket.
+			await mini.locator('> a').click();
+			await page.waitForURL(/\/profile\/streamer\.test\/live$/);
+			await page.locator('[data-channel-player] video[data-mark="kept"]').waitFor();
+			assert.equal(await mini.isHidden(), true);
+			assert.equal(state.sockets, before);
+			// Closed: nothing plays and the socket goes.
+			await follow(page, '/profile/carol.test');
+			await mini.waitFor();
+			await mini.getByRole('button', { name: 'Close' }).click();
+			await mini.waitFor({ state: 'hidden' });
+			assert.equal(await page.locator('video').count(), 0);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+}

@@ -7,11 +7,8 @@
 	import {
 		Channel,
 		StreamChat,
-		StreamPlayer,
 		activityName,
-		blobImage,
 		formatCount,
-		liveThumbnail,
 		streamLinkEmbed,
 		type LivestreamView
 	} from '@atmo-dev/kit/streamplace';
@@ -22,8 +19,8 @@
 	import { moderateChat } from './chat-moderation.js';
 	import { channelHeight, keyboardOpen } from './fit.js';
 	import { channelHref } from './links.js';
-	import { claimPlayback } from './playback.js';
-	import PlayCover from './PlayCover.svelte';
+	import Stage from './Stage.svelte';
+	import { leave, slot, watch } from './watching.svelte.js';
 
 	let {
 		did,
@@ -39,9 +36,21 @@
 		stream: LivestreamView | null;
 	} = $props();
 
+	// The channel and its player go on in the corner when this page is left while the stream
+	// plays (`watching.svelte.ts`); coming back here takes them over again.
 	// svelte-ignore state_referenced_locally
-	const channel = new Channel(did, { livestream: stream, live: initial, write: chatWriter });
-	const chatModeration = moderateChat(channel);
+	const watched = watch(
+		did,
+		profile,
+		() => {
+			const channel = new Channel(did, { livestream: stream, live: initial, write: chatWriter });
+			return { channel, chat: moderateChat(channel) };
+		},
+		session.did,
+		Stage
+	);
+	const channel = watched.channel;
+	const chatModeration = watched.chat;
 	// Links in chat look as they do in posts; channel links open here. A mini-app is a small
 	// card under the message, which goes by the sender as the chat's moderation checked them.
 	const embeds = [
@@ -49,26 +58,11 @@
 		streamLinkEmbed({ href: channelHref }),
 		...appLinkEmbeds.filter((embed) => !['streamplace', 'tile'].includes(embed.id))
 	];
-	$effect(() => {
-		void channel.authors.size;
-		chatModeration.update();
-	});
 
-	let playing = $state(true);
-	let volume = $state(1);
-	let muted = $state(false);
 	let previews = $state(true);
 	let times = $state(false);
 
-	onMount(() => {
-		channel.connect();
-		const release = claimPlayback(() => (playing = false));
-		return () => {
-			release();
-			chatModeration.stop();
-			channel.close();
-		};
-	});
+	onMount(() => () => leave(watched));
 
 	// On a phone the page is as tall as what can be seen of the window, so the message box is
 	// always in view: above the home indicator, and above the keyboard when that is open. The
@@ -121,11 +115,6 @@
 	let name = $derived(profile.displayName?.trim() || profile.handle);
 	let viewer = $derived(session.did ? chatViewer() : null);
 	let activity = $derived(activityName(record?.activity));
-	let poster = $derived(
-		channel.live
-			? liveThumbnail(did)
-			: (blobImage(did, record?.thumb, 'feed_fullsize') ?? undefined)
-	);
 </script>
 
 <div
@@ -143,31 +132,8 @@
 				? 'min-h-0 flex-1'
 				: 'aspect-video'}"
 			data-channel-player
-		>
-			{#if playing}
-				<StreamPlayer
-					user={did}
-					live={channel.live}
-					renditions={channel.renditions}
-					{poster}
-					title={record?.title}
-					bind:volume
-					bind:muted
-				>
-					{#snippet offline()}
-						<div class="grid h-full place-items-center p-6 text-center">
-							<p class="text-sm text-white/80">{name} is offline</p>
-						</div>
-					{/snippet}
-				</StreamPlayer>
-			{:else}
-				<PlayCover
-					{poster}
-					label="Play {record?.title ?? 'stream'}"
-					onplay={() => (playing = true)}
-				/>
-			{/if}
-		</div>
+			{@attach slot}
+		></div>
 		<!-- With the keyboard open there is little room: the chat gets the title's. -->
 		<div class="flex items-start gap-3 px-4 py-3 {keyboard ? 'hidden' : ''}">
 			<UserAvatar {profile} size={40} />

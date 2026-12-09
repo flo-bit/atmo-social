@@ -48,6 +48,7 @@
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
+	import MiniPlayer from '#lib/apps/streamplace/MiniPlayer.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
 	import { keyboardShortcuts, pasteToOpen } from '#lib/shortcuts.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -562,6 +563,8 @@
 	{#if Composer}<Composer />{/if}
 	<Reporter />
 {/if}
+<!-- A stream left playing goes on in a corner; in a conversation, clear of its message box. -->
+<MiniPlayer top={immersive} />
 <ProfileHoverCard />
 <Shortcuts />
 <Toaster />
