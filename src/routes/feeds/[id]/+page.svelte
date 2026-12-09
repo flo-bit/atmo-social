@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import { page } from '$app/state';
 	import { Icon, IconButton } from '@atmo-dev/kit';
 	import { List, Plus, Rss, Search, User, Users, X } from '@sketchyicons/svelte';
@@ -113,7 +114,11 @@
 			{@const label = sourceLabel(source, names).replace(/^a (feed|list)$/, '…')}
 			<li class="flex items-center gap-3 border-b line py-2.5 pr-2 pl-4">
 				{#if meta?.avatar}
-					<img src={meta.avatar} alt="" class="size-9 shrink-0 rounded-lg object-cover" />
+					<img
+						src={avatarThumb(meta.avatar)}
+						alt=""
+						class="size-9 shrink-0 rounded-lg object-cover"
+					/>
 				{:else}
 					<span class="grid size-9 shrink-0 place-items-center rounded-lg recess muted">
 						<Icon img={iconOf(source)} size={18} />

@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import type { Snippet } from 'svelte';
 	import { DropdownMenu } from 'bits-ui';
 	import { Button, Icon } from '@atmo-dev/kit';
@@ -63,7 +64,11 @@
 								: ''}"
 						>
 							{#if item.image}
-								<img src={item.image} alt="" class="size-6 shrink-0 rounded-md object-cover" />
+								<img
+									src={avatarThumb(item.image)}
+									alt=""
+									class="size-6 shrink-0 rounded-md object-cover"
+								/>
 							{:else if item.icon}
 								<span
 									class="grid size-6 shrink-0 place-items-center {item.destructive ? '' : 'muted'}"

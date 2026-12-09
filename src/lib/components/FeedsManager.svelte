@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { Button, Icon, IconButton, Input, Subheading } from '@atmo-dev/kit';
 	import {
@@ -97,7 +98,11 @@
 				<li class="flex items-center gap-2 border-b line py-2 pr-2 pl-4">
 					<a href={meta.href} class="flex min-w-0 flex-1 items-center gap-3">
 						{#if meta.avatar}
-							<img src={meta.avatar} alt="" class="size-9 shrink-0 rounded-lg object-cover" />
+							<img
+								src={avatarThumb(meta.avatar)}
+								alt=""
+								class="size-9 shrink-0 rounded-lg object-cover"
+							/>
 						{:else}
 							<span class="grid size-9 shrink-0 place-items-center rounded-lg recess muted">
 								<Icon

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import { Avatar } from '@atmo-dev/kit';
 	import { profileUi } from '#lib/moderation.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -26,8 +27,13 @@
 		aria-label="{name}'s profile"
 		class="block shrink-0 rounded-full {className}"
 	>
-		<Avatar {name} src={hidden ? undefined : profile.avatar} {size} />
+		<Avatar {name} src={hidden ? undefined : avatarThumb(profile.avatar)} {size} />
 	</a>
 {:else}
-	<Avatar {name} src={hidden ? undefined : profile.avatar} {size} class="shrink-0 {className}" />
+	<Avatar
+		{name}
+		src={hidden ? undefined : avatarThumb(profile.avatar)}
+		{size}
+		class="shrink-0 {className}"
+	/>
 {/if}

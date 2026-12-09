@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import { Icon } from '@atmo-dev/kit';
 	import { List, Rss, ShieldCheck, Users } from '@sketchyicons/svelte';
 	import { recordHref } from '#lib/util/uri.js';
@@ -34,7 +35,7 @@
 		class="flex items-center gap-3 rounded-ui border line p-3 hover:recess"
 	>
 		{#if image}
-			<img src={image} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
+			<img src={avatarThumb(image)} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
 		{:else}
 			<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
 				<Icon img={kind.icon} size={20} />

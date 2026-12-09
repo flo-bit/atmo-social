@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb, thumbSearch } from '#lib/util/avatar.js';
 	import './layout.css';
 	import { onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -81,7 +82,7 @@
 	// Links shown as what they point to are this app's cards wherever Kit draws text.
 	setLinkEmbeds({ embeds: appLinkEmbeds });
 	const small = new MediaQuery('(width < 40rem)', false);
-	const searchActors = createActorSearch();
+	const searchActors = thumbSearch(createActorSearch());
 
 	onMount(() => {
 		session.start();
@@ -402,11 +403,11 @@
 		<AccountMenu
 			name={session.profile.displayName || session.profile.handle}
 			handle={session.profile.handle}
-			avatar={session.profile.avatar}
+			avatar={avatarThumb(session.profile.avatar)}
 			profileHref={own}
 			{expanded}
 			onprofile={close}
-			accounts={session.accounts}
+			accounts={session.accounts.map((a) => ({ ...a, avatar: avatarThumb(a.avatar) }))}
 			onswitch={(did) => {
 				close();
 				void session.switchTo(did);

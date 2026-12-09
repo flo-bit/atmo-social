@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { thumbSearch } from '#lib/util/avatar.js';
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import {
 		PostComposer,
@@ -22,7 +23,7 @@
 		onclose: () => void;
 	} = $props();
 
-	const searchActors = createActorSearch();
+	const searchActors = thumbSearch(createActorSearch());
 	const initial = settings.languages.length ? [...settings.languages] : [browserLanguage()];
 	let languages = $state(initial);
 	let allowQuotes = $state(interactionDefaults().quotes);

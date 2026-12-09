@@ -11,6 +11,7 @@ import {
 } from '@atmo-dev/kit/streamplace-data';
 import { createRecord, deleteRecord } from '#lib/actions.js';
 import { get } from '#lib/api.js';
+import { avatarThumb } from '#lib/util/avatar.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { profileState } from '#lib/state/shadow.svelte.js';
@@ -77,7 +78,7 @@ export async function moderate<T extends { author: { did: string } }>(
 					did: profile.did,
 					handle: profile.handle,
 					displayName: profile.displayName,
-					avatar: profile.avatar
+					avatar: avatarThumb(profile.avatar)
 				}
 			: item.author;
 		return [{ ...item, author, verdict }];
@@ -158,6 +159,6 @@ export function chatViewer(): Viewer | null {
 		did: profile.did,
 		handle: profile.handle,
 		displayName: profile.displayName,
-		avatar: profile.avatar
+		avatar: avatarThumb(profile.avatar)
 	};
 }

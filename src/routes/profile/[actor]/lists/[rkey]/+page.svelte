@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import type { AppBskyGraphDefs } from '@atcute/bluesky';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -156,7 +157,11 @@
 	<section class="border-b line px-4 py-4" aria-label="About this list">
 		<div class="flex items-center gap-3">
 			{#if list.avatar}
-				<img src={list.avatar} alt="" class="size-14 shrink-0 rounded-xl object-cover" />
+				<img
+					src={avatarThumb(list.avatar)}
+					alt=""
+					class="size-14 shrink-0 rounded-xl object-cover"
+				/>
 			{:else}
 				<span class="grid size-14 shrink-0 place-items-center rounded-xl recess muted">
 					<Icon img={List} size={26} />

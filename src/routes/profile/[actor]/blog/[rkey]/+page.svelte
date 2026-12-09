@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import { page } from '$app/state';
 	import { Avatar, Button } from '@atmo-dev/kit';
 	import { ArticleView, PublicationIcon, imageCid } from '@atmo-dev/kit/articles';
@@ -143,7 +144,7 @@
 						href={profileHref(handle)}
 						class="inline-flex min-w-0 items-center gap-2 rounded-sm font-medium hover:underline"
 					>
-						<Avatar name={handle} src={author?.avatar} size={24} />
+						<Avatar name={handle} src={avatarThumb(author?.avatar)} size={24} />
 						<span class="truncate">{author?.displayName || handle}</span>
 					</a>
 				</span>

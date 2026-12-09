@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import type { AppBskyGraphDefs } from '@atcute/bluesky';
 	import { Icon } from '@atmo-dev/kit';
 	import { List, Users } from '@sketchyicons/svelte';
@@ -34,7 +35,7 @@
 
 <a href={recordHref(uri, creator)} class="flex gap-3 border-b line px-4 py-3 hover:recess">
 	{#if list?.avatar}
-		<img src={list.avatar} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
+		<img src={avatarThumb(list.avatar)} alt="" class="size-10 shrink-0 rounded-lg object-cover" />
 	{:else}
 		<span class="grid size-10 shrink-0 place-items-center rounded-lg recess muted">
 			<Icon img={pack ? Users : List} size={20} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb } from '#lib/util/avatar.js';
 	import { page } from '$app/state';
 	import { Button, Icon, IconButton } from '@atmo-dev/kit';
 	import { Heart, Pin, Plus, Rss, Share } from '@sketchyicons/svelte';
@@ -74,7 +75,11 @@
 	<section class="border-b line px-4 py-4" aria-label="About this feed">
 		<div class="flex items-center gap-3">
 			{#if view.avatar}
-				<img src={view.avatar} alt="" class="size-14 shrink-0 rounded-xl object-cover" />
+				<img
+					src={avatarThumb(view.avatar)}
+					alt=""
+					class="size-14 shrink-0 rounded-xl object-cover"
+				/>
 			{:else}
 				<span class="grid size-14 shrink-0 place-items-center rounded-xl recess muted">
 					<Icon img={Rss} size={26} />

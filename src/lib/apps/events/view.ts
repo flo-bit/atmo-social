@@ -11,6 +11,7 @@ import {
 import { parseRichText, richTextToPlainText } from '@atmo-dev/kit/richtext';
 import { createRecord, deleteRecord, putRecord } from '#lib/actions.js';
 import { get, resolveDid } from '#lib/api.js';
+import { avatarThumb } from '#lib/util/avatar.js';
 import { uploadBlob, withoutMetadata } from '#lib/compose.js';
 import { session } from '#lib/state/session.svelte.js';
 import {
@@ -238,7 +239,7 @@ export function withOwnAnswer(data: EventViewData): EventViewData {
 			data.attendees,
 			{
 				did: session.did,
-				avatar: profile?.avatar,
+				avatar: avatarThumb(profile?.avatar),
 				name: profile?.displayName || profile?.handle || session.did,
 				handle: profile?.handle,
 				url: `/profile/${encodeURIComponent(profile?.handle || session.did)}`
@@ -272,7 +273,7 @@ export const eventViewer = (): EditorViewer => ({
 	did: session.did,
 	handle: session.profile?.handle,
 	displayName: session.profile?.displayName,
-	avatar: session.profile?.avatar
+	avatar: avatarThumb(session.profile?.avatar)
 });
 
 /** Writes go to the signed-in account's repository; events are edited on atmo.rsvp. */

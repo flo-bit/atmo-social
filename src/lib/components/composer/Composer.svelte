@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarThumb, thumbSearch } from '#lib/util/avatar.js';
 	import {
 		PostComposerDialog,
 		blueskyGifSearch,
@@ -20,7 +21,7 @@
 	import QuoteCard from '../post/QuoteCard.svelte';
 
 	// Kit's composer, wired to this app's account, publishing and drafts.
-	const searchActors = createActorSearch();
+	const searchActors = thumbSearch(createActorSearch());
 	let dialog = $state<PostComposerDialog>();
 	let quote = $state.raw<typeof composer.quote>();
 	let languages = $state<string[]>([]);
@@ -171,7 +172,7 @@
 	bind:replyRules
 	bind:allowQuotes
 	author={session.profile
-		? { name: displayName(session.profile), avatar: session.profile.avatar }
+		? { name: displayName(session.profile), avatar: avatarThumb(session.profile.avatar) }
 		: undefined}
 	replyTo={composer.replyTo && {
 		name: displayName(composer.replyTo.author),
