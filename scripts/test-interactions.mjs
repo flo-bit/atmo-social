@@ -2340,3 +2340,31 @@ test('your events: the next ones first, a cancelled one marked, and Past set apa
 		await browser.close();
 	}
 });
+
+test('a dialog opened from a menu takes the focus, and closing it lets the page scroll again', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const row = page.locator('[data-home-view] article', { hasText: 'Post post-2' }).first();
+		await row.getByRole('button', { name: 'More' }).click();
+		await page.getByRole('menuitem', { name: 'Report post' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.waitFor();
+		assert.equal(await page.getByRole('menu').count(), 0);
+		assert.ok(await dialog.evaluate((node) => node.contains(document.activeElement)));
+		await page.keyboard.press('Escape');
+		await dialog.waitFor({ state: 'detached' });
+		await page.waitForFunction(
+			() =>
+				getComputedStyle(document.body).overflow !== 'hidden' &&
+				!document.body.hasAttribute('data-scroll-locked') &&
+				getComputedStyle(document.body).pointerEvents !== 'none'
+		);
+		const top = await page.evaluate(() => scrollY);
+		await page.mouse.move(600, 450);
+		await page.mouse.wheel(0, 400);
+		await page.waitForFunction((top) => scrollY > top + 200, top, { timeout: 3000 });
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
