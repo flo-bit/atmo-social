@@ -87,5 +87,5 @@
 		"onnxruntime-web": "1.31.1",
 		"svelte-maplibre-gl": "^2.3.0"
 	},
-	"packageManager": "pnpm@12.18.0"
+	"packageManager": "pnpm@12.28.0"
 }
