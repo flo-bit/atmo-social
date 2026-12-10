@@ -49,6 +49,7 @@
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
+	import RpgActors from '#lib/rpg/RpgActors.svelte';
 	import MiniPlayer from '#lib/apps/streamplace/MiniPlayer.svelte';
 	import { navigateOnIntent, warmUp } from '#lib/prefetch.js';
 	import { keyboardShortcuts, pasteToOpen } from '#lib/shortcuts.js';
@@ -345,6 +346,13 @@
 		/^\/profile\/[^/]+\/((event|blog|app)\/[^/]+|live|video\/[^/]+)\/?$/.test(path) ||
 			(PAGES_ENABLED && /^\/pages\/[^/]+\/?$/.test(path))
 	);
+	// Whose profile is open, for their rpg.actor character to join the reader's.
+	let visitor = $derived.by(() => {
+		const actor = /^\/profile\/([^/]+)/.exec(path)?.[1];
+		if (!settings.rpgVisitor || !actor) return undefined;
+		const name = decodeURIComponent(actor);
+		return name === session.did || name === session.profile?.handle ? undefined : name;
+	});
 	// The video page shows three or four cards side by side.
 	let wider = $derived(/^\/live\/?$/.test(path));
 	$effect(() => {
@@ -571,6 +579,9 @@
 {/if}
 <!-- A stream left playing goes on in a corner; in a conversation, clear of its message box. -->
 <MiniPlayer top={immersive} />
+{#if settings.rpgActor && session.did && !immersive && !bare}
+	<RpgActors me={session.did} {visitor} lift={small.current && !chrome.hidden ? '62px' : '0px'} />
+{/if}
 <ProfileHoverCard />
 <Shortcuts />
 <Toaster />

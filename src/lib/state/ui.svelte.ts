@@ -272,6 +272,10 @@ export type LocalSettings = {
 	 * into view. Off until chosen: the first one downloads about 25 MB.
 	 */
 	parallax: ParallaxMode;
+	/** The reader's rpg.actor character walks along the bottom of the window. */
+	rpgActor: boolean;
+	/** On a profile with a character of its own, that one joins in. */
+	rpgVisitor: boolean;
 };
 const SETTINGS_KEY = 'atmo-social:settings';
 const settingDefaults: LocalSettings = {
@@ -283,7 +287,9 @@ const settingDefaults: LocalSettings = {
 	showLabels: false,
 	threadView: 'tree',
 	appsOff: [],
-	parallax: 'off'
+	parallax: 'off',
+	rpgActor: true,
+	rpgVisitor: true
 };
 function readSettings(): LocalSettings {
 	try {

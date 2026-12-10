@@ -85,6 +85,19 @@
 		checked={settings.hidePostLines}
 		onchange={(hidePostLines) => saveSettings({ hidePostLines })}
 	/>
+	<SettingToggle
+		label="RPG character"
+		description="Your rpg.actor character walks along the bottom of the screen."
+		checked={settings.rpgActor}
+		onchange={(rpgActor) => saveSettings({ rpgActor })}
+	/>
+	<SettingToggle
+		label="Meet other characters"
+		description="On profiles with a character, theirs joins yours."
+		checked={settings.rpgVisitor}
+		disabled={!settings.rpgActor}
+		onchange={(rpgVisitor) => saveSettings({ rpgVisitor })}
+	/>
 	{#if sidebar.current}
 		<SettingToggle
 			label="Minimal UI"
