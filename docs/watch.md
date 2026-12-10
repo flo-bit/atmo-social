@@ -6,46 +6,97 @@ the cards and helpers are Kit's (`@atmo-dev/kit/watch`, `@atmo-dev/kit/watch-dat
 
 Everything is read in the browser from atmo.watch's public index
 (`https://atmo.watch/xrpc/<method>`, `api.ts`). The index also holds Popfeed's music, book and
-game records, and seasons and episodes; only `movie` and `tv_show` are kept, and a title with
-neither a name nor a poster is left out. A title whose record has no poster (some of Popfeed's
-own records hold only the TMDB id) shows Kit's placeholder: atmo.watch looks those up on TMDB on
-its server, which a browser here cannot.
+game records, and seasons and episodes; only `movie` and `tv_show` are kept. A title with
+neither a name nor a poster is left out, and so is a review without a title: some of Popfeed's
+own records hold only the TMDB id, and atmo.watch looks those up on TMDB on its server, which a
+browser here cannot. A title that has a name but no poster shows Kit's placeholder.
 
-- **Profile** (`WatchProfile.svelte`), offered where the account has reviews or list items:
-  - the favourite four on top: the first items of its `favorites` list, in the list's own order
-    (`watch.atmo.list.listRecords`, and `watch.atmo.listItem.listRecords` when the index cut
-    the list short);
+The index's answers are not trusted: Popfeed's records are indexed as their authors wrote them.
+Every field is checked before it is used, each row is read on its own (a malformed one is left
+out, not the page), rows about anyone not asked about are left out, and an answer that is not
+one (an error, or the wrong shape) is "atmo.watch is unavailable". Only a failure to connect
+says "Network error".
+
+- **Profile** (`WatchProfile.svelte`), offered where the account has reviews or list items. That
+  includes people who log only books, music or games, who then see three empty lists: asking the
+  index first would tell atmo.watch about every profile opened.
+  - The favourite four on top: the first titles of its `favorites` list, in the list's own order
+    (`watch.atmo.list.listRecords`, and `watch.atmo.listItem.listRecords` with `actor` when the
+    index cut the list short). The index joins items to a list by the list's address alone, and
+    anyone can write an item that names someone else's list, so only the account's own items
+    count, and a title on the list twice counts once.
   - Watched: one poster per title, latest first, with the account's stars
-    (`watch.atmo.review.getProfileFilms`);
-  - Reviews: its written reviews (`watch.atmo.review.listWrittenRecords` with `actor`);
+    (`watch.atmo.review.getProfileFilms`).
+  - Reviews: its written reviews (`watch.atmo.review.listWrittenRecords` with `actor`).
   - Watchlist (`watch.atmo.listItem.getProfileWatchlist`).
 
   Each list goes on page by page with the index's cursor. Diary, Liked and Lists stay on
   atmo.watch.
 
 - **Movies & TV** (`/watch`): signed in, "New from friends" (`watch.atmo.review.listActivity`,
-  the newest twelve) and "Reviews from friends" (`watch.atmo.review.listWrittenByActors`), for
-  the accounts the reader follows; signed out, everyone's recent reviews
-  (`watch.atmo.review.listWrittenRecords`). The follows come from the copy of the reader's
-  repository (`repoRecords`, the newest 2,500, as many as the index takes). The index takes them
-  in the address, so they go in batches of 200, four requests at a time. For activity each batch
-  gives its newest and the newest of all are kept; reviews are merged newest first across the
-  batches, each going on with its own cursor (`Merged`), so the order holds from page to page.
-- **Review links** (`index.ts`, `embed.ts`): a link to a review on atmo.watch or Popfeed, or a
-  line that is a review's at-URI, is Kit's review card, which opens the review on atmo.watch.
-  Links to a title, a list or a profile stay link cards. Nothing is asked for until the card is
-  near the screen. The review is read from the index only, never from its author's server,
-  which could see everyone the link was shown to.
+  the newest twelve, two at most for one person) and "Reviews from friends"
+  (`watch.atmo.review.listWrittenByActors`), for the accounts the reader follows; signed out,
+  everyone's recent reviews (`watch.atmo.review.listWrittenRecords`).
+  - The follows come from the copy of the reader's repository (`repoRecords`, the newest 2,500,
+    as many as the index takes). The copy is read once a session, so someone followed since
+    then shows up after a reload.
+  - The index takes the follows in the address, so they go in batches of 200, four requests at
+    a time for each of the two lists: up to eight at once.
+  - For activity each batch gives its newest and the newest of all are kept. It is kept for five
+    minutes; pulling the page down asks again.
+  - Reviews are merged newest first across the batches, each going on with its own cursor
+    (`Merged`), so the order holds from page to page. They are ordered by when the index took
+    them in, not when they were written: a friend's import (atmo.watch has a Letterboxd
+    importer) or an edit puts old reviews on top, with their old dates.
+- **Lists of reviews** are read through `Merged`: friends' reviews a batch to a list, and a
+  profile's or everyone's reviews as two lists, films and shows, which the index picks out by
+  `creativeWorkType`. A list that gave nothing to show (only books, say) is not asked again
+  while what it may still hold is older than what can be handed out, and one page asks its
+  lists three times at most; the next page goes on from there. A page that failed gives the
+  same reviews when tried again, and a refresh that failed leaves the list on screen to go on.
+- **Review links** (`index.ts`, `embed.ts`, `ReviewEmbed.svelte`): a link to a review on
+  atmo.watch or Popfeed, or a line that is a review's at-URI, is Kit's review card, which opens
+  the review on atmo.watch. Links to a title, a list or a profile stay link cards. Nothing is
+  asked for until the card is near the screen. The review is read from the index only, never
+  from its author's server, which could see everyone the link was shown to. A review the index
+  does not have yet is asked for again after a minute.
 - **Moderation** (`moderation.ts`): the authors of reviews and friends' activity are looked up
   for the reader on the app view (`getProfiles`), and their account's verdict is the one streams
-  use (`streamVerdict`). Lists and cards leave out blocked, blocking and muted accounts, accounts
-  hidden or labelled by moderators, and accounts whose pictures the reader's settings cover: a
-  card has no warning to show them behind. A list whose authors could not be looked up shows the
-  error, not the reviews. A review that labels itself is left out too. On a profile hidden by
-  moderators, or blocked, the section is a notice; on any other the account's own lists are
-  shown, without a covered picture. A review link is looked up the same way first, so a blocked
-  or muted author's review is never asked for, and the link stays a link.
+  use (`streamVerdict`).
+  - Lists and cards leave out blocked, blocking and muted accounts, accounts hidden or labelled
+    by moderators, and accounts whose pictures the reader's settings cover: a card has no
+    warning to show them behind. A list whose authors could not be looked up shows the error,
+    not the reviews.
+  - A review that labels itself is left out. The grids (friends' activity, Watched, Watchlist,
+    favourites) cannot tell: the index's rows for them carry no labels, so such a review's poster
+    and stars still show there.
+  - On a profile hidden by moderators, or blocked, the section is a notice, and when the
+    account's moderation cannot be worked out it is "Could not load this". On a muted or
+    covered account's own profile its lists are shown without the pictures it chose: posters
+    stored in its repository become placeholders, TMDB's stay.
+  - A review card looks its author up first, as Blog's cards do (`authorQuery`), so a blocked or
+    muted author's review is never asked for, and the link stays a link. A block or mute made
+    while the card is on screen turns it back into the link at once.
 - **Changes** happen on atmo.watch: nothing is written from here. Cards lead there (titles,
   reviews), the reader's own favourites have an Edit link to their atmo.watch profile, and their
   own empty lists a link to atmo.watch. Reviews show how many likes they have, with nothing to
   press.
+
+**What is requested, and from whom.**
+
+- atmo.watch learns the reader's address and:
+  - on `/watch`, the accounts they follow (a follow list is close to unique, so this says who
+    the reader is), on each visit; the follows travel in the address, so they end up in its
+    access logs;
+  - the DID of each profile whose Movies & TV section is opened;
+  - each review linked in a post that comes near the screen, with the app switched off too, as
+    for every app's links.
+- image.tmdb.org serves the posters given as a TMDB address, and learns the reader's address and
+  `Referer: https://atmo.social/`.
+- Hosts the app contacts anyway: Bluesky's image CDN (posters stored in records, avatars), the
+  app view (authors and their moderation), and the Hubble mirror or the reader's own server for
+  the follows.
+
+`pnpm test:watch` runs the app in a browser against `pnpm dev` with every request mocked: the
+profile and its states, `/watch` signed in (batches of 200) and out, review cards and their
+moderation, a warned profile's pictures, and Settings → Apps.
