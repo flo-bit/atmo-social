@@ -2,7 +2,8 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Icon } from '@atmo-dev/kit';
 	import { blobImage, formatCount } from '@atmo-dev/kit/streamplace-data';
-	import { Play } from '@sketchyicons/svelte';
+	import { PublicationIcon } from '@atmo-dev/kit/articles';
+	import { BookOpen, CalendarDays, Images as ImagesIcon, Play } from '@sketchyicons/svelte';
 	import { imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf, publicationHref, readerHref } from '#lib/apps/blog/links.js';
 	import { opensHere } from '#lib/apps/blog/records.js';
@@ -36,6 +37,24 @@
 	let muted = $state(false);
 
 	let actor = $derived(actorId(item.author));
+	let goingFriends = $derived(item.kind === 'event' ? (item.goingFriends ?? []) : []);
+	let lead = $derived(goingFriends[0] ?? item.author);
+	let verb = $derived.by(() => {
+		switch (item.kind) {
+			case 'blog':
+				return 'wrote:';
+			case 'event':
+				if (goingFriends.length > 1) {
+					const rest = goingFriends.length - 1;
+					return `and ${rest} ${rest === 1 ? 'other' : 'others'} are going to:`;
+				}
+				return goingFriends.length ? 'is going to:' : 'is hosting:';
+			case 'grain':
+				return 'shared a photo gallery:';
+			case 'livestream':
+				return 'is streaming live:';
+		}
+	});
 	let blogHere = $derived(
 		item.kind === 'blog' && opensHere(item.post, blogSettings.open, item.inline)
 	);
@@ -67,15 +86,11 @@
 	let provenance = $derived.by((): { label: string; href: string; external: boolean } => {
 		switch (item.kind) {
 			case 'blog':
-				return {
-					label: item.post.publicationName || 'Blog',
-					href: item.post.publication ? publicationHref(actor, item.post.publication) : '/blog',
-					external: false
-				};
+				return { label: 'Article', href: '/blog', external: false };
 			case 'event':
 				return { label: 'Event', href: '/events', external: false };
 			case 'grain':
-				return { label: 'Photos', href: item.gallery.url, external: true };
+				return { label: 'Grain ↗', href: item.gallery.url, external: true };
 			case 'livestream':
 				return { label: 'Live', href: channelHref(actor), external: false };
 		}
@@ -192,9 +207,9 @@
 	data-atmosphere-uri={item.uri}
 	data-prefetch={inAppHref}
 	{@attach retainRowLayout}
-	onpointerenter={() => seedProfile(item.author)}
-	onfocusin={() => seedProfile(item.author)}
-	ontouchstart={() => seedProfile(item.author)}
+	onpointerenter={() => seedProfile(lead)}
+	onfocusin={() => seedProfile(lead)}
+	ontouchstart={() => seedProfile(lead)}
 	onmousedown={press}
 	onclick={open}
 	onkeydown={key}
@@ -202,16 +217,35 @@
 	<div class="flex gap-3">
 		<div class="flex shrink-0 flex-col items-center">
 			<div class="h-3 w-0.5"></div>
-			<UserAvatar profile={item.author} />
+			<UserAvatar profile={lead} />
 		</div>
 
 		<div class="min-w-0 flex-1 pt-3 pb-3">
-			<div class="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-snug">
-				<a href={profileHref(item.author)} class="min-w-0 truncate hover-action">
-					<span class="font-semibold">{displayName(item.author)}</span>
-					<span class="muted">@{item.author.handle}</span>
-				</a>
-				{#if timestamp}
+			<div
+				data-atmosphere-activity
+				class="flex min-w-0 items-center gap-1.5 text-[15px] leading-snug"
+			>
+				{#if item.kind === 'livestream'}
+					<span class="grid size-[15px] shrink-0 place-items-center" aria-hidden="true">
+						<span class="size-2 animate-pulse rounded-full bg-accent-500"></span>
+					</span>
+				{:else}
+					<span class="shrink-0 muted" aria-hidden="true">
+						<Icon
+							img={item.kind === 'blog'
+								? BookOpen
+								: item.kind === 'event'
+									? CalendarDays
+									: ImagesIcon}
+							size={15}
+						/>
+					</span>
+				{/if}
+				<span class="min-w-0 truncate">
+					<a href={profileHref(lead)} class="font-semibold hover-action">{displayName(lead)}</a>
+					<span class="muted" data-atmosphere-verb>{verb}</span>
+				</span>
+				{#if timestamp && item.kind !== 'livestream'}
 					<span class="muted" aria-hidden="true">·</span>
 					<a
 						href={primaryLink.href}
@@ -253,24 +287,46 @@
 
 			{#if !gated}
 				{#if item.kind === 'blog'}
-					<div class="mt-1.5 flex items-start gap-3">
+					<div
+						data-atmosphere-card
+						class="group/card mt-2 flex items-start gap-3 overflow-hidden rounded-ui border line p-3"
+					>
 						<div class="min-w-0 flex-1">
+							{#if item.post.publicationName}
+								<a
+									href={item.post.publication
+										? publicationHref(actor, item.post.publication)
+										: '/blog'}
+									class="flex w-fit max-w-full items-center gap-1.5 text-xs font-medium hover-action muted"
+								>
+									{#if !hideBlogCover}
+										<PublicationIcon
+											name={item.post.publicationName}
+											src={item.post.publicationIcon
+												? imageUrl(item.post.did, item.post.publicationIcon, 'icon')
+												: undefined}
+											size={16}
+										/>
+									{/if}
+									<span class="truncate">{item.post.publicationName}</span>
+								</a>
+							{/if}
 							<a
 								href={primaryLink.href}
 								target={primaryLink.external ? '_blank' : undefined}
 								rel={primaryLink.external ? 'noopener noreferrer' : undefined}
 								data-sveltekit-preload-code={blogHere ? 'hover' : undefined}
-								class="block text-[16px] leading-snug font-semibold text-balance hover-action"
+								class="mt-1 block text-[16px] leading-snug font-semibold text-balance group-hover/card:action"
 							>
 								{item.post.title}
 							</a>
 							{#if item.post.description}
-								<p class="mt-1 line-clamp-2 text-[15px] leading-snug muted">
+								<p class="mt-1 line-clamp-2 text-sm leading-snug muted">
 									{item.post.description}
 								</p>
 							{/if}
 							{#if !blogHere}
-								<p class="mt-1 truncate text-xs muted">{hostOf(item.post.url)} ↗</p>
+								<p class="mt-1.5 truncate text-xs muted">{hostOf(item.post.url)} ↗</p>
 							{/if}
 						</div>
 						{#if item.post.cover && !hideBlogCover}
@@ -300,37 +356,46 @@
 						</EventEmbed>
 					</div>
 				{:else if item.kind === 'grain'}
-					{#if item.gallery.title && item.gallery.title !== 'Untitled'}
-						<p class="mt-1 text-[15px] leading-snug font-semibold">{item.gallery.title}</p>
-					{/if}
-					{#if item.gallery.description}
-						<p class="mt-0.5 line-clamp-2 text-[15px] leading-snug muted">
-							{item.gallery.description}
-						</p>
-					{/if}
-					<p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs muted">
-						{#if item.gallery.place}
-							<span class="min-w-0 truncate">{item.gallery.place}</span>
-							<span aria-hidden="true">·</span>
+					{@const titled = !!item.gallery.title && item.gallery.title !== 'Untitled'}
+					{@const count = item.gallery.photos.length}
+					<div data-atmosphere-card class="mt-2 overflow-hidden rounded-ui border line p-3">
+						{#if titled}
+							<p class="text-[15px] leading-snug font-semibold">{item.gallery.title}</p>
 						{/if}
-						<a
-							href={item.gallery.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="shrink-0 hover-action"
-						>
-							grain.social ↗
-						</a>
-					</p>
-					{#if item.gallery.photos.length === 1}
-						<div class="mt-2">
-							<Images images={item.gallery.photos} />
-						</div>
-					{:else if item.gallery.photos.length > 1}
-						<div class="mt-2" style="--bleed-l: 70px; --bleed-r: 16px">
-							<Gallery images={item.gallery.photos} />
-						</div>
-					{/if}
+						{#if item.gallery.description}
+							<p class="mt-0.5 line-clamp-2 text-sm leading-snug muted">
+								{item.gallery.description}
+							</p>
+						{/if}
+						{#if count === 1}
+							<div class={titled || item.gallery.description ? 'mt-2' : ''}>
+								<Images images={item.gallery.photos} />
+							</div>
+						{:else if count > 1}
+							<div
+								class={titled || item.gallery.description ? 'mt-2' : ''}
+								style="--bleed-l: 12px; --bleed-r: 12px"
+							>
+								<Gallery images={item.gallery.photos} />
+							</div>
+						{/if}
+						<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs muted">
+							<span class="shrink-0">{count} {count === 1 ? 'photo' : 'photos'}</span>
+							{#if item.gallery.place}
+								<span aria-hidden="true">·</span>
+								<span class="min-w-0 truncate">{item.gallery.place}</span>
+							{/if}
+							<span aria-hidden="true">·</span>
+							<a
+								href={item.gallery.url}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="shrink-0 hover-action"
+							>
+								grain.social ↗
+							</a>
+						</p>
+					</div>
 				{:else if item.kind === 'livestream'}
 					<div data-no-nav data-atmosphere-stream class="mt-2" {@attach inView}>
 						<div class="overflow-hidden rounded-ui border line">

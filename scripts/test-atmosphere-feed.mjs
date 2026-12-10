@@ -34,13 +34,27 @@ const photographer = person('photographer');
 const streamer = person('streamer');
 const warned = person('warned');
 const muted = person('muted');
-const people = [alice, poster, writer, host, photographer, streamer, warned, muted];
+const friend = person('friend');
+const stranger = person('stranger');
+const people = [
+	alice,
+	poster,
+	writer,
+	host,
+	photographer,
+	streamer,
+	warned,
+	muted,
+	friend,
+	stranger
+];
 
 const labelsByDid = {
 	[warned.did]: [{ src: LABELER, uri: warned.did, val: '!warn', cts: date }]
 };
 const viewersByDid = {
-	[muted.did]: { muted: true }
+	[muted.did]: { muted: true },
+	[friend.did]: { following: `at://${alice.did}/app.bsky.graph.follow/f1` }
 };
 
 const find = (id) => people.find((who) => who.did === id || who.handle === id);
@@ -151,7 +165,13 @@ const eventRecord = {
 	},
 	rsvpsGoingCount: 12,
 	rsvpsInterestedCount: 4,
-	rsvps: { going: [] },
+	rsvps: {
+		going: [host, stranger, friend].map((who) => ({
+			uri: `at://${who.did}/community.lexicon.calendar.rsvp/r1`,
+			did: who.did,
+			value: { status: 'community.lexicon.calendar.rsvp#going', createdAt: date }
+		}))
+	},
 	profiles: []
 };
 
@@ -560,6 +580,9 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await blogRow.waitFor({ timeout: 10_000 });
 		assert.match(await blogRow.innerText(), /Writer writes about Atmosphere/);
 		assert.match(await blogRow.innerText(), /Writer's Notebook/);
+		const activity = (row) => row.locator('[data-atmosphere-activity]').innerText();
+		assert.match(await activity(blogRow), /Writer\s+wrote:/);
+		assert.equal(await blogRow.locator('[data-atmosphere-card]').count(), 1);
 
 		// Verify the real XRPC proxy header and NSID filter sent to foryou.club.
 		assert.ok(state.skeletonRequests.length >= 1, 'expected at least one skeleton call');
@@ -591,6 +614,9 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		const eventRow = page.locator(`article[data-atmosphere-uri="${EVENT_URI}"]`);
 		await eventRow.waitFor();
 		assert.match(await eventRow.innerText(), /Atmosphere Meetup Berlin/);
+		// A followed friend going leads the row; unfollowed RSVPs and the organizer do not.
+		assert.match(await activity(eventRow), /Friend\s+is going to:/);
+		assert.doesNotMatch(await activity(eventRow), /Stranger|Host|is hosting/);
 		// Inline RSVP works without leaving the feed.
 		await eventRow.getByRole('button', { name: 'Go' }).click();
 		await eventRow.getByRole('button', { name: 'Going' }).waitFor();
@@ -603,6 +629,9 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await grainRow.waitFor();
 		assert.match(await grainRow.innerText(), /Autumn in Kyoto/);
 		assert.match(await grainRow.innerText(), /grain\.social ↗/);
+		assert.match(await activity(grainRow), /Photographer\s+shared a photo gallery:/);
+		assert.equal(await grainRow.locator('[data-atmosphere-card]').count(), 1);
+		assert.match(await grainRow.innerText(), /2 photos/);
 		// Clicking a Grain photo opens the lightbox.
 		await grainRow.getByRole('button', { name: /View image: Red torii gates/ }).click();
 		await page.getByRole('button', { name: 'Close' }).waitFor();
@@ -612,6 +641,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await streamRow.waitFor();
 		assert.match(await streamRow.innerText(), /Live coding Atmosphere feeds/);
 		assert.match(await streamRow.innerText(), /42 watching/);
+		assert.match(await activity(streamRow), /Streamer\s+is streaming live:/);
 
 		// Muted author's Atmosphere item is excluded.
 		assert.equal(await page.locator(`article[data-atmosphere-uri*="${muted.did}"]`).count(), 0);

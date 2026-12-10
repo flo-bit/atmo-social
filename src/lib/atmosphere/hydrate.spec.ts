@@ -403,6 +403,92 @@ describe('hydrateAtmosphereBatch', () => {
 		expect(cached(`embed:event:alice.test/ongoing`)).toEqual(ongoing);
 	});
 
+	it('resolves followed friends going to an event and excludes muted/blocked/unfollowed/organizer/viewer', async () => {
+		const DAVE = 'did:plc:davedavedavedavedavedave';
+		const ERIN = 'did:plc:erinerinerinerinerinerin';
+		const FRANK = 'did:plc:frankfrankfrankfrankfran';
+		mockAuthorsOf
+			.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE, { handle: 'alice.test' })]]))
+			.mockResolvedValueOnce(
+				new Map([
+					[
+						BOB,
+						makeProfile(BOB, {
+							viewer: { following: 'at://did:plc:x/app.bsky.graph.follow/1' as const }
+						})
+					],
+					[
+						CAROL,
+						makeProfile(CAROL, {
+							viewer: { following: 'at://did:plc:x/app.bsky.graph.follow/2' as const, muted: true }
+						})
+					],
+					[
+						DAVE,
+						makeProfile(DAVE, {
+							viewer: {
+								following: 'at://did:plc:x/app.bsky.graph.follow/3' as const,
+								blocking: 'at://did:plc:x/app.bsky.graph.block/b' as const
+							}
+						})
+					],
+					[ERIN, makeProfile(ERIN)],
+					[
+						FRANK,
+						makeProfile(FRANK, {
+							viewer: { following: 'at://did:plc:x/app.bsky.graph.follow/4' as const }
+						})
+					]
+				])
+			);
+
+		const rsvp = (did: string) => ({ uri: `at://${did}/community.lexicon.calendar.rsvp/r`, did });
+		const withFriends = {
+			...makeEvent(ALICE, 'friends'),
+			rsvps: {
+				going: [ALICE, VIEWER, BOB, CAROL, DAVE, ERIN, FRANK].map(rsvp)
+			}
+		};
+		const hosting = { ...makeEvent(ALICE, 'hosting'), rsvps: { going: [rsvp(ALICE)] } };
+		mockGetEvent.mockImplementation(async (_did: string, rkey: string) =>
+			rkey === 'friends' ? withFriends : hosting
+		);
+
+		const items = await hydrateAtmosphereBatch(
+			['friends', 'hosting'].map((rkey) => ({
+				record: `at://${ALICE}/community.lexicon.calendar.event/${rkey}`
+			})),
+			{ kinds: ['event'], moderation: modOptions() }
+		);
+
+		expect(items).toHaveLength(2);
+		const friends = items.find((item) => item.rkey === 'friends');
+		const host = items.find((item) => item.rkey === 'hosting');
+		expect(friends?.kind === 'event' && friends.goingFriends?.map((p) => p.did)).toEqual([
+			BOB,
+			FRANK
+		]);
+		expect(host?.kind === 'event' && host.goingFriends).toBeUndefined();
+		// Only the non-organizer, non-viewer going DIDs were looked up.
+		expect(mockAuthorsOf).toHaveBeenLastCalledWith([BOB, CAROL, DAVE, ERIN, FRANK]);
+	});
+
+	it('keeps the event when going-friend lookup fails', async () => {
+		mockAuthorsOf
+			.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]))
+			.mockRejectedValueOnce(new Error('boom'));
+		mockGetEvent.mockResolvedValue({
+			...makeEvent(ALICE, 'e1'),
+			rsvps: { 'community.lexicon.calendar.rsvp#going': [{ uri: 'x', did: BOB }] }
+		});
+		const items = await hydrateAtmosphereBatch(
+			[{ record: `at://${ALICE}/community.lexicon.calendar.event/e1` }],
+			{ kinds: ['event'], moderation: modOptions() }
+		);
+		expect(items).toHaveLength(1);
+		expect(items[0].kind === 'event' && items[0].goingFriends).toBeUndefined();
+	});
+
 	it('hydrates grain galleries and applies self-label moderation and muted words', async () => {
 		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
 

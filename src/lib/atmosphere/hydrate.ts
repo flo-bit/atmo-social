@@ -3,7 +3,7 @@ import { getLiveStreamsCached, type LivestreamView } from '@atmo-dev/kit/streamp
 import { loadPost } from '#lib/apps/blog/api.js';
 import { blogVerdict, declaredVerdict } from '#lib/apps/blog/moderation.js';
 import { isBridged, selfLabels, unlisted } from '#lib/apps/blog/records.js';
-import { getEvent } from '#lib/apps/events/api.js';
+import { getEvent, type EventResponse } from '#lib/apps/events/api.js';
 import { loadGallery } from '#lib/apps/grain/api.js';
 import { authorsOf, current } from '#lib/apps/streamplace/api.js';
 import { streamVerdict, withTimeout } from '#lib/apps/streamplace/moderation.js';
@@ -21,6 +21,7 @@ import {
 
 const CONCURRENCY = 4;
 const DEFAULT_ITEM_TIMEOUT = 4000;
+const MAX_GOING_LOOKUPS = 15;
 
 const KIND_BY_COLLECTION = new Map<string, AtmosphereKind>(
 	(Object.entries(ATMOSPHERE_COLLECTIONS) as [AtmosphereKind, string][]).map(
@@ -34,6 +35,77 @@ const labelValues = (labels: unknown): string[] =>
 	Array.isArray(labels)
 		? labels.flatMap((label) => (typeof label?.val === 'string' ? [label.val.toLowerCase()] : []))
 		: [];
+
+function moderateAccount(
+	raw: AtmosphereAuthor | undefined,
+	expectedDid: string,
+	moderation: ModerationOptions
+): { profile: AtmosphereAuthor; accountWarning?: string; accountCovered: boolean } | null {
+	if (!raw || raw.did !== expectedDid) return null;
+	const profile = current(raw);
+	if (profile.viewer?.muted || profile.viewer?.blocking || profile.viewer?.blockedBy) return null;
+
+	const verdict = streamVerdict(profile, moderation);
+	// Fail closed if streamVerdict could not decide.
+	if (!verdict.hidden && !('cover' in verdict)) return null;
+	if (verdict.hidden || verdict.muted) return null;
+
+	const pui = profileUi(profile, 'list', moderation);
+	if (pui.filters.length > 0) return null;
+
+	const accountLabels = labelValues(profile.labels);
+	if (accountLabels.some((val) => ACCOUNT_UNLISTED.has(val))) return null;
+	if (!moderation.viewerDid && accountLabels.includes('!no-unauthenticated')) return null;
+
+	return {
+		profile,
+		accountWarning: verdict.cover,
+		accountCovered: !!verdict.cover
+	};
+}
+
+async function resolveGoingFriends(
+	event: EventResponse,
+	organizerDid: string,
+	knownAuthors: ReadonlyMap<string, AtmosphereAuthor>,
+	moderation: ModerationOptions,
+	itemTimeout: number
+): Promise<AtmosphereAuthor[]> {
+	const rawGoing =
+		event.rsvps?.going ?? event.rsvps?.['community.lexicon.calendar.rsvp#going'] ?? [];
+	if (!Array.isArray(rawGoing) || !rawGoing.length) return [];
+
+	const viewerDid = session.did ?? moderation.viewerDid;
+	const goingDids: string[] = [];
+	const seen = new Set<string>();
+	for (const rsvp of rawGoing) {
+		const rsvpDid =
+			rsvp?.did ?? (typeof rsvp?.uri === 'string' ? parseAtUri(rsvp.uri)?.repo : undefined);
+		if (!rsvpDid || !rsvpDid.startsWith('did:')) continue;
+		if (rsvpDid === organizerDid || (viewerDid && rsvpDid === viewerDid)) continue;
+		if (seen.has(rsvpDid)) continue;
+		seen.add(rsvpDid);
+		goingDids.push(rsvpDid);
+		if (goingDids.length >= MAX_GOING_LOOKUPS) break;
+	}
+	if (!goingDids.length) return [];
+
+	const missing = goingDids.filter((id) => !knownAuthors.has(id));
+	const fetched = missing.length
+		? await withTimeout(authorsOf(missing), itemTimeout).catch(
+				() => new Map<string, AtmosphereAuthor>()
+			)
+		: new Map<string, AtmosphereAuthor>();
+
+	const friends: AtmosphereAuthor[] = [];
+	for (const goingDid of goingDids) {
+		const raw = fetched.get(goingDid) ?? knownAuthors.get(goingDid);
+		const checked = moderateAccount(raw, goingDid, moderation);
+		if (!checked || !checked.profile.viewer?.following) continue;
+		friends.push(checked.profile);
+	}
+	return friends;
+}
 
 type ParsedCandidate = {
 	uri: string;
@@ -151,31 +223,15 @@ export async function hydrateAtmosphereBatch(
 
 	const moderated: ModeratedCandidate[] = [];
 	for (const candidate of candidates) {
-		const raw = authors.get(candidate.did);
-		if (!raw || raw.did !== candidate.did) continue;
-		const profile = current(raw);
-		if (profile.viewer?.muted || profile.viewer?.blocking || profile.viewer?.blockedBy) continue;
-
-		const verdict = streamVerdict(profile, moderation);
-		// Fail closed if streamVerdict could not decide.
-		if (!verdict.hidden && !('cover' in verdict)) continue;
-		if (verdict.hidden || verdict.muted) continue;
-
-		const pui = profileUi(profile, 'list', moderation);
-		if (pui.filters.length > 0) continue;
-
-		const accountLabels = labelValues(profile.labels);
-		if (accountLabels.some((val) => ACCOUNT_UNLISTED.has(val))) continue;
-		if (!moderation.viewerDid && accountLabels.includes('!no-unauthenticated')) continue;
+		const checked = moderateAccount(authors.get(candidate.did), candidate.did, moderation);
+		if (!checked) continue;
 
 		// Skip bridged accounts before contacting their PDS for blogs.
-		if (candidate.kind === 'blog' && isBridged(profile.handle, undefined)) continue;
+		if (candidate.kind === 'blog' && isBridged(checked.profile.handle, undefined)) continue;
 
 		moderated.push({
 			...candidate,
-			profile,
-			accountWarning: verdict.cover,
-			accountCovered: !!verdict.cover
+			...checked
 		});
 	}
 	if (!moderated.length) return [];
@@ -206,7 +262,9 @@ export async function hydrateAtmosphereBatch(
 
 	// 4. Bounded per-item hydration.
 	const hydrated = await inParallel(toHydrate, CONCURRENCY, (candidate) =>
-		hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid }).catch(() => null)
+		hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid, authors }).catch(
+			() => null
+		)
 	);
 	return hydrated.filter((item): item is AtmosphereItem => item !== null);
 }
@@ -218,10 +276,11 @@ async function hydrateCandidate(
 		itemTimeout: number;
 		now: () => number;
 		liveByDid: ReadonlyMap<string, LivestreamView>;
+		authors: ReadonlyMap<string, AtmosphereAuthor>;
 	}
 ): Promise<AtmosphereItem | null> {
 	const { uri, did, rkey, kind, feedContext, profile, accountWarning, accountCovered } = candidate;
-	const { moderation, itemTimeout, now, liveByDid } = context;
+	const { moderation, itemTimeout, now, liveByDid, authors } = context;
 
 	switch (kind) {
 		case 'blog': {
@@ -251,7 +310,7 @@ async function hydrateCandidate(
 		}
 
 		case 'event': {
-			const event = await withTimeout(getEvent(did, rkey), itemTimeout);
+			const event = await withTimeout(getEvent(did, rkey, 20), itemTimeout);
 			if (!event || event.did !== did || !event.value || typeof event.value !== 'object')
 				return null;
 			const value = event.value;
@@ -277,6 +336,8 @@ async function hydrateCandidate(
 			void prefetch(handleKey, () => Promise.resolve(event));
 			if (didKey !== handleKey) void prefetch(didKey, () => Promise.resolve(event));
 
+			const goingFriends = await resolveGoingFriends(event, did, authors, moderation, itemTimeout);
+
 			const warning = accountWarning ?? declared.warning;
 			const covered = accountCovered || !!declared.warning;
 			return {
@@ -288,7 +349,8 @@ async function hydrateCandidate(
 				...(feedContext ? { feedContext } : {}),
 				...(warning ? { warning } : {}),
 				covered,
-				event
+				event,
+				...(goingFriends.length ? { goingFriends } : {})
 			};
 		}
 

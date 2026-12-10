@@ -41,6 +41,8 @@ export type AtmosphereBlogItem = AtmosphereBase & {
 export type AtmosphereEventItem = AtmosphereBase & {
 	kind: 'event';
 	event: EventResponse;
+	/** Followed accounts who RSVPed going to this event, if any. */
+	goingFriends?: AtmosphereAuthor[];
 };
 
 export type AtmosphereGrainItem = AtmosphereBase & {

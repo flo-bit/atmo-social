@@ -39,11 +39,15 @@ export async function xrpc<T>(
 	return body as T;
 }
 
-export async function getEvent(actor: string, rkey: string): Promise<EventResponse> {
+export async function getEvent(
+	actor: string,
+	rkey: string,
+	hydrateRsvps = 8
+): Promise<EventResponse> {
 	const did = await resolveDid(actor);
 	return xrpc('rsvp.atmo.event.getRecord', {
 		uri: `at://${did}/${EVENT}/${rkey}`,
-		hydrateRsvps: 8,
+		hydrateRsvps,
 		profiles: true
 	});
 }
