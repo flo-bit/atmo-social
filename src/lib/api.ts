@@ -90,12 +90,13 @@ let authSettled: () => void = () => {};
 const authPending = new Promise<void>((resolve) => (authSettled = resolve));
 export const settleAuth = () => authSettled();
 
-function pick(nsid: string): Client {
+function pick(nsid: string, proxy?: `${string}#${string}`): Client {
 	if (!clients) {
-		if (!nsid.startsWith('app.bsky.'))
+		if (proxy || !nsid.startsWith('app.bsky.'))
 			throw new ApiError('AuthRequired', 'Sign in to continue', 401);
 		return publicClient;
 	}
+	if (proxy) return new Client({ handler: clients.base, proxy: proxy as any });
 	if (nsid.startsWith('chat.bsky.')) return clients.chat;
 	if (nsid.startsWith('com.atproto.')) return clients.pds;
 	return clients.appview;
@@ -124,7 +125,7 @@ export async function get<K extends keyof XRPCQueries & string>(
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
 	await authPending;
 	const started = epoch;
-	const client = pick(nsid) as Client<any, any>;
+	const client = pick(nsid, options.proxy) as Client<any, any>;
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
 	// Never hand one account's data to screens and caches that now belong to another.
 	sameAccount(started);
@@ -139,11 +140,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 ): Promise<ProcedureOutput<K>> {
 	await authPending;
 	const started = epoch;
-	const client = (
-		options.proxy && clients
-			? new Client({ handler: clients.base, proxy: options.proxy as any })
-			: pick(nsid)
-	) as Client<any, any>;
+	const client = pick(nsid, options.proxy) as Client<any, any>;
 	const res = await client.post(nsid, {
 		input,
 		params: options.params,

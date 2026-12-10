@@ -1,0 +1,510 @@
+import type { AppBskyActorDefs } from '@atcute/bluesky';
+import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import type { LivestreamView } from '@atmo-dev/kit/streamplace-data';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LoadedPost } from '#lib/apps/blog/api.js';
+import type { EventResponse } from '#lib/apps/events/api.js';
+import type { GrainGallery } from '#lib/apps/grain/api.js';
+import { parsePrefs } from '#lib/state/prefs.js';
+import { cached, dropQueries } from '#lib/state/query.svelte.js';
+import { clearShadows, patchProfile } from '#lib/state/shadow.svelte.js';
+
+const {
+	mockAuthorsOf,
+	mockLoadPost,
+	mockGetEvent,
+	mockLoadGallery,
+	mockGetLiveStreamsCached,
+	mockSession
+} = vi.hoisted(() => ({
+	mockAuthorsOf: vi.fn(),
+	mockLoadPost: vi.fn(),
+	mockGetEvent: vi.fn(),
+	mockLoadGallery: vi.fn(),
+	mockGetLiveStreamsCached: vi.fn(),
+	mockSession: {
+		did: 'did:plc:viewerviewerviewerviewer' as string | null,
+		moderation: {} as ModerationOptions
+	}
+}));
+
+vi.mock('#lib/apps/streamplace/api.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/apps/streamplace/api.js')>();
+	return {
+		...actual,
+		authorsOf: mockAuthorsOf
+	};
+});
+vi.mock('#lib/apps/blog/api.js', () => ({ loadPost: mockLoadPost }));
+vi.mock('#lib/apps/events/api.js', () => ({ getEvent: mockGetEvent }));
+vi.mock('#lib/apps/grain/api.js', () => ({ loadGallery: mockLoadGallery }));
+vi.mock('@atmo-dev/kit/streamplace-data', () => ({
+	getLiveStreamsCached: mockGetLiveStreamsCached
+}));
+vi.mock('#lib/state/session.svelte.js', () => ({ session: mockSession }));
+
+import { hydrateAtmosphereBatch } from './hydrate.js';
+
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const VIEWER = 'did:plc:viewerviewerviewerviewer';
+const ALICE = 'did:plc:alicealicealicealicealic';
+const BOB = 'did:plc:bobbobbobbobbobbobbobbob';
+const CAROL = 'did:plc:carolcarolcarolcarolcaro';
+
+const modOptions = (raw: unknown[] = [], viewer: string | null = VIEWER): ModerationOptions => ({
+	viewerDid: (viewer ?? undefined) as any,
+	prefs: parsePrefs(raw as any).moderation
+});
+
+const adultWarnOptions = () =>
+	modOptions([
+		{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
+		{
+			$type: 'app.bsky.actor.defs#contentLabelPref',
+			label: 'porn',
+			visibility: 'warn',
+			labelerDid: LABELER
+		},
+		{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'warn' }
+	]);
+
+const mutedWordOptions = (word: string) =>
+	modOptions([
+		{
+			$type: 'app.bsky.actor.defs#mutedWordsPref',
+			items: [{ value: word, targets: ['content', 'tag'], actorTarget: 'all' }]
+		}
+	]);
+
+const makeProfile = (
+	did: string,
+	extra: Partial<AppBskyActorDefs.ProfileViewDetailed> = {}
+): AppBskyActorDefs.ProfileViewDetailed =>
+	({
+		$type: 'app.bsky.actor.defs#profileViewDetailed',
+		did,
+		handle: `${did.slice(8, 13)}.example`,
+		labels: [],
+		...extra
+	}) as AppBskyActorDefs.ProfileViewDetailed;
+
+const makeLabel = (did: string, val: string, src = LABELER) => ({
+	src: src as `did:${string}:${string}`,
+	uri: did as `${string}:${string}`,
+	val,
+	cts: '2026-01-01T00:00:00.000Z'
+});
+
+const makeLoadedPost = (
+	did: string,
+	rkey: string,
+	overrides: Partial<LoadedPost['post']> = {},
+	inline: LoadedPost['inline'] = 'readers'
+): LoadedPost =>
+	({
+		account: { did, handle: `${did.slice(8, 13)}.example`, pds: 'https://pds.example' },
+		post: {
+			did,
+			rkey,
+			publication: 'pub1',
+			title: `Post ${rkey}`,
+			description: 'A good read',
+			publishedAt: '2026-06-01T10:00:00.000Z',
+			url: `https://blog.example/${rkey}`,
+			publicationName: 'Notes',
+			elsewhere: true,
+			readable: true,
+			labels: [],
+			...overrides
+		},
+		publication: { rkey: 'pub1', name: 'Notes', url: 'https://blog.example' },
+		inline,
+		value: {},
+		publicationValue: {}
+	}) as LoadedPost;
+
+const makeEvent = (
+	did: string,
+	rkey: string,
+	valueOverrides: Record<string, unknown> = {}
+): EventResponse => ({
+	uri: `at://${did}/community.lexicon.calendar.event/${rkey}`,
+	cid: 'cid-event',
+	did,
+	rkey,
+	value: {
+		name: `Event ${rkey}`,
+		description: 'Come hang out',
+		createdAt: '2026-06-01T08:00:00.000Z',
+		startsAt: '2099-06-02T18:00:00.000Z',
+		endsAt: '2099-06-02T21:00:00.000Z',
+		...valueOverrides
+	}
+});
+
+const makeGallery = (
+	did: string,
+	rkey: string,
+	overrides: Partial<GrainGallery> = {}
+): GrainGallery => ({
+	uri: `at://${did}/social.grain.gallery/${rkey}`,
+	url: `https://grain.social/profile/${did}/gallery/${rkey}`,
+	title: `Gallery ${rkey}`,
+	description: 'Nice shots',
+	createdAt: '2026-06-01T09:00:00.000Z',
+	warning: false,
+	photos: [
+		{
+			thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/cid1@jpeg`,
+			fullsize: `https://cdn.bsky.app/img/feed_fullsize/plain/${did}/cid1@jpeg`,
+			alt: 'Photo'
+		}
+	],
+	...overrides
+});
+
+const makeLiveStream = (did: string, rkey: string, title = 'Live coding'): LivestreamView => ({
+	uri: `at://${did}/place.stream.livestream/${rkey}`,
+	cid: 'cid-live',
+	author: { did, handle: `${did.slice(8, 13)}.example` },
+	record: {
+		$type: 'place.stream.livestream',
+		title,
+		createdAt: '2026-06-01T11:00:00.000Z'
+	},
+	indexedAt: '2026-06-01T11:00:00.000Z'
+});
+
+describe('hydrateAtmosphereBatch', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		clearShadows();
+		dropQueries();
+		mockSession.did = VIEWER;
+		mockSession.moderation = modOptions();
+	});
+
+	afterEach(() => {
+		clearShadows();
+		dropQueries();
+	});
+
+	it('filters malformed URIs, non-DIDs, disabled collections, and deduplicates URIs before authorsOf', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadPost.mockResolvedValueOnce(makeLoadedPost(ALICE, 'doc1'));
+
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: 'not-an-at-uri' },
+				{ record: 'at://alice.bsky.social/site.standard.document/doc1' },
+				{ record: `at://${ALICE}/app.bsky.feed.post/post1` },
+				{ record: `at://${ALICE}/social.grain.gallery/gal1` }, // disabled in kinds below
+				{ record: `at://${ALICE}/site.standard.document/doc1`, feedContext: 'first' },
+				{ record: `at://${ALICE}/site.standard.document/doc1`, feedContext: 'dup' }
+			],
+			{ kinds: ['blog'], moderation: modOptions() }
+		);
+
+		expect(mockAuthorsOf).toHaveBeenCalledWith([ALICE]);
+		expect(mockLoadPost).toHaveBeenCalledTimes(1);
+		expect(mockLoadGallery).not.toHaveBeenCalled();
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({ kind: 'blog', rkey: 'doc1', feedContext: 'first' });
+	});
+
+	it('fails closed when authorsOf fails and makes zero third-party requests', async () => {
+		mockAuthorsOf.mockRejectedValueOnce(new Error('AppView down'));
+
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${ALICE}/site.standard.document/doc1` },
+				{ record: `at://${BOB}/community.lexicon.calendar.event/ev1` },
+				{ record: `at://${CAROL}/social.grain.gallery/gal1` }
+			],
+			{ kinds: ['blog', 'event', 'grain', 'livestream'], moderation: modOptions() }
+		);
+
+		expect(items).toEqual([]);
+		expect(mockLoadPost).not.toHaveBeenCalled();
+		expect(mockGetEvent).not.toHaveBeenCalled();
+		expect(mockLoadGallery).not.toHaveBeenCalled();
+		expect(mockGetLiveStreamsCached).not.toHaveBeenCalled();
+	});
+
+	it('drops missing, blocked, muted, shadow-muted, unlisted, and signed-out !no-unauthenticated authors BEFORE any loader runs', async () => {
+		const MISSING = 'did:plc:missingmissingmissingmis';
+		const BLOCKING = 'did:plc:blockingblockingblocking';
+		const BLOCKED_BY = 'did:plc:blockedbyblockedbyblocke';
+		const MUTED = 'did:plc:mutedmutedmutedmutedmute';
+		const SHADOW_MUTED = 'did:plc:shadowmutedshadowmutedsh';
+		const HIDDEN = 'did:plc:hiddenhiddenhiddenhidden';
+		const UNLISTED = 'did:plc:unlistedunlistedunlisted';
+		const NO_UNAUTH = 'did:plc:nounauthnonaunauthnonaun';
+
+		patchProfile(SHADOW_MUTED, { muted: true });
+
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([
+				[
+					BLOCKING,
+					makeProfile(BLOCKING, { viewer: { blocking: 'at://x/app.bsky.graph.block/1' } })
+				],
+				[BLOCKED_BY, makeProfile(BLOCKED_BY, { viewer: { blockedBy: true } })],
+				[MUTED, makeProfile(MUTED, { viewer: { muted: true } })],
+				[SHADOW_MUTED, makeProfile(SHADOW_MUTED)],
+				[HIDDEN, makeProfile(HIDDEN, { labels: [makeLabel(HIDDEN, '!hide')] })],
+				[UNLISTED, makeProfile(UNLISTED, { labels: [makeLabel(UNLISTED, '!unlisted')] })],
+				[
+					NO_UNAUTH,
+					makeProfile(NO_UNAUTH, {
+						labels: [makeLabel(NO_UNAUTH, '!no-unauthenticated', NO_UNAUTH)]
+					})
+				]
+			])
+		);
+
+		const entries = [
+			MISSING,
+			BLOCKING,
+			BLOCKED_BY,
+			MUTED,
+			SHADOW_MUTED,
+			HIDDEN,
+			UNLISTED,
+			NO_UNAUTH
+		].map((did, i) => ({ record: `at://${did}/site.standard.document/d${i}` }));
+
+		const items = await hydrateAtmosphereBatch(entries, {
+			kinds: ['blog'],
+			moderation: modOptions([], null)
+		});
+
+		expect(items).toEqual([]);
+		expect(mockLoadPost).not.toHaveBeenCalled();
+	});
+
+	it('hydrates blogs while skipping bridged handles, unlisted post labels, and muted words', async () => {
+		const BRIDGED = 'did:plc:bridgedbridgedbridgedbri';
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([
+				[BRIDGED, makeProfile(BRIDGED, { handle: 'news.web.brid.gy' })],
+				[ALICE, makeProfile(ALICE)],
+				[BOB, makeProfile(BOB)],
+				[CAROL, makeProfile(CAROL, { labels: [makeLabel(CAROL, 'porn')] })]
+			])
+		);
+
+		mockLoadPost.mockImplementation(async (did: string, rkey: string) => {
+			if (did === ALICE && rkey === 'unlisted-post')
+				return makeLoadedPost(did, rkey, { labels: ['nudity'] });
+			if (did === BOB && rkey === 'muted-word')
+				return makeLoadedPost(did, rkey, { title: 'Contains secretword inside' });
+			if (did === CAROL && rkey === 'covered-post')
+				return makeLoadedPost(did, rkey, { title: 'Clean title' }, 'here');
+			return null;
+		});
+
+		const options = modOptions([
+			{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
+			{
+				$type: 'app.bsky.actor.defs#contentLabelPref',
+				label: 'porn',
+				visibility: 'warn',
+				labelerDid: LABELER
+			},
+			{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'warn' },
+			{
+				$type: 'app.bsky.actor.defs#mutedWordsPref',
+				items: [{ value: 'secretword', targets: ['content', 'tag'], actorTarget: 'all' }]
+			}
+		]);
+
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${BRIDGED}/site.standard.document/b1` },
+				{ record: `at://${ALICE}/site.standard.document/unlisted-post` },
+				{ record: `at://${BOB}/site.standard.document/muted-word` },
+				{ record: `at://${CAROL}/site.standard.document/covered-post` }
+			],
+			{ kinds: ['blog'], moderation: options }
+		);
+
+		// Bridged handle skipped before calling loadPost.
+		expect(mockLoadPost).not.toHaveBeenCalledWith(BRIDGED, expect.anything(), expect.anything());
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			kind: 'blog',
+			rkey: 'covered-post',
+			inline: 'here',
+			warning: 'Adult content',
+			covered: true
+		});
+	});
+
+	it('hydrates upcoming/ongoing events, filters past/cancelled/postponed/muted, and warms embed cache', async () => {
+		const NOW = Date.parse('2026-06-01T12:00:00.000Z');
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([[ALICE, makeProfile(ALICE, { handle: 'alice.test' })]])
+		);
+
+		const upcoming = makeEvent(ALICE, 'upcoming', {
+			startsAt: '2026-06-02T18:00:00.000Z',
+			endsAt: '2026-06-02T20:00:00.000Z'
+		});
+		const ongoing = makeEvent(ALICE, 'ongoing', {
+			startsAt: '2026-06-01T11:00:00.000Z',
+			endsAt: '2026-06-01T13:00:00.000Z'
+		});
+
+		mockGetEvent.mockImplementation(async (_did: string, rkey: string) => {
+			switch (rkey) {
+				case 'upcoming':
+					return upcoming;
+				case 'ongoing':
+					return ongoing;
+				case 'past':
+					return makeEvent(ALICE, 'past', {
+						startsAt: '2026-05-01T10:00:00.000Z',
+						endsAt: '2026-05-01T12:00:00.000Z'
+					});
+				case 'cancelled':
+					return makeEvent(ALICE, 'cancelled', {
+						status: 'community.lexicon.calendar.event#cancelled'
+					});
+				case 'postponed':
+					return makeEvent(ALICE, 'postponed', {
+						status: 'community.lexicon.calendar.event#postponed'
+					});
+				case 'muted':
+					return makeEvent(ALICE, 'muted', { description: 'Has forbiddenword here' });
+				case 'adult-hidden':
+					return makeEvent(ALICE, 'adult-hidden', {
+						labels: { values: [{ val: 'porn' }] }
+					});
+				default:
+					throw new Error('not found');
+			}
+		});
+
+		const items = await hydrateAtmosphereBatch(
+			['upcoming', 'ongoing', 'past', 'cancelled', 'postponed', 'muted', 'adult-hidden'].map(
+				(rkey) => ({ record: `at://${ALICE}/community.lexicon.calendar.event/${rkey}` })
+			),
+			{
+				kinds: ['event'],
+				moderation: mutedWordOptions('forbiddenword'),
+				now: () => NOW
+			}
+		);
+
+		expect(items.map((item) => item.rkey)).toEqual(['upcoming', 'ongoing']);
+		expect(cached(`embed:event:alice.test/upcoming`)).toEqual(upcoming);
+		expect(cached(`embed:event:${ALICE}/upcoming`)).toEqual(upcoming);
+		expect(cached(`embed:event:alice.test/ongoing`)).toEqual(ongoing);
+	});
+
+	it('hydrates grain galleries and applies self-label moderation and muted words', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+
+		mockLoadGallery.mockImplementation(async (did: string, rkey: string) => {
+			if (rkey === 'clean') return makeGallery(did, rkey);
+			if (rkey === 'empty') return makeGallery(did, rkey, { photos: [] });
+			if (rkey === 'adult') return makeGallery(did, rkey, { warning: true, labels: ['porn'] });
+			if (rkey === 'generic-warn') return makeGallery(did, rkey, { warning: true });
+			if (rkey === 'muted') return makeGallery(did, rkey, { place: 'Spoilerville' });
+			return null;
+		});
+
+		const entries = ['clean', 'empty', 'adult', 'generic-warn', 'muted'].map((rkey) => ({
+			record: `at://${ALICE}/social.grain.gallery/${rkey}`
+		}));
+
+		// With adult content off, `adult` is dropped; `generic-warn` is covered; `muted` is dropped.
+		const offItems = await hydrateAtmosphereBatch(entries, {
+			kinds: ['grain'],
+			moderation: mutedWordOptions('spoilerville')
+		});
+		expect(offItems.map((i) => ({ rkey: i.rkey, covered: i.covered, warning: i.warning }))).toEqual(
+			[
+				{ rkey: 'clean', covered: false, warning: undefined },
+				{ rkey: 'generic-warn', covered: true, warning: 'Content warning' }
+			]
+		);
+
+		// With adult content on + warn, `adult` is kept as covered with warning.
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+		const onItems = await hydrateAtmosphereBatch(
+			[{ record: `at://${ALICE}/social.grain.gallery/adult` }],
+			{ kinds: ['grain'], moderation: adultWarnOptions() }
+		);
+		expect(onItems).toHaveLength(1);
+		expect(onItems[0]).toMatchObject({
+			kind: 'grain',
+			rkey: 'adult',
+			warning: 'Adult content',
+			covered: true
+		});
+	});
+
+	it('keeps only live streams, fetches live list once, deduplicates streamers, and checks muted words', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([
+				[ALICE, makeProfile(ALICE)],
+				[BOB, makeProfile(BOB)],
+				[CAROL, makeProfile(CAROL)]
+			])
+		);
+		mockGetLiveStreamsCached.mockResolvedValueOnce([
+			makeLiveStream(ALICE, 'current-live', 'Building ATProto'),
+			makeLiveStream(CAROL, 'carol-live', 'Contains bannedterm stream')
+		]);
+
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${ALICE}/place.stream.livestream/old-session-1`, feedContext: 'fc1' },
+				{ record: `at://${ALICE}/place.stream.livestream/old-session-2`, feedContext: 'fc2' },
+				{ record: `at://${BOB}/place.stream.livestream/offline-session` },
+				{ record: `at://${CAROL}/place.stream.livestream/carol-session` }
+			],
+			{
+				kinds: ['livestream'],
+				moderation: mutedWordOptions('bannedterm')
+			}
+		);
+
+		expect(mockGetLiveStreamsCached).toHaveBeenCalledTimes(1);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			kind: 'livestream',
+			uri: `at://${ALICE}/place.stream.livestream/current-live`,
+			rkey: 'current-live',
+			feedContext: 'fc1',
+			covered: false
+		});
+	});
+
+	it('times out slow individual hydrations without stalling the rest of the batch', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([
+				[ALICE, makeProfile(ALICE)],
+				[BOB, makeProfile(BOB)]
+			])
+		);
+
+		mockLoadPost.mockImplementation((did: string, rkey: string) => {
+			if (did === ALICE) return new Promise(() => {}); // hangs forever
+			return Promise.resolve(makeLoadedPost(did, rkey));
+		});
+
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${ALICE}/site.standard.document/slow` },
+				{ record: `at://${BOB}/site.standard.document/fast` }
+			],
+			{ kinds: ['blog'], moderation: modOptions(), itemTimeout: 30 }
+		);
+
+		expect(items).toHaveLength(1);
+		expect(items[0].rkey).toBe('fast');
+	});
+});

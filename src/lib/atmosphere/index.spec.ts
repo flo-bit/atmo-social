@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AtmosphereItem } from './types.js';
+
+const { mockSignedIn, mockEnabledKinds, mockFetchSkeleton, mockHydrateBatch } = vi.hoisted(() => ({
+	mockSignedIn: vi.fn(() => true),
+	mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
+	mockFetchSkeleton: vi.fn(),
+	mockHydrateBatch: vi.fn()
+}));
+
+vi.mock('#lib/api.js', () => ({ signedIn: mockSignedIn }));
+vi.mock('./foryou.js', () => ({
+	atmosphereSourceKey: () => 'atmo:foryou:all',
+	enabledAtmosphereKinds: mockEnabledKinds,
+	fetchForYouSkeleton: mockFetchSkeleton
+}));
+vi.mock('./hydrate.js', () => ({
+	hydrateAtmosphereBatch: mockHydrateBatch
+}));
+
+import { atmospherePages } from './index.js';
+
+const makeBlogItem = (n: number): AtmosphereItem =>
+	({
+		kind: 'blog',
+		uri: `at://did:plc:a/site.standard.document/doc${n}`,
+		rkey: `doc${n}`,
+		author: { did: 'did:plc:a', handle: 'a.test' },
+		covered: false,
+		post: { rkey: `doc${n}`, title: `Doc ${n}` },
+		inline: 'readers'
+	}) as unknown as AtmosphereItem;
+
+describe('atmospherePages', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockSignedIn.mockReturnValue(true);
+		mockEnabledKinds.mockReturnValue(['blog', 'event', 'grain', 'livestream']);
+	});
+
+	it('buffers one skeleton fetch across multiple hydrated slices and resets on undefined cursor', async () => {
+		const entries = Array.from({ length: 25 }, (_, i) => ({
+			record: `at://did:plc:a/site.standard.document/doc${i}`
+		}));
+		mockFetchSkeleton.mockResolvedValue({ feed: entries, cursor: 'up-2' });
+		mockHydrateBatch.mockImplementation(async (chunk: { record: string }[]) =>
+			chunk.slice(0, 6).map((entry) => {
+				const n = Number(entry.record.split('doc')[1]);
+				return makeBlogItem(n);
+			})
+		);
+
+		const load = atmospherePages({ provider: 'foryou' });
+
+		// Page 1 consumes 10 entries from the 25-entry buffer (gets 6 >= 5), leaves 15 buffered.
+		const p1 = await load(undefined);
+		expect(p1.items).toHaveLength(6);
+		expect(p1.cursor).toBe('1');
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+		expect(mockHydrateBatch).toHaveBeenCalledTimes(1);
+
+		// Page 2 consumes the next 10 entries from buffer without hitting foryou.club again.
+		const p2 = await load(p1.cursor);
+		expect(p2.items).toHaveLength(6);
+		expect(p2.cursor).toBe('2');
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+		expect(mockHydrateBatch).toHaveBeenCalledTimes(2);
+
+		// Refresh (cursor === undefined) resets buffer and fetches fresh skeleton without cursor.
+		const refreshed = await load(undefined);
+		expect(refreshed.items).toHaveLength(6);
+		expect(refreshed.cursor).toBe('1');
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(2);
+		expect(mockFetchSkeleton).toHaveBeenLastCalledWith({
+			kinds: ['blog', 'event', 'grain', 'livestream'],
+			limit: 25,
+			cursor: undefined
+		});
+	});
+
+	it('hydrates up to 2 slices per page when the first slice yields fewer than 5 items', async () => {
+		const entries = Array.from({ length: 20 }, (_, i) => ({
+			record: `at://did:plc:a/site.standard.document/doc${i}`
+		}));
+		mockFetchSkeleton.mockResolvedValueOnce({ feed: entries, cursor: undefined });
+		mockHydrateBatch
+			.mockResolvedValueOnce([makeBlogItem(0), makeBlogItem(1)])
+			.mockResolvedValueOnce([makeBlogItem(10), makeBlogItem(11)]);
+
+		const load = atmospherePages({ provider: 'foryou' });
+		const page = await load(undefined);
+
+		expect(mockHydrateBatch).toHaveBeenCalledTimes(2);
+		expect(page.items).toHaveLength(4);
+		// Buffer is now empty and upstream had no cursor.
+		expect(page.cursor).toBeUndefined();
+	});
+
+	it('fails open when foryou.club throws or when signed out / no kinds enabled', async () => {
+		mockFetchSkeleton.mockRejectedValueOnce(new Error('502 Bad Gateway'));
+		const load = atmospherePages({ provider: 'foryou' });
+
+		expect(await load(undefined)).toEqual({ items: [], cursor: undefined });
+
+		mockSignedIn.mockReturnValue(false);
+		expect(await load(undefined)).toEqual({ items: [], cursor: undefined });
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+
+		mockSignedIn.mockReturnValue(true);
+		mockEnabledKinds.mockReturnValue([]);
+		expect(await load(undefined)).toEqual({ items: [], cursor: undefined });
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+	});
+
+	it('passes shared seenUris and seenLiveStreamers across pages and clears them on refresh', async () => {
+		mockFetchSkeleton.mockResolvedValue({
+			feed: Array.from({ length: 15 }, (_, i) => ({
+				record: `at://did:plc:a/site.standard.document/doc${i}`
+			})),
+			cursor: undefined
+		});
+
+		const observedSizes: { uris: number; streamers: number }[] = [];
+		mockHydrateBatch.mockImplementation(
+			async (
+				chunk: { record: string }[],
+				opts: { seenUris: Set<string>; seenLiveStreamers: Set<string> }
+			) => {
+				observedSizes.push({
+					uris: opts.seenUris.size,
+					streamers: opts.seenLiveStreamers.size
+				});
+				for (const c of chunk) opts.seenUris.add(c.record);
+				opts.seenLiveStreamers.add('did:plc:streamer');
+				return Array.from({ length: 5 }, (_, i) => makeBlogItem(i));
+			}
+		);
+
+		const load = atmospherePages({ provider: 'foryou' });
+		const p1 = await load(undefined);
+		await load(p1.cursor);
+		await load(undefined);
+
+		expect(observedSizes).toEqual([
+			{ uris: 0, streamers: 0 },
+			{ uris: 10, streamers: 1 },
+			{ uris: 0, streamers: 0 }
+		]);
+	});
+});

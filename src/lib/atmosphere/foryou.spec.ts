@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/api.js';
+
+const { mockGet, mockSignedIn, mockRequestAccount, mockSettings, mockSession } = vi.hoisted(() => ({
+	mockGet: vi.fn(),
+	mockSignedIn: vi.fn(() => true),
+	mockRequestAccount: vi.fn<() => string | null>(() => 'did:plc:viewer'),
+	mockSettings: { appsOff: [] as string[] },
+	mockSession: { did: 'did:plc:viewer' as string | null }
+}));
+
+vi.mock('#lib/api.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/api.js')>();
+	return {
+		...actual,
+		get: mockGet,
+		signedIn: mockSignedIn,
+		requestAccount: mockRequestAccount
+	};
+});
+
+vi.mock('#lib/state/ui.svelte.js', () => ({ settings: mockSettings }));
+vi.mock('#lib/state/session.svelte.js', () => ({ session: mockSession }));
+
+import {
+	atmosphereSourceKey,
+	enabledAtmosphereKinds,
+	fetchForYouSkeleton,
+	forYouCooldownUntil,
+	resetForYouCooldown
+} from './foryou.js';
+import { ATMOSPHERE_COLLECTIONS, FOR_YOU_PROXY } from './types.js';
+
+describe('foryou client and kind filtering', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockSettings.appsOff = [];
+		mockSession.did = 'did:plc:viewer';
+		mockSignedIn.mockReturnValue(true);
+		mockRequestAccount.mockReturnValue('did:plc:viewer');
+		resetForYouCooldown();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('filters enabledAtmosphereKinds by settings.appsOff and optional subset', () => {
+		expect(enabledAtmosphereKinds()).toEqual(['blog', 'event', 'grain', 'livestream']);
+
+		mockSettings.appsOff = ['grain', 'streamplace'];
+		expect(enabledAtmosphereKinds()).toEqual(['blog', 'event']);
+		expect(enabledAtmosphereKinds(['event', 'grain', 'event'])).toEqual(['event']);
+		expect(enabledAtmosphereKinds([])).toEqual([]);
+	});
+
+	it('changes atmosphereSourceKey when enabled apps, subset, or account changes', () => {
+		const base = atmosphereSourceKey({ provider: 'foryou' });
+		expect(base).toBe('atmo:foryou:blog,event,grain,livestream:did:plc:viewer');
+
+		mockSettings.appsOff = ['blog'];
+		const noBlog = atmosphereSourceKey({ provider: 'foryou' });
+		expect(noBlog).not.toBe(base);
+		expect(noBlog).toBe('atmo:foryou:event,grain,livestream:did:plc:viewer');
+
+		const subset = atmosphereSourceKey({ provider: 'foryou', kinds: ['grain', 'event'] });
+		expect(subset).toBe('atmo:foryou:event,grain:did:plc:viewer');
+
+		mockSession.did = 'did:plc:other';
+		const switched = atmosphereSourceKey({ provider: 'foryou' });
+		expect(switched).toBe('atmo:foryou:event,grain,livestream:did:plc:other');
+	});
+
+	it('returns empty without calling the network when signed out or kinds is empty', async () => {
+		mockSignedIn.mockReturnValue(false);
+		expect(await fetchForYouSkeleton({ kinds: ['blog'] })).toEqual({
+			feed: [],
+			cursor: undefined
+		});
+		expect(mockGet).not.toHaveBeenCalled();
+
+		mockSignedIn.mockReturnValue(true);
+		expect(await fetchForYouSkeleton({ kinds: [] })).toEqual({ feed: [], cursor: undefined });
+		expect(mockGet).not.toHaveBeenCalled();
+	});
+
+	it('queries club.foryou.feed.getFeedSkeleton via FOR_YOU_PROXY and validates shape defensively', async () => {
+		mockGet.mockResolvedValueOnce({
+			feed: [
+				{ record: 'at://did:plc:a/site.standard.document/1', feedContext: 'ctx-1' },
+				{ record: 123 },
+				null,
+				{ record: '' },
+				{ record: 'at://did:plc:b/social.grain.gallery/2', feedContext: 42 }
+			],
+			cursor: 'cursor-2'
+		});
+
+		const page = await fetchForYouSkeleton({
+			kinds: ['blog', 'grain'],
+			limit: 25,
+			cursor: 'cursor-1'
+		});
+
+		expect(mockGet).toHaveBeenCalledWith(
+			'club.foryou.feed.getFeedSkeleton',
+			{
+				nsid: `${ATMOSPHERE_COLLECTIONS.blog},${ATMOSPHERE_COLLECTIONS.grain}`,
+				limit: 25,
+				cursor: 'cursor-1'
+			},
+			{ proxy: FOR_YOU_PROXY, signal: undefined }
+		);
+		expect(page).toEqual({
+			feed: [
+				{ record: 'at://did:plc:a/site.standard.document/1', feedContext: 'ctx-1' },
+				{ record: 'at://did:plc:b/social.grain.gallery/2' }
+			],
+			cursor: 'cursor-2'
+		});
+	});
+
+	it('records a cooldown on 429 and skips requests until it expires', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
+
+		mockGet.mockRejectedValueOnce(new ApiError('RateLimitExceeded', 'Slow down', 429, 15_000));
+		await expect(fetchForYouSkeleton({ kinds: ['blog'] })).rejects.toMatchObject({ status: 429 });
+		expect(forYouCooldownUntil()).toBe(Date.now() + 15_000);
+
+		// During cooldown, no network request is made.
+		mockGet.mockClear();
+		expect(await fetchForYouSkeleton({ kinds: ['blog'] })).toEqual({
+			feed: [],
+			cursor: undefined
+		});
+		expect(mockGet).not.toHaveBeenCalled();
+
+		// Once cooldown passes, requests resume.
+		vi.advanceTimersByTime(15_001);
+		mockGet.mockResolvedValueOnce({
+			feed: [{ record: 'at://did:plc:a/site.standard.document/9' }]
+		});
+		const resumed = await fetchForYouSkeleton({ kinds: ['blog'] });
+		expect(mockGet).toHaveBeenCalledTimes(1);
+		expect(resumed.feed).toHaveLength(1);
+	});
+});
