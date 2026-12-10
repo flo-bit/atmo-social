@@ -7,6 +7,9 @@ is loaded only when it first appears.
 - **Events**: atmo.rsvp event links show date, place and attendees, with RSVP buttons. The card
   opens the event's page.
 - **Tangled strings**: shared code snippets, syntax-highlighted.
+- **Reviews**: a review of a film or show on atmo.watch or Popfeed, or its at-URI alone on a
+  line, is a card with poster, title, stars, the start of the text and the author; it opens the
+  review on atmo.watch. See [Movies & TV](./watch.md).
 
 Outside posts (in blog articles, stream chat, and wherever Kit draws text) a link on its own
 line is shown the same way, from one list (`appLinkEmbeds` in `src/lib/embeds/`, which the
