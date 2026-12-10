@@ -48,12 +48,12 @@ export class Query<T> {
 	#key: string;
 	#fetch: () => Promise<T>;
 
-	constructor(key: string, fetch: () => Promise<T>) {
+	constructor(key: string, fetch: () => Promise<T>, fresh = FRESH) {
 		this.#key = key;
 		this.#fetch = fetch;
 		const hit = store.get(key);
 		this.data = hit?.data as T | undefined;
-		if (hit && Date.now() - hit.at < FRESH) return;
+		if (hit && Date.now() - hit.at < fresh) return;
 		// Start outside the reactive computation that created the query.
 		queueMicrotask(() => void this.reload());
 	}
@@ -77,7 +77,12 @@ export class Query<T> {
 	}
 }
 
-export const query = <T>(key: string, fetch: () => Promise<T>) => new Query(key, fetch);
+/** `fresh`: how long a cached answer is shown without asking again (30 s by default). */
+export const query = <T>(
+	key: string,
+	fetch: () => Promise<T>,
+	{ fresh }: { fresh?: number } = {}
+) => new Query(key, fetch, fresh);
 
 /** Warm the cache ahead of a likely navigation. Failures are left for the screen to report. */
 export function prefetch<T>(key: string, fetch: () => Promise<T>): Promise<T | undefined> {

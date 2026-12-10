@@ -14,7 +14,8 @@ import {
 	activity,
 	followedDids,
 	friendReviews,
-	reviewPage,
+	reviewLists,
+	unique,
 	watchedPage,
 	watchlistPage,
 	type Activity,
@@ -36,23 +37,59 @@ async function shown(found: Timed[]): Promise<ReviewCardModel[]> {
 	);
 }
 
+/** How many reviews a page takes from its lists, before moderation leaves some out. */
+const PAGE = 20;
+
+type Run = { id: number; merged: Merged<Timed>; pages: Timed[][] };
+/** Merges kept for cursors still in use: the list on screen, and one a refresh may replace. */
+const KEPT = 3;
+
+/**
+ * A list read through `Merged`, as a Pager. The cursor names the merge and the page
+ * (`<merge>:<page>`), and a merge keeps its pages, so asking for a page again (Try again, after
+ * a failure) gives that same page. A first page, as a refresh asks for, starts a new merge, kept
+ * only once that page is complete; the merge behind the list on screen stays until a newer one
+ * is in. After a refresh that failed, Try again goes on with the list on screen.
+ */
+export function mergedPager(
+	build: () => Promise<Merged<Timed>>,
+	show: (found: Timed[]) => Promise<ReviewCardModel[]>,
+	size = PAGE
+): Pager<ReviewCardModel> {
+	const runs = new Map<number, Run>();
+	let ids = 0;
+	return new Pager<ReviewCardModel>(
+		async (cursor) => {
+			let run: Run | undefined;
+			let page = 0;
+			if (cursor) {
+				const [id, wanted] = cursor.split(':').map(Number);
+				run = runs.get(id);
+				// A merge no longer kept: that list has ended.
+				if (!run || !Number.isInteger(wanted)) return { items: [] };
+				page = wanted;
+			} else run = { id: ++ids, merged: await build(), pages: [] };
+			const found = (run.pages[page] ??= await run.merged.next(size));
+			const items = unique(await show(found), (review) => review.uri);
+			if (!runs.has(run.id)) {
+				runs.set(run.id, run);
+				for (const id of runs.keys()) if (runs.size > KEPT) runs.delete(id);
+			}
+			const more = page + 1 < run.pages.length || !run.merged.done;
+			return { items, cursor: more ? `${run.id}:${page + 1}` : undefined };
+		},
+		(review) => review.uri
+	);
+}
+
 /** Recent written reviews of films and shows, everyone's. Per reader: moderation decides. */
 export const recentReviews = () =>
-	pager(
-		`watch:recent:${session.did ?? ''}`,
-		() =>
-			new Pager<ReviewCardModel>(
-				async (cursor) => {
-					const page = await reviewPage(cursor);
-					return { items: await shown(page.items), cursor: page.cursor };
-				},
-				(review) => review.uri
-			)
-	);
+	pager(`watch:recent:${session.did ?? ''}`, () => mergedPager(async () => reviewLists(), shown));
 
 /**
  * The accounts the reader follows, newest first, from the copy of their repository on this
- * device (or their server, when the mirror does not have it).
+ * device (or their server, when the mirror does not have it). The copy is read once a session
+ * (`repoRecords`): someone followed since then is asked about after a reload.
  */
 export async function follows(viewer: string): Promise<string[]> {
 	const records = await repoRecords<{ subject?: unknown }>(viewer, 'app.bsky.graph.follow', {
@@ -64,47 +101,47 @@ export async function follows(viewer: string): Promise<string[]> {
 export type FriendActivity = Activity & { author: WatchActor };
 /** How many of the newest things friends did are shown. */
 export const ACTIVITY = 12;
+/** Most tiles for one person: one who added many titles at once does not fill the grid. */
+export const PER_PERSON = 2;
+/** Asked for per batch: more than are shown, as moderation and `PER_PERSON` leave some out. */
+const ASKED = 36;
+/** How long what friends did is shown again without asking: a visit asks 13 batches at most. */
+export const FRIENDS_FRESH = 5 * 60_000;
+
+/** Of the things friends did, newest first, at most `PER_PERSON` for each person. */
+export function fewPerPerson<T extends { did: string }>(entries: T[], most = PER_PERSON): T[] {
+	const counts = new Map<string, number>();
+	return entries.filter((entry) => {
+		const count = (counts.get(entry.did) ?? 0) + 1;
+		counts.set(entry.did, count);
+		return count <= most;
+	});
+}
 
 /** What the people the reader follows did last; `null` when they follow nobody. */
 export const friendActivity = (viewer: string) =>
-	query(`watch:activity:${viewer}`, async (): Promise<FriendActivity[] | null> => {
-		const dids = await follows(viewer);
-		if (!dids.length) return null;
-		// Some may be left out; more are asked for than are shown.
-		const found = await activity(dids, ACTIVITY * 2);
-		if (!found.length) return [];
-		const authors = await loadAuthors(found.map((entry) => entry.did));
-		return listed(found, (entry) => entry.did, authors, session.moderation)
-			.slice(0, ACTIVITY)
-			.map(({ item, author }) => ({ ...item, author }));
-	});
-
-/** How many of friends' reviews a page holds, before moderation leaves some out. */
-const FRIENDS_PAGE = 20;
+	query(
+		`watch:activity:${viewer}`,
+		async (): Promise<FriendActivity[] | null> => {
+			const dids = await follows(viewer);
+			if (!dids.length) return null;
+			const found = await activity(dids, ASKED);
+			if (!found.length) return [];
+			const authors = await loadAuthors(found.map((entry) => entry.did));
+			const shown = listed(found, (entry) => entry.did, authors, session.moderation).map(
+				({ item, author }) => ({ ...item, author })
+			);
+			return fewPerPerson(shown).slice(0, ACTIVITY);
+		},
+		{ fresh: FRIENDS_FRESH }
+	);
 
 /** The written reviews of the people the reader follows, newest first. */
 export const friendsReviews = (viewer: string) =>
-	pager(`watch:friends:${viewer}`, () => {
-		let merged: Merged<Timed> | undefined;
-		let page = 0;
-		// Taken from the lists but not shown yet: their authors could not be looked up.
-		let held: Timed[] | undefined;
-		return new Pager<ReviewCardModel>(
-			async (cursor) => {
-				// The first page starts over, with the follows as they are now.
-				if (!cursor || !merged) {
-					merged = friendReviews(await follows(viewer));
-					page = 0;
-					held = undefined;
-				}
-				const found = (held ??= await merged.next(FRIENDS_PAGE));
-				const items = await shown(found);
-				held = undefined;
-				return { items, cursor: merged.done ? undefined : String(++page) };
-			},
-			(review) => review.uri
-		);
-	});
+	pager(`watch:friends:${viewer}`, () =>
+		// A first page starts over, with the follows as they are now.
+		mergedPager(async () => friendReviews(await follows(viewer)), shown)
+	);
 
 /** What an account watched, latest first, with its ratings. */
 export const watchedList = (did: string) =>
@@ -125,14 +162,9 @@ export const watchlistList = (did: string) =>
  * moderation already: its name and picture are the profile's.
  */
 export const accountReviews = (did: string) =>
-	pager(
-		`watch:reviews:${did}`,
-		() =>
-			new Pager<ReviewCardModel>(
-				async (cursor) => {
-					const page = await reviewPage(cursor, { actor: did });
-					return { items: page.items.map((entry) => entry.review), cursor: page.cursor };
-				},
-				(review) => review.uri
-			)
+	pager(`watch:reviews:${did}`, () =>
+		mergedPager(
+			async () => reviewLists(did),
+			async (found) => found.map((entry) => entry.review)
+		)
 	);

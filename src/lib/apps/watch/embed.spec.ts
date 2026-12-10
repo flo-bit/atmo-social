@@ -14,7 +14,7 @@ vi.mock('#lib/api.js', async (original) => ({
 		actor.startsWith('did:') ? actor : did(actor.replace(/\.test$/, ''))
 }));
 
-const { loadReview } = await import('./embed.js');
+const { MISSING_FOR, loadReview } = await import('./embed.js');
 
 const did = (name: string) => `did:plc:${name.padEnd(24, 'x')}`;
 const profile = (name: string, extra: Record<string, unknown> = {}) => ({
@@ -124,5 +124,20 @@ describe('a review linked in a post', () => {
 			vi.fn(async () => Response.json(found))
 		);
 		expect(await loadReview({ actor: did('cat'), rkey: 'r1' })).toMatchObject({ uri: found.uri });
+	});
+
+	it('is asked for again a minute after the index did not have it, as it may be indexed meanwhile', async () => {
+		vi.useFakeTimers();
+		try {
+			const ref = { actor: did('dan'), rkey: 'new' };
+			expect(await loadReview(ref)).toBeNull();
+			const found = record('dan', 'new');
+			index[found.uri] = found;
+			expect(await loadReview(ref)).toBeNull();
+			await vi.advanceTimersByTimeAsync(MISSING_FOR);
+			expect(await loadReview(ref)).toMatchObject({ uri: found.uri });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
