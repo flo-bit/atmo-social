@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
 const shot = (page, name) =>
 	process.env.SCREENSHOTS
-		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png`})
+		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
 		: undefined;
 
 const FOR_YOU_URI = 'at://did:plc:3guzzweuqraryl3rdkimjamk/app.bsky.feed.generator/for-you';
