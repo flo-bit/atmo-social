@@ -580,7 +580,7 @@
 <!-- A stream left playing goes on in a corner; in a conversation, clear of its message box. -->
 <MiniPlayer top={immersive} />
 {#if settings.rpgActor && session.did && !immersive && !bare}
-	<RpgActors me={session.did} {visitor} lift={small.current && !chrome.hidden ? '62px' : '0px'} />
+	<RpgActors me={session.did} {visitor} bar={small.current} lowered={chrome.hidden} />
 {/if}
 <ProfileHoverCard />
 <Shortcuts />

@@ -4,7 +4,14 @@
 
 	// The reader's rpg.actor character walks along the bottom of the window. On the profile of
 	// someone who has one too, theirs comes along, and the two stop to greet each other.
-	let { me, visitor, lift = '0px' }: { me: string; visitor?: string; lift?: string } = $props();
+	// On a phone they walk on the bottom bar, and step down with it when it slides away. Moved
+	// like the bar, with a transform: iOS holds back layout changes while momentum scrolling.
+	let {
+		me,
+		visitor,
+		bar = false,
+		lowered = false
+	}: { me: string; visitor?: string; bar?: boolean; lowered?: boolean } = $props();
 
 	type Actor = {
 		key: string;
@@ -143,8 +150,9 @@
 <div
 	aria-hidden="true"
 	bind:clientWidth={width}
-	class="pointer-events-none fixed right-0 left-0 z-10 h-12 transition-[bottom] duration-200 motion-reduce:transition-none sm:left-18"
-	style:bottom="calc({lift} + env(safe-area-inset-bottom))"
+	class="pointer-events-none fixed right-0 left-0 z-10 h-12 transition-transform duration-200 motion-reduce:transition-none sm:left-18 {bar
+		? 'bottom-[calc(62px+env(safe-area-inset-bottom))]'
+		: 'bottom-[env(safe-area-inset-bottom)]'} {bar && lowered ? 'translate-y-[62px]' : ''}"
 >
 	{#each actors as actor (actor.key)}
 		{@const { sprite } = actor}
