@@ -581,8 +581,8 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		assert.match(await blogRow.innerText(), /Writer writes about Atmosphere/);
 		assert.match(await blogRow.innerText(), /Writer's Notebook/);
 		const activity = (row) => row.locator('[data-atmosphere-activity]').innerText();
-		assert.match(await activity(blogRow), /Writer\s+wrote:/);
-		assert.equal(await blogRow.locator('[data-atmosphere-card]').count(), 1);
+		assert.match(await activity(blogRow), /Writer\s+in\s/);
+		assert.match(await blogRow.locator('[data-atmosphere-provenance]').innerText(), /article/i);
 
 		// Verify the real XRPC proxy header and NSID filter sent to foryou.club.
 		assert.ok(state.skeletonRequests.length >= 1, 'expected at least one skeleton call');
@@ -615,7 +615,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await eventRow.waitFor();
 		assert.match(await eventRow.innerText(), /Atmosphere Meetup Berlin/);
 		// A followed friend going leads the row; unfollowed RSVPs and the organizer do not.
-		assert.match(await activity(eventRow), /Friend\s+is going to:/);
+		assert.match(await activity(eventRow), /Friend\s+is going/);
 		assert.doesNotMatch(await activity(eventRow), /Stranger|Host|is hosting/);
 		// Inline RSVP works without leaving the feed.
 		await eventRow.getByRole('button', { name: 'Go' }).click();
@@ -628,9 +628,8 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		const grainRow = page.locator(`article[data-atmosphere-uri="${GRAIN_URI}"]`);
 		await grainRow.waitFor();
 		assert.match(await grainRow.innerText(), /Autumn in Kyoto/);
-		assert.match(await grainRow.innerText(), /grain\.social ↗/);
-		assert.match(await activity(grainRow), /Photographer\s+shared a photo gallery:/);
-		assert.equal(await grainRow.locator('[data-atmosphere-card]').count(), 1);
+		assert.match(await grainRow.innerText(), /Gallery on Grain ↗/i);
+		assert.match(await activity(grainRow), /Photographer\s+shared \d+ photos?/);
 		assert.match(await grainRow.innerText(), /2 photos/);
 		// Clicking a Grain photo opens the lightbox.
 		await grainRow.getByRole('button', { name: /View image: Red torii gates/ }).click();
@@ -641,7 +640,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await streamRow.waitFor();
 		assert.match(await streamRow.innerText(), /Live coding Atmosphere feeds/);
 		assert.match(await streamRow.innerText(), /42 watching/);
-		assert.match(await activity(streamRow), /Streamer\s+is streaming live:/);
+		assert.match(await activity(streamRow), /Streamer\s+is live/);
 
 		// Muted author's Atmosphere item is excluded.
 		assert.equal(await page.locator(`article[data-atmosphere-uri*="${muted.did}"]`).count(), 0);

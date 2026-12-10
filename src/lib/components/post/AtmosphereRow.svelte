@@ -2,7 +2,6 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Icon } from '@atmo-dev/kit';
 	import { blobImage, formatCount } from '@atmo-dev/kit/streamplace-data';
-	import { PublicationIcon } from '@atmo-dev/kit/articles';
 	import { BookOpen, CalendarDays, Images as ImagesIcon, Play } from '@sketchyicons/svelte';
 	import { imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf, publicationHref, readerHref } from '#lib/apps/blog/links.js';
@@ -19,6 +18,7 @@
 	import { settings, showPhotos } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { actorId, profileHref } from '#lib/util/uri.js';
+	import UserAvatar from '../UserAvatar.svelte';
 	import Gallery from './Gallery.svelte';
 	import Images from './Images.svelte';
 
@@ -41,17 +41,19 @@
 	let verb = $derived.by(() => {
 		switch (item.kind) {
 			case 'blog':
-				return 'wrote:';
+				return 'wrote';
 			case 'event':
 				if (goingFriends.length > 1) {
 					const rest = goingFriends.length - 1;
-					return `and ${rest} ${rest === 1 ? 'other' : 'others'} are going to:`;
+					return `and ${rest} ${rest === 1 ? 'other' : 'others'} are going`;
 				}
-				return goingFriends.length ? 'is going to:' : 'is hosting:';
-			case 'grain':
-				return 'shared a photo gallery:';
+				return goingFriends.length ? 'is going' : 'is hosting';
+			case 'grain': {
+				const count = item.gallery.photos.length;
+				return `shared ${count} ${count === 1 ? 'photo' : 'photos'}${item.gallery.place ? ` · ${item.gallery.place}` : ''}`;
+			}
 			case 'livestream':
-				return 'is streaming live:';
+				return streamViewers ? `is live · ${formatCount(streamViewers)} watching` : 'is live';
 		}
 	});
 	let blogHere = $derived(
@@ -89,7 +91,7 @@
 			case 'event':
 				return { label: 'Event', href: '/events', external: false };
 			case 'grain':
-				return { label: 'Grain ↗', href: item.gallery.url, external: true };
+				return { label: 'Gallery on Grain ↗', href: item.gallery.url, external: true };
 			case 'livestream':
 				return { label: 'Live', href: channelHref(actor), external: false };
 		}
@@ -193,9 +195,28 @@
 	}
 </script>
 
+{#snippet byline()}
+	<p
+		data-atmosphere-activity
+		class="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug muted"
+	>
+		<UserAvatar profile={lead} size={18} />
+		<span class="min-w-0 truncate">
+			<a href={profileHref(lead)} class="font-medium hover-action text-base-900 dark:text-base-100">
+				{displayName(lead)}
+			</a>
+			<span data-atmosphere-verb>{verb}</span>
+		</span>
+		{#if timestamp && item.kind !== 'livestream'}
+			<span aria-hidden="true">·</span>
+			<span class="shrink-0" title={fullDate(timestamp)}>{ago(timestamp)}</span>
+		{/if}
+	</p>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
-	class="relative cursor-pointer line px-4 hover:bg-base-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:hover:bg-base-900/40 dark:focus-visible:outline-accent-300 {settings.hidePostLines
+	class="relative cursor-pointer line bg-base-100/70 pt-3 pr-4 pb-3.5 pl-[70px] hover:bg-base-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:bg-base-900/50 dark:hover:bg-base-900/80 dark:focus-visible:outline-accent-300 {settings.hidePostLines
 		? 'rounded-panel'
 		: border
 			? 'border-b'
@@ -213,240 +234,174 @@
 	onclick={open}
 	onkeydown={key}
 >
-	<div>
-		<div class="min-w-0 pt-3 pb-3.5">
-			<div
-				data-atmosphere-activity
-				class="flex min-w-0 items-center gap-1.5 text-[15px] leading-snug"
+	<a
+		href={provenance.href}
+		target={provenance.external ? '_blank' : undefined}
+		rel={provenance.external ? 'noopener noreferrer' : undefined}
+		data-atmosphere-provenance
+		class="flex w-fit items-center gap-1.5 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
+	>
+		{#if item.kind === 'livestream'}
+			<span class="size-2 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none"></span>
+		{:else}
+			<Icon
+				img={item.kind === 'blog' ? BookOpen : item.kind === 'event' ? CalendarDays : ImagesIcon}
+				size={13}
+			/>
+		{/if}
+		{provenance.label}
+	</a>
+
+	{#if warnText}
+		<div
+			data-no-nav
+			data-atmosphere-warning
+			class="mt-2 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2"
+		>
+			<span class="text-sm muted">{warnText}</span>
+			<button
+				type="button"
+				class="cursor-pointer text-sm font-medium action"
+				onclick={() => (revealed = !revealed)}
 			>
-				{#if item.kind === 'livestream'}
-					<span class="grid size-[15px] shrink-0 place-items-center" aria-hidden="true">
-						<span class="size-2 animate-pulse rounded-full bg-accent-500"></span>
-					</span>
-				{:else}
-					<span class="shrink-0 muted" aria-hidden="true">
-						<Icon
-							img={item.kind === 'blog'
-								? BookOpen
-								: item.kind === 'event'
-									? CalendarDays
-									: ImagesIcon}
-							size={15}
-						/>
-					</span>
-				{/if}
-				<span class="min-w-0 truncate">
-					<a href={profileHref(lead)} class="font-semibold hover-action">{displayName(lead)}</a>
-					<span class="muted" data-atmosphere-verb>{verb}</span>
-				</span>
-				{#if timestamp && item.kind !== 'livestream'}
-					<span class="muted" aria-hidden="true">·</span>
-					<a
-						href={primaryLink.href}
-						target={primaryLink.external ? '_blank' : undefined}
-						rel={primaryLink.external ? 'noopener noreferrer' : undefined}
-						class="shrink-0 hover-action muted"
-						title={fullDate(timestamp)}
-					>
-						{ago(timestamp)}
-					</a>
-				{/if}
+				{revealed ? 'Hide' : 'Show'}
+			</button>
+		</div>
+	{/if}
+
+	{#if item.kind === 'blog'}
+		<div class="mt-1.5 flex items-start gap-3">
+			<div class="min-w-0 flex-1">
 				<a
-					href={provenance.href}
-					target={provenance.external ? '_blank' : undefined}
-					rel={provenance.external ? 'noopener noreferrer' : undefined}
-					data-atmosphere-provenance
-					class="ml-auto max-w-36 shrink-0 truncate pl-2 text-xs hover-action muted"
+					href={primaryLink.href}
+					target={primaryLink.external ? '_blank' : undefined}
+					rel={primaryLink.external ? 'noopener noreferrer' : undefined}
+					data-sveltekit-preload-code={blogHere ? 'hover' : undefined}
+					class="block text-lg leading-tight font-bold tracking-tight text-balance hover-action"
 				>
-					{provenance.label}
+					{item.post.title}
 				</a>
-			</div>
-
-			{#if warnText}
-				<div
-					data-no-nav
-					data-atmosphere-warning
-					class="mt-1.5 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2"
-				>
-					<span class="text-sm muted">{warnText}</span>
-					<button
-						type="button"
-						class="cursor-pointer text-sm font-medium action"
-						onclick={() => (revealed = !revealed)}
-					>
-						{revealed ? 'Hide' : 'Show'}
-					</button>
-				</div>
-			{/if}
-
-			{#if !gated}
-				{#if item.kind === 'blog'}
-					<div data-atmosphere-card class="group/card mt-2 overflow-hidden rounded-ui border line">
-						{#if item.post.cover && !hideBlogCover}
-							<img
-								src={imageUrl(item.post.did, item.post.cover, 'thumbnail')}
-								alt=""
-								loading="lazy"
-								class="aspect-[1.91/1] w-full border-b line recess object-cover"
-							/>
-						{/if}
-						<div class="p-3.5">
-							{#if item.post.publicationName}
-								<a
-									href={item.post.publication
-										? publicationHref(actor, item.post.publication)
-										: '/blog'}
-									class="flex w-fit max-w-full items-center gap-1.5 text-xs font-medium hover-action muted"
-								>
-									{#if !hideBlogCover}
-										<PublicationIcon
-											name={item.post.publicationName}
-											src={item.post.publicationIcon
-												? imageUrl(item.post.did, item.post.publicationIcon, 'icon')
-												: undefined}
-											size={16}
-										/>
-									{/if}
-									<span class="truncate">{item.post.publicationName}</span>
-								</a>
-							{/if}
-							<a
-								href={primaryLink.href}
-								target={primaryLink.external ? '_blank' : undefined}
-								rel={primaryLink.external ? 'noopener noreferrer' : undefined}
-								data-sveltekit-preload-code={blogHere ? 'hover' : undefined}
-								class="mt-1.5 block text-xl leading-tight font-bold tracking-tight text-balance group-hover/card:action"
-							>
-								{item.post.title}
-							</a>
-							{#if item.post.description}
-								<p class="mt-1.5 line-clamp-3 text-[15px] leading-snug muted">
-									{item.post.description}
-								</p>
-							{/if}
-							{#if !blogHere}
-								<p class="mt-2 truncate text-xs muted">{hostOf(item.post.url)} ↗</p>
-							{/if}
-						</div>
-					</div>
-				{:else if item.kind === 'event'}
-					{@const eventRef = seedEvent(actor, item.rkey, item.event)}
-					<div class="mt-2">
-						<EventEmbed
-							ref={eventRef}
-							url={`https://atmo.rsvp/p/${encodeURIComponent(actor)}/e/${encodeURIComponent(item.rkey)}`}
-						>
-							{#snippet fallback()}
-								<a
-									href={eventHref(actor, item.rkey)}
-									class="block rounded-ui border line px-3 py-2.5 text-[15px] font-semibold hover-action"
-								>
-									{item.event.value?.name || 'Event'}
-								</a>
-							{/snippet}
-						</EventEmbed>
-					</div>
-				{:else if item.kind === 'grain'}
-					{@const titled = !!item.gallery.title && item.gallery.title !== 'Untitled'}
-					{@const count = item.gallery.photos.length}
-					<div data-atmosphere-card class="mt-2 overflow-hidden rounded-ui border line p-3">
-						{#if titled}
-							<p class="text-lg leading-tight font-bold tracking-tight">{item.gallery.title}</p>
-						{/if}
-						{#if item.gallery.description}
-							<p class="mt-0.5 line-clamp-2 text-sm leading-snug muted">
-								{item.gallery.description}
-							</p>
-						{/if}
-						{#if count === 1}
-							<div class={titled || item.gallery.description ? 'mt-2' : ''}>
-								<Images images={item.gallery.photos} />
-							</div>
-						{:else if count > 1}
-							<div
-								class={titled || item.gallery.description ? 'mt-2' : ''}
-								style="--bleed-l: 12px; --bleed-r: 12px"
-							>
-								<Gallery images={item.gallery.photos} />
-							</div>
-						{/if}
-						<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs muted">
-							<span class="shrink-0">{count} {count === 1 ? 'photo' : 'photos'}</span>
-							{#if item.gallery.place}
-								<span aria-hidden="true">·</span>
-								<span class="min-w-0 truncate">{item.gallery.place}</span>
-							{/if}
-							<span aria-hidden="true">·</span>
-							<a
-								href={item.gallery.url}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="shrink-0 hover-action"
-							>
-								grain.social ↗
-							</a>
-						</p>
-					</div>
-				{:else if item.kind === 'livestream'}
-					<div data-no-nav data-atmosphere-stream class="mt-2" {@attach inView}>
-						<div class="overflow-hidden rounded-ui border line">
-							<div class="relative aspect-video bg-black">
-								{#if playing}
-									{#await import('@atmo-dev/kit/streamplace') then { StreamPlayer }}
-										<StreamPlayer
-											user={item.stream.author.did}
-											live
-											poster={streamPoster}
-											title={item.stream.record?.title}
-											bind:volume
-											bind:muted
-										/>
-									{/await}
-								{:else}
-									<button
-										type="button"
-										class="group/play absolute inset-0 grid cursor-pointer place-items-center"
-										aria-label="Play {streamTitle}"
-										onclick={() => (playing = true)}
-									>
-										{#if streamThumb}
-											<img
-												src={streamThumb}
-												alt=""
-												class="absolute inset-0 size-full object-cover"
-											/>
-										{/if}
-										<span
-											class="relative grid size-12 place-items-center rounded-full bg-black/60 text-white transition group-hover/play:bg-black/75"
-										>
-											<Icon img={Play} size={22} />
-										</span>
-										<span
-											class="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white"
-										>
-											<span class="size-1.5 rounded-full bg-accent-500"></span>
-											Live{#if streamViewers}&nbsp;· {formatCount(streamViewers)} watching{/if}
-										</span>
-									</button>
-								{/if}
-							</div>
-							<a
-								href={channelHref(actor)}
-								data-sveltekit-preload-code="hover"
-								class="group/link flex items-center gap-3 border-t line p-3"
-							>
-								<span class="min-w-0">
-									<span
-										class="line-clamp-2 block text-lg leading-tight font-bold tracking-tight group-hover/link:action"
-									>
-										{streamTitle}
-									</span>
-								</span>
-							</a>
-						</div>
-					</div>
+				{#if item.post.description && !gated}
+					<p class="mt-1 line-clamp-2 text-[15px] leading-snug muted">{item.post.description}</p>
 				{/if}
+			</div>
+			{#if item.post.cover && !hideBlogCover}
+				<img
+					src={imageUrl(item.post.did, item.post.cover, 'thumbnail')}
+					alt=""
+					loading="lazy"
+					class="aspect-[4/3] w-24 shrink-0 rounded-ui recess object-cover sm:w-28"
+				/>
 			{/if}
 		</div>
-	</div>
+		<p
+			data-atmosphere-activity
+			class="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug muted"
+		>
+			<UserAvatar profile={lead} size={18} />
+			<span class="min-w-0 truncate">
+				<a
+					href={profileHref(lead)}
+					class="font-medium hover-action text-base-900 dark:text-base-100"
+				>
+					{displayName(lead)}
+				</a>
+				{#if item.post.publicationName}
+					<span data-atmosphere-verb>in</span>
+					<a
+						href={item.post.publication ? publicationHref(actor, item.post.publication) : '/blog'}
+						class="hover-action"
+					>
+						{item.post.publicationName}
+					</a>
+				{/if}
+			</span>
+			{#if timestamp}
+				<span aria-hidden="true">·</span>
+				<span class="shrink-0" title={fullDate(timestamp)}>{ago(timestamp)}</span>
+			{/if}
+			{#if !blogHere}
+				<span aria-hidden="true">·</span>
+				<span class="min-w-0 truncate">{hostOf(item.post.url)} ↗</span>
+			{/if}
+		</p>
+	{:else if !gated && item.kind === 'event'}
+		{@const eventRef = seedEvent(actor, item.rkey, item.event)}
+		<div class="mt-2">
+			<EventEmbed
+				ref={eventRef}
+				url={`https://atmo.rsvp/p/${encodeURIComponent(actor)}/e/${encodeURIComponent(item.rkey)}`}
+			>
+				{#snippet fallback()}
+					<a
+						href={eventHref(actor, item.rkey)}
+						class="block text-lg leading-tight font-bold tracking-tight hover-action"
+					>
+						{item.event.value?.name || 'Event'}
+					</a>
+				{/snippet}
+			</EventEmbed>
+		</div>
+		{@render byline()}
+	{:else if !gated && item.kind === 'grain'}
+		{@const titled = !!item.gallery.title && item.gallery.title !== 'Untitled'}
+		{@const count = item.gallery.photos.length}
+		{#if titled}
+			<p class="mt-1.5 text-lg leading-tight font-bold tracking-tight">{item.gallery.title}</p>
+		{/if}
+		{#if item.gallery.description}
+			<p class="mt-1 line-clamp-2 text-[15px] leading-snug muted">{item.gallery.description}</p>
+		{/if}
+		{#if count === 1}
+			<div class="mt-2"><Images images={item.gallery.photos} /></div>
+		{:else if count > 1}
+			<div class="mt-2" style="--bleed-l: 70px; --bleed-r: 16px">
+				<Gallery images={item.gallery.photos} />
+			</div>
+		{/if}
+		{@render byline()}
+	{:else if !gated && item.kind === 'livestream'}
+		<div data-no-nav data-atmosphere-stream class="mt-2" {@attach inView}>
+			<div class="relative aspect-video overflow-hidden rounded-ui bg-black">
+				{#if playing}
+					{#await import('@atmo-dev/kit/streamplace') then { StreamPlayer }}
+						<StreamPlayer
+							user={item.stream.author.did}
+							live
+							poster={streamPoster}
+							title={item.stream.record?.title}
+							bind:volume
+							bind:muted
+						/>
+					{/await}
+				{:else}
+					<button
+						type="button"
+						class="group/play absolute inset-0 grid cursor-pointer place-items-center"
+						aria-label="Play {streamTitle}"
+						onclick={() => (playing = true)}
+					>
+						{#if streamThumb}
+							<img src={streamThumb} alt="" class="absolute inset-0 size-full object-cover" />
+						{/if}
+						<span
+							class="relative grid size-12 place-items-center rounded-full bg-black/60 text-white transition group-hover/play:bg-black/75"
+						>
+							<Icon img={Play} size={22} />
+						</span>
+					</button>
+				{/if}
+			</div>
+		</div>
+		<a
+			href={channelHref(actor)}
+			data-sveltekit-preload-code="hover"
+			class="mt-2 line-clamp-2 block text-lg leading-tight font-bold tracking-tight hover-action"
+		>
+			{streamTitle}
+		</a>
+		{@render byline()}
+	{:else}
+		{@render byline()}
+	{/if}
 </article>
