@@ -152,7 +152,9 @@
 	bind:clientWidth={width}
 	class="pointer-events-none fixed right-0 left-0 z-10 h-12 transition-transform duration-200 motion-reduce:transition-none sm:left-18 {bar
 		? 'bottom-[calc(62px+env(safe-area-inset-bottom))]'
-		: 'bottom-[env(safe-area-inset-bottom)]'} {bar && lowered ? 'translate-y-[62px]' : ''}"
+		: 'bottom-[env(safe-area-inset-bottom)]'} {bar && lowered
+		? 'translate-y-[calc(62px+env(safe-area-inset-bottom))]'
+		: ''}"
 >
 	{#each actors as actor (actor.key)}
 		{@const { sprite } = actor}
