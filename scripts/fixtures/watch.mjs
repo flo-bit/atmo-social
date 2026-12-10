@@ -16,10 +16,16 @@ export const adult = { did: 'did:plc:adult', handle: 'adult.test', displayName: 
 export const hidden = { did: 'did:plc:hidden', handle: 'hidden.test', displayName: 'Hidden' };
 /** Has Popfeed records, but nothing of films or shows. */
 export const reader = { did: 'did:plc:reader', handle: 'reader.test', displayName: 'Reader' };
-export const people = [alice, critic, friend, blocked, muted, adult, hidden, reader];
+/** Labelled with a warning: its own profile shows its lists, without the pictures it chose. */
+export const warned = { did: 'did:plc:warned', handle: 'warned.test', displayName: 'Warned' };
+export const people = [alice, critic, friend, blocked, muted, adult, hidden, reader, warned];
 
 const label = (who, val) => ({ src: LABELER, uri: who.did, val, cts: '2026-01-01T00:00:00Z' });
-const labels = { [adult.did]: [label(adult, 'porn')], [hidden.did]: [label(hidden, '!hide')] };
+const labels = {
+	[adult.did]: [label(adult, 'porn')],
+	[hidden.did]: [label(hidden, '!hide')],
+	[warned.did]: [label(warned, '!warn')]
+};
 const viewers = {
 	[blocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` },
 	[muted.did]: { muted: true }
@@ -133,7 +139,12 @@ const listItem = (who, rkey, n) => {
 	return {
 		uri: `at://${who.did}/social.popfeed.feed.listItem/${rkey}`,
 		did: who.did,
-		value: { ...title, identifiers: { tmdbId: String(tmdbId) }, addedAt: day(n) }
+		value: {
+			...title,
+			identifiers: { tmdbId: String(tmdbId) },
+			listUri: `at://${who.did}/social.popfeed.feed.list/favs`,
+			addedAt: day(n)
+		}
 	};
 };
 const favourites = [5, 6, 7, 8, 9].map((n) => listItem(critic, `fav${n}`, n));
@@ -149,6 +160,7 @@ export async function open({
 	scheme = 'light',
 	index,
 	posts = {},
+	feeds = {},
 	appsOff
 } = {}) {
 	const browser = await chromium.launch();
@@ -223,7 +235,10 @@ export async function open({
 				thread: { $type: 'app.bsky.feed.defs#threadViewPost', post: posts[rkey], replies: [] }
 			});
 		}
-		if (nsid === 'app.bsky.feed.getAuthorFeed') return json(route, { feed: [] });
+		if (nsid === 'app.bsky.feed.getAuthorFeed') {
+			const author = profileOf(params.get('actor'))?.did;
+			return json(route, { feed: (feeds[author] ?? []).map((post) => ({ post })) });
+		}
 		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
 		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
 		if (nsid === 'chat.bsky.convo.getUnreadCounts') return json(route, { unreadAcceptedConvos: 0 });
@@ -258,12 +273,21 @@ function answer(method, params) {
 		slice: items.slice(from, from + size)
 	});
 	if (method === 'watch.atmo.review.getProfileFilms') {
-		const watched = actor === critic.did ? Array.from({ length: 70 }, (_, n) => n) : [];
+		const watched =
+			actor === critic.did
+				? Array.from({ length: 70 }, (_, n) => n)
+				: actor === warned.did
+					? [0, 1, 2, 3]
+					: [];
 		const { slice, cursor } = paged(watched, 60);
 		return [
 			{
 				items: slice.map((n) => ({
 					...media(n),
+					// The warned account's own pictures for the even ones; TMDB's for the rest.
+					...(actor === warned.did && n % 2 === 0
+						? { posterUrl: undefined, posterCid: `bafkreiown${'abcdefghij'[n]}` }
+						: {}),
 					watchedAt: day(n),
 					...(n % 3 ? { rating: 10 - (n % 7) } : {})
 				})),
@@ -299,7 +323,10 @@ function answer(method, params) {
 		];
 	if (method === 'watch.atmo.review.listWrittenRecords') {
 		// Everyone's come a few at a time, so that the page goes on with the cursor.
-		const all = actor ? (reviews[actor] ?? []) : everyone();
+		const kind = params.get('creativeWorkType');
+		const all = (actor ? (reviews[actor] ?? []) : everyone()).filter(
+			(record) => !kind || record.value.creativeWorkType === kind
+		);
 		const { slice, cursor } = paged(all, actor ? Number(params.get('limit')) || PAGE : PAGE);
 		return [{ records: slice, ...(cursor ? { cursor } : {}) }];
 	}

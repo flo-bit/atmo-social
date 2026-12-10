@@ -14,7 +14,8 @@ import {
 	muted,
 	open,
 	reader,
-	reviewPost
+	reviewPost,
+	warned
 } from './fixtures/watch.mjs';
 
 const rows = (page) => page.locator('[data-watch-review-row]');
@@ -40,9 +41,13 @@ test('signed out, the page lists recent reviews of films and shows by accounts t
 		const calls = state.index.filter(
 			(call) => call.method === 'watch.atmo.review.listWrittenRecords'
 		);
-		assert.ok(calls.length > 1);
-		assert.equal(calls[0].params.cursor, undefined);
-		assert.equal(calls[1].params.cursor, '2');
+		// Films and shows are each a list of their own, picked out by the index.
+		const films = calls.filter((call) => call.params.creativeWorkType === 'movie');
+		assert.ok(films.length > 1);
+		assert.equal(films[0].params.cursor, undefined);
+		assert.equal(films[1].params.cursor, '2');
+		assert.ok(calls.some((call) => call.params.creativeWorkType === 'tv_show'));
+		assert.ok(calls.every((call) => call.params.creativeWorkType));
 		// The page is in the menu.
 		assert.equal(
 			await page.getByRole('link', { name: 'Movies & TV' }).first().getAttribute('href'),
@@ -117,6 +122,12 @@ test('signed in, friends are asked for in batches of 200 and their news merged n
 		assert.ok(activity.some((href) => href === '/profile/friend.test'));
 		for (const who of [blocked, muted, adult])
 			assert.ok(!activity.includes(`/profile/${who.handle}`), who.handle);
+		// Each tile says who did what, and one person has two at most.
+		const tiles = await page
+			.locator('[data-watch-activity] a[target="_blank"]')
+			.evaluateAll((links) => links.map((link) => link.getAttribute('aria-label')));
+		assert.ok(tiles.includes('Critic reviewed The Long Field, 5 out of 5 stars'), String(tiles));
+		assert.equal(tiles.filter((label) => label.startsWith('Critic ')).length, 2);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -284,6 +295,42 @@ test('a review link in a post is a review card; by a blocked account it stays a 
 					call.params.collection === 'social.popfeed.feed.review'
 			)
 		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a warned account’s own profile shows its lists without the pictures it chose', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await sectionOf(page, warned.handle);
+		const posters = page.locator('[data-watch-posters]');
+		await posters.locator('img').first().waitFor();
+		assert.equal(await posters.getByRole('link').count(), 4);
+		// TMDB's posters stay; the ones from the account's own repository are placeholders.
+		assert.equal(await posters.locator('img[src*="image.tmdb.org"]').count(), 2);
+		assert.equal(await page.locator('img[src*="bafkreiown"]').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a review card on screen goes back to a link once its author is muted', async () => {
+	const post = reviewPost('own', `https://atmo.watch/profile/${critic.handle}/review/c0`, critic);
+	const { browser, page, errors } = await open({ feeds: { [critic.did]: [post] } });
+	try {
+		await page.goto(`${base}/profile/${critic.handle}`);
+		const card = page.locator('[data-watch-review] article');
+		await card.waitFor();
+		await page
+			.getByRole('region', { name: 'Profile' })
+			.getByRole('button', { name: 'More' })
+			.click();
+		await page.getByRole('menuitem', { name: 'Mute account' }).click();
+		await card.waitFor({ state: 'detached' });
+		await page.getByText('A review on atmo.watch').waitFor();
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
