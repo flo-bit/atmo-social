@@ -8,8 +8,9 @@ const actions = vi.hoisted(() => ({ createRecord: vi.fn(), deleteRecord: vi.fn()
 vi.mock('#lib/actions.js', () => actions);
 
 const { tangled } = await import('./index.js');
-const { linkEmbeds } = await import('../index.js');
+const { linkEmbeds, optionalApps } = await import('../index.js');
 const { appLinkEmbeds } = await import('#lib/embeds/index.js');
+const { appsWithRecords } = await import('../enabled.js');
 const { starWriter } = await import('./write.js');
 
 const viewer = 'did:plc:viewerviewerviewerviewer';
@@ -17,6 +18,35 @@ const match = (url: string) => resolveLinkEmbed(url, linkEmbeds);
 const refOf = (url: string) => match(url)?.ref as TangledLinkEmbedRef;
 
 describe('the Tangled app', () => {
+	it('is offered on profiles with repositories or snippets, and can be switched off', () => {
+		expect(optionalApps).toContain(tangled);
+		expect(tangled.description).toMatch(/^[^\n]+\.$/);
+		expect(tangled.profile?.sections.map((section) => section.id)).toEqual([
+			'repos',
+			'activity',
+			'strings'
+		]);
+		for (const collection of [
+			'org.tangled.repo.declaration',
+			'sh.tangled.repo',
+			'org.tangled.snippet.string',
+			'sh.tangled.string'
+		])
+			expect(appsWithRecords([tangled], ['app.bsky.feed.post', collection])).toEqual([tangled]);
+		// A Tangled profile alone, a star or a follow: nothing to show.
+		expect(
+			appsWithRecords(
+				[tangled],
+				[
+					'org.tangled.actor.profile',
+					'sh.tangled.actor.profile',
+					'org.tangled.feed.star',
+					'sh.tangled.graph.follow'
+				]
+			)
+		).toEqual([]);
+	});
+
 	it('shows each kind of Tangled link as Kit’s card, in its own frame', () => {
 		const cases = {
 			'https://tangled.org/tangled.org/core': 'tangled-repo',

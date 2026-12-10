@@ -1,0 +1,51 @@
+<script lang="ts">
+	import { Icon } from '@atmo-dev/kit';
+	import { TangledCode } from '@atmo-dev/kit/tangled';
+	import { getSnippet } from '@atmo-dev/kit/tangled-data';
+	import { ArrowUpRight } from '@sketchyicons/svelte';
+	import { query } from '#lib/state/query.svelte.js';
+	import { ago, fullDate } from '#lib/util/format.js';
+	import { whenNear } from '#lib/util/near.js';
+	import type { TangledString } from './api.js';
+
+	// One snippet in an account's list: its code, as a link to it shows, read when it comes near
+	// the screen, and a line that opens it on Tangled.
+	let { item, did }: { item: TangledString; did: string } = $props();
+
+	let near = $state(false);
+	let snippet = $derived(
+		near ? query(`tangled:snippet:${item.uri}`, () => getSnippet(did, item.rkey)) : undefined
+	);
+</script>
+
+<li {@attach whenNear(() => (near = true))} class="grid min-w-0 grid-cols-1 gap-1.5">
+	{#if snippet?.data}
+		<TangledCode code={snippet.data.text} path={snippet.data.name} maxLines={12} />
+	{:else if snippet?.error || snippet?.data === null}
+		<p class="rounded-ui border line recess px-3 py-2.5 text-sm">
+			<span class="font-medium">{item.name}</span>
+			<span class="muted">· Could not load</span>
+		</p>
+	{:else}
+		<div
+			class="h-24 animate-pulse rounded-ui border line recess motion-reduce:animate-none"
+			role="status"
+			aria-label="Loading"
+		></div>
+	{/if}
+	<a
+		href={item.url}
+		target="_blank"
+		rel="noopener noreferrer"
+		class="flex w-fit max-w-full items-center gap-1 text-xs hover-action muted"
+	>
+		<span class="min-w-0 truncate">{item.description || 'View on Tangled'}</span>
+		{#if item.createdAt}
+			<span aria-hidden="true">·</span>
+			<time datetime={item.createdAt} title={fullDate(item.createdAt)} class="shrink-0">
+				{ago(item.createdAt)}
+			</time>
+		{/if}
+		<Icon img={ArrowUpRight} size={13} class="shrink-0" />
+	</a>
+</li>
