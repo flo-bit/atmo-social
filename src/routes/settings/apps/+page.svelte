@@ -8,6 +8,13 @@
 
 <PageHeader title="Apps" />
 
+<SettingToggle
+	label="Show in For You"
+	description="Include blog posts, events, photo galleries and live streams in For You."
+	checked={settings.atmosphereInForYou}
+	onchange={(atmosphereInForYou) => saveSettings({ atmosphereInForYou })}
+/>
+
 {#each optionalApps as app (app.id)}
 	<SettingToggle
 		label={app.label}

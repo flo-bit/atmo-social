@@ -19,6 +19,8 @@ export function migrateSettings(stored: unknown): Record<string, unknown> {
 		!(Array.isArray(rest.appsOff) && rest.appsOff.every((id) => typeof id === 'string'))
 	)
 		delete rest.appsOff;
+	if ('atmosphereInForYou' in rest && typeof rest.atmosphereInForYou !== 'boolean')
+		delete rest.atmosphereInForYou;
 	if ('parallax' in rest) {
 		const mode = readMode(rest.parallax);
 		if (mode) rest.parallax = mode;

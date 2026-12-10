@@ -267,6 +267,8 @@ export type LocalSettings = {
 	threadView: 'tree' | 'linear';
 	/** Apps (see lib/apps) switched off; the others have a place in the navigation and on profiles. */
 	appsOff: string[];
+	/** Mix Atmosphere items (blogs, events, photo galleries, live streams) into For You. */
+	atmosphereInForYou: boolean;
 	/**
 	 * 3D photos (src/lib/parallax): off, a button on each photo, or by themselves as they come
 	 * into view. Off until chosen: the first one downloads about 25 MB.
@@ -287,6 +289,7 @@ const settingDefaults: LocalSettings = {
 	showLabels: false,
 	threadView: 'tree',
 	appsOff: [],
+	atmosphereInForYou: true,
 	parallax: 'off',
 	rpgActor: true,
 	rpgVisitor: true

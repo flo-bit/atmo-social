@@ -35,7 +35,7 @@ const ACTIONS: Record<string, string> = {
 	q: 'quote',
 	b: 'save'
 };
-const POST = 'article[data-post-uri]';
+const POST = 'article[data-post-uri], article[data-feed-row]';
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
 
 /**
@@ -131,7 +131,12 @@ export function keyboardShortcuts() {
 		if (!post) return;
 		if (key === 'Enter') {
 			// Feed rows open themselves; a reply in a thread opens through its own link.
-			if (target !== post || post.hasAttribute('data-prefetch')) return;
+			if (
+				target !== post ||
+				post.hasAttribute('data-prefetch') ||
+				post.hasAttribute('data-feed-row')
+			)
+				return;
 			const link = post.querySelector<HTMLAnchorElement>(':scope > div time')?.closest('a');
 			if (link) void goto(link.getAttribute('href')!);
 			return;

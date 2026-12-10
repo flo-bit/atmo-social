@@ -1,5 +1,13 @@
 import type { AppBskyFeedDefs } from '@atcute/bluesky';
 import { ApiError, get } from './api.js';
+import {
+	atmospherePages,
+	atmosphereSourceKey,
+	enabledAtmosphereKinds,
+	FOR_YOU_FEED_URI,
+	type AtmosphereItem,
+	type AtmosphereSource
+} from './atmosphere/index.js';
 import { Blender } from './blend.js';
 import { matchesLocalFeed, type FeedRules, type LocalFeedSource } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
@@ -8,10 +16,29 @@ import { readQuery } from './search-query.js';
 import type { Source } from './library/doc.js';
 import { libraryPage } from './state/library.svelte.js';
 import { session } from './state/session.svelte.js';
+import { settings } from './state/ui.svelte.js';
 
 /** A post in a feed; `via` is the source it came from when the feed mixes several. */
 export type FeedItem = AppBskyFeedDefs.FeedViewPost & { via?: LocalFeedSource };
 type PostView = AppBskyFeedDefs.PostView;
+
+/** An item in a rendered timeline: a Bluesky post or a native Atmosphere item. */
+export type TimelineEntry =
+	{ kind: 'post'; item: FeedItem } | { kind: 'atmosphere'; item: AtmosphereItem };
+
+/** Upgrade legacy persisted `FeedItem` snapshots (written before `TimelineEntry`) in place. */
+export function normalizeEntry(raw: TimelineEntry | FeedItem): TimelineEntry {
+	if ('kind' in raw && (raw.kind === 'post' || raw.kind === 'atmosphere')) return raw;
+	return { kind: 'post', item: raw };
+}
+
+export type CompanionFeed = {
+	source: AtmosphereSource;
+	/** Relative to primary feed weight 5 -> weight 1 gives 1 in 6 (~16.7%). */
+	weight: number;
+};
+
+const PRIMARY_WEIGHT = 5;
 
 export type FeedSource =
 	| { type: 'following' }
@@ -27,7 +54,26 @@ export type FeedSource =
 	/** A feed made on this device; `rev` changes when it is edited. */
 	| { type: 'local'; id: string; rev: number };
 
-export const sourceKey = (s: FeedSource) => `feed:${Object.values(s).join('|')}`;
+/** Companion Atmosphere sources blended alongside a feed, when active. */
+export function companionSourcesFor(source: FeedSource): CompanionFeed[] {
+	if (
+		source.type === 'feed' &&
+		source.uri === FOR_YOU_FEED_URI &&
+		settings.atmosphereInForYou &&
+		session.signedIn &&
+		enabledAtmosphereKinds().length > 0
+	) {
+		return [{ source: { provider: 'foryou' }, weight: 1 }];
+	}
+	return [];
+}
+
+export function sourceKey(s: FeedSource): string {
+	const base = `feed:${Object.values(s).join('|')}`;
+	const companions = companionSourcesFor(s);
+	if (!companions.length) return base;
+	return `${base}|${companions.map((c) => `${atmosphereSourceKey(c.source)}:${c.weight}`).join('|')}`;
+}
 
 const wrap = (posts: PostView[]): FeedItem[] => posts.map((post) => ({ post }));
 const LIMIT = 30;
@@ -183,46 +229,129 @@ export async function loadFeedItems(feed: FeedRules, limit: number): Promise<Fee
 	return [...items.values()].slice(0, limit);
 }
 
-export function feedPager(source: FeedSource): Pager<FeedItem> {
+const toEntries = (page: Page<FeedItem>): Page<TimelineEntry> => ({
+	items: page.items.map((item): TimelineEntry => ({ kind: 'post', item })),
+	cursor: page.cursor
+});
+
+/**
+ * Blend a primary feed with one or more companion Atmosphere sources. Companion failures are
+ * absorbed so primary posts continue uninterrupted.
+ */
+function blendedPages(
+	source: Exclude<FeedSource, { type: 'local' | 'library' }>,
+	companions: CompanionFeed[]
+): (cursor: string | undefined) => Promise<Page<TimelineEntry>> {
+	let mix: Blender<TimelineEntry> | undefined;
+	let turn = 0;
+	let primaryReached = false;
+	let primaryError: unknown;
+
+	const createMix = () => {
+		primaryReached = false;
+		primaryError = undefined;
+		return new Blender<TimelineEntry>(
+			[
+				{
+					weight: PRIMARY_WEIGHT,
+					fetch: async (cursor) => {
+						try {
+							const page = await fetchPage(source, cursor);
+							primaryReached = true;
+							return toEntries(page);
+						} catch (error) {
+							primaryError = error;
+							throw error;
+						}
+					}
+				},
+				...companions.map((companion) => {
+					const fetchCompanion = atmospherePages(companion.source);
+					return {
+						weight: companion.weight,
+						fetch: async (cursor: string | undefined) => {
+							const page = await fetchCompanion(cursor);
+							return {
+								items: page.items.map((item): TimelineEntry => ({ kind: 'atmosphere', item })),
+								cursor: page.cursor
+							};
+						}
+					};
+				})
+			],
+			entryKey
+		);
+	};
+
+	return async (cursor: string | undefined): Promise<Page<TimelineEntry>> => {
+		const current = !cursor || !mix ? (mix = createMix()) : mix;
+		if (!cursor) turn = 0;
+		const page = await current.page();
+		const items = page.items.map((entry) => entry.item);
+		if (!items.length && !primaryReached && primaryError !== undefined) throw primaryError;
+		return { items, cursor: page.done || !items.length ? undefined : String(++turn) };
+	};
+}
+
+export function feedPager(source: FeedSource): Pager<TimelineEntry> {
+	const key = sourceKey(source);
 	if (source.type === 'local') {
-		return pager(sourceKey(source), () => {
+		return pager(key, () => {
 			const feed = localFeeds.items.find((entry) => entry.id === source.id);
-			return new Pager(
-				localPages(() => feed),
-				{ key: rowKey, id: rowKey }
-			);
+			const next = localPages(() => feed);
+			return new Pager(async (cursor) => toEntries(await next(cursor)), {
+				key: entryKey,
+				id: entryKey
+			});
 		});
 	}
 	if (source.type === 'library') {
 		// Shown from this device at once; the posts as they are now replace them as they arrive.
-		return pager(sourceKey(source), () => {
-			const list: Pager<FeedItem> = new Pager(
-				(cursor) =>
-					libraryPage(source.source, source.q, session.did ?? '', cursor, (posts, lost) => {
-						const fresh = new Map<string, PostView>(posts.map((post) => [post.uri, post]));
-						const gone = new Set(lost);
-						list.update((items) =>
-							items.flatMap((item) => {
-								if (gone.has(item.post.uri)) return [];
-								const post = fresh.get(item.post.uri);
-								return [post ? { ...item, post } : item];
-							})
-						);
-					}),
-				{ key: rowKey, id: rowKey }
+		return pager(key, () => {
+			const list: Pager<TimelineEntry> = new Pager(
+				async (cursor) =>
+					toEntries(
+						await libraryPage(source.source, source.q, session.did ?? '', cursor, (posts, lost) => {
+							const fresh = new Map<string, PostView>(posts.map((post) => [post.uri, post]));
+							const gone = new Set(lost);
+							list.update((items) =>
+								items.flatMap((raw): TimelineEntry[] => {
+									const entry = normalizeEntry(raw);
+									if (entry.kind !== 'post') return [entry];
+									if (gone.has(entry.item.post.uri)) return [];
+									const post = fresh.get(entry.item.post.uri);
+									return [post ? { kind: 'post', item: { ...entry.item, post } } : entry];
+								})
+							);
+						})
+					),
+				{ key: entryKey, id: entryKey }
 			);
 			return list;
 		});
 	}
+	const companions = companionSourcesFor(source);
+	if (companions.length) {
+		// Blended feeds hold stateful Blender queues in memory, so they omit persisted cursors.
+		return pager(
+			key,
+			() =>
+				new Pager(blendedPages(source, companions), {
+					key: entryKey,
+					id: entryKey,
+					deferSwap: true
+				})
+		);
+	}
 	// Timelines the reader returns to start from their last state after a reload.
 	const durable = ['following', 'feed', 'list', 'bookmarks'].includes(source.type);
 	return pager(
-		sourceKey(source),
+		key,
 		() =>
-			new Pager((cursor) => fetchPage(source, cursor), {
-				persist: durable ? sourceKey(source) : undefined,
+			new Pager(async (cursor) => toEntries(await fetchPage(source, cursor)), {
+				persist: durable ? key : undefined,
 				deferSwap: true,
-				id: rowKey
+				id: entryKey
 			})
 	);
 }
@@ -231,3 +360,8 @@ export const rowKey = (item: FeedItem) =>
 	item.reason?.$type === 'app.bsky.feed.defs#reasonRepost'
 		? `${item.post.uri}|${item.reason.by.did}`
 		: item.post.uri;
+
+export const entryKey = (raw: TimelineEntry | FeedItem): string => {
+	const entry = normalizeEntry(raw);
+	return entry.kind === 'atmosphere' ? entry.item.uri : rowKey(entry.item);
+};

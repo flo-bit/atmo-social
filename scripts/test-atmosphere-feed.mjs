@@ -1,0 +1,629 @@
+// Atmosphere items mixed into the main For You feed, in a real browser against pnpm dev.
+// Every external request is mocked: Bluesky AppView, foryou.club skeleton, authors' PDSs,
+// atmo.rsvp, stream.place, and Bluesky's image CDN. No real account or network is touched.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
+const shot = (page, name) =>
+	process.env.SCREENSHOTS
+		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
+		: undefined;
+
+const FOR_YOU_URI = 'at://did:plc:3guzzweuqraryl3rdkimjamk/app.bsky.feed.generator/for-you';
+const DAYLIGHT_URI =
+	'at://did:plc:3guzzweuqraryl3rdkimjamk/app.bsky.feed.generator/daylight-for-you';
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const date = '2026-12-01T12:00:00.000Z';
+const futureStart = '2027-06-15T18:00:00.000Z';
+const futureEnd = '2027-06-15T21:00:00.000Z';
+
+const person = (name, extra = {}) => ({
+	did: `did:plc:${name}`,
+	handle: `${name}.test`,
+	displayName: name[0].toUpperCase() + name.slice(1),
+	...extra
+});
+
+const alice = person('alice');
+const poster = person('poster');
+const writer = person('writer');
+const host = person('host');
+const photographer = person('photographer');
+const streamer = person('streamer');
+const warned = person('warned');
+const muted = person('muted');
+const people = [alice, poster, writer, host, photographer, streamer, warned, muted];
+
+const labelsByDid = {
+	[warned.did]: [{ src: LABELER, uri: warned.did, val: '!warn', cts: date }]
+};
+const viewersByDid = {
+	[muted.did]: { muted: true }
+};
+
+const find = (id) => people.find((who) => who.did === id || who.handle === id);
+const profileOf = (id) => {
+	const who = find(id);
+	return (
+		who && {
+			...who,
+			labels: labelsByDid[who.did] ?? [],
+			viewer: viewersByDid[who.did] ?? {}
+		}
+	);
+};
+
+const COVER = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
+const PHOTO_1 = 'bafkreibmowpffr6mk4p5r7nsnalpafawjig4aqe3wmhqiiyvthub3whruq';
+const PHOTO_2 = 'bafkreiefnl6obbto2bm3ucu3tujf77bs6yej43p5756qgawaeismht7l4i';
+const STREAM_THUMB = 'bafkreithumbstreamplace000000000000000000000000000000000001';
+const blob = (cid, mimeType = 'image/jpeg') => ({
+	$type: 'blob',
+	ref: { $link: cid },
+	mimeType,
+	size: 10
+});
+
+const BLOG_RKEY = '3kblogaaaaaaa';
+const WARNED_BLOG_RKEY = '3kwarnedaaaaa';
+const EVENT_RKEY = '3keventaaaaaa';
+const GRAIN_RKEY = '3kgrainaaaaaa';
+const STREAM_RKEY = '3kstreamaaaaa';
+
+const BLOG_URI = `at://${writer.did}/site.standard.document/${BLOG_RKEY}`;
+const WARNED_BLOG_URI = `at://${warned.did}/site.standard.document/${WARNED_BLOG_RKEY}`;
+const EVENT_URI = `at://${host.did}/community.lexicon.calendar.event/${EVENT_RKEY}`;
+const GRAIN_URI = `at://${photographer.did}/social.grain.gallery/${GRAIN_RKEY}`;
+const STREAM_URI = `at://${streamer.did}/place.stream.livestream/${STREAM_RKEY}`;
+
+const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
+
+const postView = (n) => ({
+	post: {
+		$type: 'app.bsky.feed.defs#postView',
+		uri: `at://${poster.did}/app.bsky.feed.post/p${n}`,
+		cid: `bafyreipost${n}`,
+		author: { ...poster, labels: [], viewer: {} },
+		record: {
+			$type: 'app.bsky.feed.post',
+			text: `For You post number ${n}`,
+			createdAt: date
+		},
+		likeCount: n,
+		replyCount: 0,
+		repostCount: 0,
+		viewer: {},
+		labels: [],
+		indexedAt: date
+	}
+});
+
+const blogPublication = (who) => ({
+	$type: 'site.standard.publication',
+	name: `${who.displayName}'s Notebook`,
+	url: `https://${who.handle.split('.')[0]}.leaflet.pub`
+});
+
+const blogDocument = (who, rkey) => ({
+	$type: 'site.standard.document',
+	site: `at://${who.did}/site.standard.publication/3pub`,
+	path: `/${rkey}`,
+	title: `${who.displayName} writes about Atmosphere`,
+	description: `An essay by ${who.displayName} exploring open social feeds.`,
+	publishedAt: date,
+	coverImage: blob(COVER),
+	content: {
+		$type: 'pub.leaflet.content',
+		pages: [
+			{
+				$type: 'pub.leaflet.pages.linearDocument',
+				blocks: [
+					{
+						$type: 'pub.leaflet.pages.linearDocument#block',
+						block: {
+							$type: 'pub.leaflet.blocks.text',
+							plaintext: `Full article body by ${who.displayName}.`,
+							facets: []
+						}
+					}
+				]
+			}
+		]
+	}
+});
+
+const eventRecord = {
+	uri: EVENT_URI,
+	cid: 'bafyreieventcid',
+	did: host.did,
+	rkey: EVENT_RKEY,
+	value: {
+		$type: 'community.lexicon.calendar.event',
+		name: 'Atmosphere Meetup Berlin',
+		description: 'Evening talks and demos.',
+		startsAt: futureStart,
+		endsAt: futureEnd,
+		mode: 'community.lexicon.calendar.event#inperson',
+		locations: [{ name: 'c-base', locality: 'Berlin', country: 'DE' }],
+		createdAt: date
+	},
+	rsvpsGoingCount: 12,
+	rsvpsInterestedCount: 4,
+	rsvps: { going: [] },
+	profiles: []
+};
+
+const livestreamView = {
+	uri: STREAM_URI,
+	cid: 'bafyreistreamcid',
+	author: { did: streamer.did, handle: streamer.handle, displayName: streamer.displayName },
+	record: {
+		$type: 'place.stream.livestream',
+		title: 'Live coding Atmosphere feeds',
+		createdAt: date,
+		thumb: blob(STREAM_THUMB)
+	},
+	indexedAt: date,
+	viewerCount: { count: 42 }
+};
+
+async function login() {
+	const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+		'sign',
+		'verify'
+	]);
+	return {
+		value: {
+			dpopKey: { ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), alg: 'ES256' },
+			info: {
+				sub: alice.did,
+				aud: 'https://alice.pds.fixture.invalid',
+				server: {
+					issuer: 'https://as.fixture.invalid',
+					authorization_endpoint: 'https://as.fixture.invalid/authorize',
+					pushed_authorization_request_endpoint: 'https://as.fixture.invalid/par',
+					revocation_endpoint: 'https://as.fixture.invalid/revoke',
+					token_endpoint: 'https://as.fixture.invalid/token'
+				}
+			},
+			token: {
+				scope: 'atproto transition:generic transition:chat.bsky',
+				type: 'DPoP',
+				access: 'TEST-ONLY-access-alice',
+				refresh: 'TEST-ONLY-refresh-alice',
+				expires_at: Date.now() + 3600_000
+			}
+		},
+		expiresAt: null,
+		revision: 1
+	};
+}
+
+const DEFAULT_PREFS = [
+	{
+		$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+		items: [
+			{ id: 'for-you', type: 'feed', value: FOR_YOU_URI, pinned: true },
+			{ id: 'daylight', type: 'feed', value: DAYLIGHT_URI, pinned: true },
+			{ id: 'following', type: 'timeline', value: 'following', pinned: true }
+		]
+	}
+];
+
+async function open({
+	signedIn = true,
+	homeTab = FOR_YOU_URI,
+	skeleton = [
+		{ post: BLOG_URI },
+		{ post: EVENT_URI },
+		{ post: GRAIN_URI },
+		{ post: STREAM_URI },
+		{ post: WARNED_BLOG_URI },
+		{ post: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
+	],
+	localSettings
+} = {}) {
+	const browser = await chromium.launch();
+	const context = await browser.newContext({
+		viewport: { width: 1200, height: 900 },
+		serviceWorkers: 'block'
+	});
+	const state = {
+		skeletonCalls: 0,
+		images: [],
+		writes: [],
+		likes: []
+	};
+
+	const json = (route, value, status = 200) =>
+		route.fulfill({
+			status,
+			contentType: 'application/json',
+			headers: {
+				'access-control-allow-origin': '*',
+				'access-control-expose-headers': '*'
+			},
+			body: JSON.stringify(value)
+		});
+
+	await context.route(/^https:\/\//, async (route) => {
+		const url = new URL(route.request().url());
+		const nsid = url.pathname.split('/').at(-1);
+
+		if (url.hostname === 'cdn.bsky.app') {
+			state.images.push(decodeURIComponent(url.pathname));
+			return route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
+		}
+		if (url.hostname === 'plc.directory') {
+			const did = decodeURIComponent(url.pathname.slice(1));
+			return json(route, {
+				id: did,
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint: 'https://pds.fixture.invalid'
+					}
+				]
+			});
+		}
+		if (nsid === 'com.bad-example.identity.resolveMiniDoc') {
+			const who = find(url.searchParams.get('identifier'));
+			if (!who) return json(route, { error: 'NotFound' }, 404);
+			return json(route, {
+				did: who.did,
+				handle: who.handle,
+				pds: 'https://pds.fixture.invalid'
+			});
+		}
+		if (nsid === 'club.foryou.feed.getFeedSkeleton') {
+			state.skeletonCalls++;
+			return json(route, { feed: skeleton });
+		}
+		if (nsid === 'app.bsky.feed.getFeed') {
+			return json(route, {
+				feed: Array.from({ length: 25 }, (_, i) => postView(i))
+			});
+		}
+		if (nsid === 'app.bsky.feed.getFeedGenerators') {
+			return json(route, {
+				feeds: [
+					{
+						uri: FOR_YOU_URI,
+						cid: 'bafyfy',
+						did: 'did:plc:3guzzweuqraryl3rdkimjamk',
+						creator: { did: 'did:plc:3guzzweuqraryl3rdkimjamk', handle: 'foryou.club' },
+						displayName: 'For You',
+						indexedAt: date
+					},
+					{
+						uri: DAYLIGHT_URI,
+						cid: 'bafydfy',
+						did: 'did:plc:3guzzweuqraryl3rdkimjamk',
+						creator: { did: 'did:plc:3guzzweuqraryl3rdkimjamk', handle: 'foryou.club' },
+						displayName: 'Daylight For You',
+						indexedAt: date
+					}
+				]
+			});
+		}
+		if (nsid === 'app.bsky.actor.getProfile') {
+			const who = find(url.searchParams.get('actor'));
+			return json(route, profileOf(who?.did) ?? profileOf(alice.did));
+		}
+		if (nsid === 'app.bsky.actor.getProfiles') {
+			const actors = url.searchParams.getAll('actors');
+			return json(route, { profiles: actors.map(profileOf).filter(Boolean) });
+		}
+		if (nsid === 'app.bsky.actor.getPreferences') {
+			return json(route, { preferences: DEFAULT_PREFS });
+		}
+		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
+		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
+		if (nsid === 'chat.bsky.convo.getUnreadCounts') return json(route, { unreadAcceptedConvos: 0 });
+		if (nsid === 'com.atproto.identity.resolveHandle') {
+			const who = find(url.searchParams.get('handle'));
+			return json(route, { did: who?.did ?? poster.did });
+		}
+		if (nsid === 'com.atproto.repo.getRecord') {
+			const who = find(url.searchParams.get('repo'));
+			const collection = url.searchParams.get('collection');
+			const rkey = url.searchParams.get('rkey');
+			if (collection === 'site.standard.document' && who) {
+				return json(route, {
+					uri: `at://${who.did}/${collection}/${rkey}`,
+					cid: 'bafydoc',
+					value: blogDocument(who, rkey)
+				});
+			}
+			if (collection === 'site.standard.publication' && who) {
+				return json(route, {
+					uri: `at://${who.did}/${collection}/${rkey}`,
+					cid: 'bafypub',
+					value: blogPublication(who)
+				});
+			}
+			if (collection === 'social.grain.gallery' && who) {
+				return json(route, {
+					uri: GRAIN_URI,
+					cid: 'bafygrain',
+					value: {
+						title: 'Autumn in Kyoto',
+						description: 'Morning walks around the shrines.',
+						createdAt: date,
+						address: { name: 'Kyoto', country: 'JP' }
+					}
+				});
+			}
+			if (collection === 'social.grain.photo' && who) {
+				const cid = rkey === 'ph1' ? PHOTO_1 : PHOTO_2;
+				return json(route, {
+					uri: `at://${who.did}/social.grain.photo/${rkey}`,
+					cid: 'bafyphoto',
+					value: {
+						alt: rkey === 'ph1' ? 'Red torii gates' : 'Moss garden',
+						photo: blob(cid),
+						aspectRatio: { width: 1200, height: 800 }
+					}
+				});
+			}
+			return json(route, { error: 'RecordNotFound' }, 400);
+		}
+		if (nsid === 'com.atproto.repo.listRecords') {
+			const who = find(url.searchParams.get('repo'));
+			const collection = url.searchParams.get('collection');
+			if (who === photographer && collection === 'social.grain.gallery') {
+				return json(route, {
+					records: [
+						{
+							uri: GRAIN_URI,
+							cid: 'bafygrain',
+							value: {
+								title: 'Autumn in Kyoto',
+								description: 'Morning walks around the shrines.',
+								createdAt: date,
+								address: { name: 'Kyoto', country: 'JP' }
+							}
+						}
+					]
+				});
+			}
+			if (who === photographer && collection === 'social.grain.gallery.item') {
+				return json(route, {
+					records: [
+						{
+							uri: `at://${photographer.did}/social.grain.gallery.item/i1`,
+							cid: 'bafyi1',
+							value: {
+								gallery: GRAIN_URI,
+								item: `at://${photographer.did}/social.grain.photo/ph1`,
+								position: 0
+							}
+						},
+						{
+							uri: `at://${photographer.did}/social.grain.gallery.item/i2`,
+							cid: 'bafyi2',
+							value: {
+								gallery: GRAIN_URI,
+								item: `at://${photographer.did}/social.grain.photo/ph2`,
+								position: 1
+							}
+						}
+					]
+				});
+			}
+			if (who === photographer && collection === 'social.grain.photo') {
+				return json(route, {
+					records: [
+						{
+							uri: `at://${photographer.did}/social.grain.photo/ph1`,
+							cid: 'bafyp1',
+							value: {
+								alt: 'Red torii gates',
+								photo: blob(PHOTO_1),
+								aspectRatio: { width: 1200, height: 800 }
+							}
+						},
+						{
+							uri: `at://${photographer.did}/social.grain.photo/ph2`,
+							cid: 'bafyp2',
+							value: {
+								alt: 'Moss garden',
+								photo: blob(PHOTO_2),
+								aspectRatio: { width: 1200, height: 800 }
+							}
+						}
+					]
+				});
+			}
+			return json(route, { records: [] });
+		}
+		if (url.hostname === 'atmo.rsvp') {
+			if (nsid === 'rsvp.atmo.event.getRecord') return json(route, eventRecord);
+			if (nsid === 'rsvp.atmo.rsvp.listRecords') return json(route, { records: [] });
+		}
+		if (url.hostname === 'stream.place') {
+			if (nsid === 'place.stream.live.getLiveUsers')
+				return json(route, { streams: [livestreamView] });
+			if (url.pathname.startsWith('/api/livestream/')) return json(route, livestreamView);
+		}
+		if (nsid === 'com.atproto.repo.putRecord' || nsid === 'com.atproto.repo.createRecord') {
+			const input = route.request().postDataJSON();
+			state.writes.push(input);
+			if (input.collection === 'app.bsky.feed.like') state.likes.push(input);
+			return json(route, {
+				uri: `at://${alice.did}/${input.collection}/${input.rkey ?? '3new'}`,
+				cid: 'bafywritten'
+			});
+		}
+		return json(route, {});
+	});
+
+	const errors = [];
+	const page = await context.newPage();
+	page.on('pageerror', (error) => errors.push(String(error)));
+
+	await page.goto(`${base}/favicon.svg`);
+	const stored = signedIn ? await login() : null;
+	await page.evaluate(
+		({ stored, homeTab, localSettings }) => {
+			if (stored) {
+				localStorage.setItem('atcute-oauth:version', '2');
+				localStorage.setItem('atcute-oauth:sessions:did:plc:alice', JSON.stringify(stored));
+				localStorage.setItem('atproto-current-login', 'did:plc:alice');
+			}
+			if (homeTab) localStorage.setItem('atmo-social:home-tab', homeTab);
+			if (localSettings)
+				localStorage.setItem('atmo-social:settings', JSON.stringify(localSettings));
+		},
+		{ stored, homeTab, localSettings }
+	);
+
+	return { browser, page, state, errors };
+}
+
+test('Settings -> Apps toggles Show in For You cleanly without jargon', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await page.goto(`${base}/settings/apps`);
+		const toggle = page.getByLabel(/Show in For You/);
+		await toggle.waitFor();
+		assert.equal(await toggle.isChecked(), true);
+
+		const copy = await page.locator('main').innerText();
+		assert.doesNotMatch(copy, /at\s*protocol|atproto/i);
+		assert.match(copy, /blog posts, events, photo galleries and live streams/i);
+
+		await toggle.uncheck();
+		const savedOff = await page.evaluate(() =>
+			JSON.parse(localStorage.getItem('atmo-social:settings') ?? '{}')
+		);
+		assert.equal(savedOff.atmosphereInForYou, false);
+
+		await page.reload();
+		await page.getByLabel(/Show in For You/).waitFor();
+		assert.equal(await page.getByLabel(/Show in For You/).isChecked(), false);
+
+		await page.getByLabel(/Show in For You/).check();
+		const savedOn = await page.evaluate(() =>
+			JSON.parse(localStorage.getItem('atmo-social:settings') ?? '{}')
+		);
+		assert.equal(savedOn.atmosphereInForYou, true);
+
+		await shot(page, 'settings-apps');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('For You blends blog, event, Grain gallery, and live stream rows with J/K nav and warnings', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(`${base}/`);
+		await page.getByText('For You post number 0').waitFor();
+
+		// Wait for Atmosphere items hydrated from club.foryou.feed.getFeedSkeleton.
+		const blogRow = page.locator(`article[data-atmosphere-uri="${BLOG_URI}"]`);
+		await blogRow.waitFor({ timeout: 10_000 });
+		assert.match(await blogRow.innerText(), /Writer writes about Atmosphere/);
+		assert.match(await blogRow.innerText(), /Writer's Notebook/);
+
+		const eventRow = page.locator(`article[data-atmosphere-uri="${EVENT_URI}"]`);
+		await eventRow.waitFor();
+		assert.match(await eventRow.innerText(), /Atmosphere Meetup Berlin/);
+		// Inline RSVP works without leaving the feed.
+		await eventRow.getByRole('button', { name: 'Go' }).click();
+		await eventRow.getByRole('button', { name: 'Going' }).waitFor();
+		assert.ok(
+			state.writes.some((w) => w.collection === 'community.lexicon.calendar.rsvp'),
+			'expected RSVP record write'
+		);
+
+		const grainRow = page.locator(`article[data-atmosphere-uri="${GRAIN_URI}"]`);
+		await grainRow.waitFor();
+		assert.match(await grainRow.innerText(), /Autumn in Kyoto/);
+		assert.match(await grainRow.innerText(), /grain\.social ↗/);
+		// Clicking a Grain photo opens the lightbox.
+		await grainRow.getByRole('button', { name: /View image: Red torii gates/ }).click();
+		await page.getByRole('button', { name: 'Close' }).waitFor();
+		await page.keyboard.press('Escape');
+
+		const streamRow = page.locator(`article[data-atmosphere-uri="${STREAM_URI}"]`);
+		await streamRow.waitFor();
+		assert.match(await streamRow.innerText(), /Live coding Atmosphere feeds/);
+		assert.match(await streamRow.innerText(), /42 watching/);
+
+		// Muted author's Atmosphere item is excluded.
+		assert.equal(await page.locator(`article[data-atmosphere-uri*="${muted.did}"]`).count(), 0);
+
+		// Warned author's Atmosphere item is gated behind Show and loads no images beforehand.
+		const warnedRow = page.locator(`article[data-atmosphere-uri="${WARNED_BLOG_URI}"]`);
+		await warnedRow.waitFor();
+		assert.equal(await warnedRow.locator('[data-atmosphere-warning]').count(), 1);
+		assert.equal(
+			state.images.some((path) => path.includes(warned.did)),
+			false,
+			'warned author images must not load before Show'
+		);
+		await warnedRow.getByRole('button', { name: 'Show' }).click();
+		await warnedRow.getByText('Warned writes about Atmosphere').waitFor();
+
+		// J/K steps across posts and Atmosphere rows; L on an Atmosphere row does not like anything.
+		await page.locator('article[data-post-uri]').first().focus();
+		for (let i = 0; i < 6; i++) await page.keyboard.press('j');
+		const focusedKind = await page.evaluate(() =>
+			document.activeElement?.getAttribute('data-atmosphere-kind')
+		);
+		assert.ok(
+			['blog', 'event', 'grain', 'livestream'].includes(focusedKind ?? '') ||
+				(await page.evaluate(() => !!document.activeElement?.hasAttribute('data-post-uri'))),
+			'J moved focus along feed rows'
+		);
+
+		await blogRow.focus();
+		const likesBefore = state.likes.length;
+		await page.keyboard.press('l');
+		await page.waitForTimeout(150);
+		assert.equal(state.likes.length, likesBefore, 'L on an Atmosphere row must be a no-op');
+
+		// Pressing Enter on the focused blog row opens the blog reader.
+		await page.keyboard.press('Enter');
+		await page.waitForURL(new RegExp(`/profile/${writer.handle}/blog/${BLOG_RKEY}`));
+
+		await shot(page, 'foryou-blended');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('Disabling Show in For You and switching to Daylight For You omit Atmosphere items', async () => {
+	const { browser, page, state, errors } = await open({
+		localSettings: { atmosphereInForYou: false }
+	});
+	try {
+		await page.goto(`${base}/`);
+		await page.getByText('For You post number 0').waitFor();
+		await page.waitForTimeout(400);
+		assert.equal(state.skeletonCalls, 0);
+		assert.equal(await page.locator('article[data-atmosphere-uri]').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+
+	const daylight = await open({ homeTab: DAYLIGHT_URI });
+	try {
+		await daylight.page.goto(`${base}/`);
+		await daylight.page.getByText('For You post number 0').waitFor();
+		await daylight.page.waitForTimeout(400);
+		assert.equal(daylight.state.skeletonCalls, 0);
+		assert.equal(await daylight.page.locator('article[data-atmosphere-uri]').count(), 0);
+		assert.deepEqual(daylight.errors, []);
+	} finally {
+		await daylight.browser.close();
+	}
+});

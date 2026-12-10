@@ -22,6 +22,11 @@ describe('migrateSettings', () => {
 	it('keeps apps switched off', () => {
 		expect(migrateSettings({ appsOff: ['grain'] })).toEqual({ appsOff: ['grain'] });
 	});
+
+	it('keeps boolean atmosphereInForYou', () => {
+		expect(migrateSettings({ atmosphereInForYou: true })).toEqual({ atmosphereInForYou: true });
+		expect(migrateSettings({ atmosphereInForYou: false })).toEqual({ atmosphereInForYou: false });
+	});
 });
 
 describe('migrateSettings with what cannot be read', () => {
@@ -31,6 +36,13 @@ describe('migrateSettings with what cannot be read', () => {
 		expect(migrateSettings({ appsOff: null })).toEqual({});
 		expect(migrateSettings({ appsOff: ['events', 4] })).toEqual({});
 		expect(migrateSettings({ appsOff: [] })).toEqual({ appsOff: [] });
+	});
+
+	it('drops atmosphereInForYou when it is not a boolean', () => {
+		expect(migrateSettings({ atmosphereInForYou: 'yes' })).toEqual({});
+		expect(migrateSettings({ atmosphereInForYou: 1 })).toEqual({});
+		expect(migrateSettings({ atmosphereInForYou: null })).toEqual({});
+		expect(migrateSettings({ atmosphereInForYou: {} })).toEqual({});
 	});
 
 	it('reads anything that is not an object as nothing stored', () => {

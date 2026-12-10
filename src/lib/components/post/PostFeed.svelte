@@ -3,7 +3,8 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { navigating } from '$app/state';
 	import { resume } from '#lib/state/ui.svelte.js';
-	import { feedPager, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
+	import type { AtmosphereItem } from '#lib/atmosphere/types.js';
+	import { feedPager, normalizeEntry, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
 	import { sourceLabel, type LocalFeedSource } from '#lib/local-feeds.js';
 	import { leftOut } from '#lib/moderation.js';
@@ -14,6 +15,7 @@
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import PublicationRow from './PublicationRow.svelte';
 	import InfiniteList from '../InfiniteList.svelte';
+	import AtmosphereRow from './AtmosphereRow.svelte';
 	import PostItem from './PostItem.svelte';
 
 	type PostView = AppBskyFeedDefs.PostView;
@@ -31,7 +33,14 @@
 
 	let pager = $derived(feedPager(source));
 	let following = $derived(source.type === 'following');
-	let serverUris = $derived(new Set(pager.items.map((item) => item.post.uri)));
+	let serverUris = $derived(
+		new Set(
+			pager.items.flatMap((raw) => {
+				const entry = normalizeEntry(raw);
+				return entry.kind === 'post' ? [entry.item.post.uri] : [];
+			})
+		)
+	);
 	let ownPosts = $derived(
 		publications.items.filter((entry) => {
 			if (entry.did !== session.did || (entry.status === 'sent' && serverUris.has(entry.post.uri)))
@@ -48,14 +57,21 @@
 	let localUris = $derived(new Set(ownPosts.map((entry) => entry.post.uri)));
 
 	type Thread = { index: number; count: number };
-	type Row = {
-		key: string;
-		item: FeedItem;
-		parent?: PostView;
-		replyTo?: PostView['author'];
-		thread?: Thread;
-		parentThread?: Thread;
-	};
+	type Row =
+		| {
+				kind: 'post';
+				key: string;
+				item: FeedItem;
+				parent?: PostView;
+				replyTo?: PostView['author'];
+				thread?: Thread;
+				parentThread?: Thread;
+		  }
+		| {
+				kind: 'atmosphere';
+				key: string;
+				item: AtmosphereItem;
+		  };
 
 	const isPost = (value: unknown): value is PostView =>
 		(value as { $type?: string } | undefined)?.$type === 'app.bsky.feed.defs#postView';
@@ -67,7 +83,18 @@
 		const prefs = session.prefs.feedView;
 		const seen = new Set<string>();
 		const out: Row[] = [];
-		for (const item of pager.items) {
+		for (const raw of pager.items) {
+			const entry = normalizeEntry(raw);
+			if (entry.kind === 'atmosphere') {
+				const { item } = entry;
+				if (seen.has(item.uri)) continue;
+				const author = profileState(item.author);
+				if (author.muted || author.blocking || author.blockedBy) continue;
+				seen.add(item.uri);
+				out.push({ kind: 'atmosphere', key: item.uri, item });
+				continue;
+			}
+			const { item } = entry;
 			const { post, reason } = item;
 			const repost = reason?.$type === 'app.bsky.feed.defs#reasonRepost';
 			const parent = isPost(item.reply?.parent) ? item.reply.parent : undefined;
@@ -107,6 +134,7 @@
 			const { opThreadPostIndex: index, opThreadPostCount: count } = item;
 			const thread = index && count && count > 1 ? { index, count } : undefined;
 			out.push({
+				kind: 'post',
 				key,
 				item,
 				parent: showParent ? parent : undefined,
@@ -182,7 +210,9 @@
 {#each ownPosts as entry (entry.post.uri)}<PublicationRow {entry} />{/each}
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each shown as row (row.key)}
-	{#if row.parent}
+	{#if row.kind === 'atmosphere'}
+		<AtmosphereRow item={row.item} />
+	{:else if row.parent}
 		<PostItem
 			post={row.parent}
 			lineBelow

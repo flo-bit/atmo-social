@@ -50,6 +50,7 @@
   kind (from everyone or people you follow, in app, push), the accounts with post alerts, and who
   may get alerts for your posts; see [Notifications](./notifications.md)
 - Feeds (saved, pinned, reordering, discovery) in the Feeds tab of your profile, feed pages, and interaction reports to feeds that accept them
+- Native Atmosphere items (blog posts, events, Grain photo galleries and live Streamplace streams) mixed into the main For You feed for signed-in readers, respecting enabled apps and toggled under **Settings → Apps** (_Show in For You_)
 - Lists and moderation lists (create, edit, members, pin, mute/block), starter packs
 - Direct messages and group chats with reactions, replies, requests and unread counts; see [Chat](./chat.md)
 - Saved posts, in the Saved tab of your profile, with search across saved, liked, own and reposted posts; appearance, languages, content filters, muted words, muted/blocked accounts
