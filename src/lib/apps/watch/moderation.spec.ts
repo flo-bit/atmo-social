@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parsePrefs } from '#lib/state/prefs.js';
-import { actorOf, listable, listed, type Author } from './moderation.js';
+import {
+	actorOf,
+	decided,
+	listable,
+	listed,
+	withoutOwnPicture,
+	type Author
+} from './moderation.js';
 
 const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
 const viewer = 'did:plc:viewerviewerviewerviewer';
@@ -104,5 +111,35 @@ describe('an author on a card', () => {
 	it('is named by the handle, or the DID when the handle is not valid', () => {
 		const broken = author('broken', { handle: 'handle.invalid' });
 		expect(actorOf(broken, signedIn).handle).toBe(broken.did);
+	});
+});
+
+describe('a verdict', () => {
+	it('that could not be reached is not a pass', () => {
+		expect(decided({})).toBe(false);
+		expect(decided({ muted: undefined, cover: undefined })).toBe(true);
+		expect(decided({ hidden: 'Blocked account' })).toBe(true);
+	});
+});
+
+describe('a covered account’s titles', () => {
+	const media = (poster: unknown, title = 'Dune') =>
+		({ creativeWorkType: 'movie', tmdbId: 1, title, poster, year: null }) as any;
+
+	it('keep TMDB’s posters and lose the account’s own', () => {
+		const tmdb = { source: 'remote', url: 'https://image.tmdb.org/t/p/w500/a.jpg' };
+		expect(withoutOwnPicture(media(tmdb))?.poster).toBe(tmdb);
+		expect(withoutOwnPicture(media({ source: 'tmdb', path: '/a.jpg' }))?.poster).toEqual({
+			source: 'tmdb',
+			path: '/a.jpg'
+		});
+		const own = { source: 'remote', url: 'https://cdn.bsky.app/img/feed_thumbnail/plain/x/y@webp' };
+		expect(withoutOwnPicture(media(own))?.poster).toBeNull();
+		expect(withoutOwnPicture(media(null))?.poster).toBeNull();
+	});
+
+	it('leave out a title with nothing left to show', () => {
+		const own = { source: 'remote', url: 'https://cdn.bsky.app/img/feed_thumbnail/plain/x/y@webp' };
+		expect(withoutOwnPicture(media(own, ''))).toBeUndefined();
 	});
 });

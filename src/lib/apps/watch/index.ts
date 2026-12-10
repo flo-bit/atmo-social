@@ -7,7 +7,7 @@ import { LIST_ITEM_COLLECTION, REVIEW_COLLECTION } from './api.js';
 // Kit's review card for links to a review on atmo.watch or Popfeed, and for a line that is a
 // review's at-URI. It leads to the review on atmo.watch. The review and its author are read
 // here (`embed.ts`), with the reader's moderation; links to a title stay link cards.
-const kitEmbed = watchReviewLinkEmbed({
+export const kitEmbed = watchReviewLinkEmbed({
 	load: async (ref) => (await import('./embed.js')).loadReview(ref)
 });
 

@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { Button } from '@atmo-dev/kit';
-	import { PosterCard, Rating, watchLinks } from '@atmo-dev/kit/watch';
+	import {
+		PosterPlaceholder,
+		Rating,
+		handleLabel,
+		posterUrl,
+		watchLinks
+	} from '@atmo-dev/kit/watch';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { onPullRefresh } from '#lib/state/ui.svelte.js';
 	import { shutNow } from '#lib/state/shadow.svelte.js';
@@ -24,26 +30,59 @@
 		if (entry.kind === 'liked') return 'liked';
 		if (entry.kind === 'watchlist') return 'watchlisted';
 		if (entry.kind === 'review' && entry.hasText) return 'reviewed';
+		if (entry.rating) return 'rated';
 		return entry.isRevisit ? 'rewatched' : 'watched';
+	}
+	/** Who did what, as one: "Alice reviewed Dune, 4 out of 5 stars". */
+	function label(entry: FriendActivity) {
+		const name = entry.author.displayName || handleLabel(entry.author.handle);
+		const stars = entry.rating ? `, ${entry.rating / 2} out of 5 stars` : '';
+		return `${name} ${action(entry)} ${entry.media.title || 'a title'}${stars}`;
 	}
 </script>
 
 {#if entries?.length}
 	<div class="grid grid-cols-3 gap-x-3 gap-y-4 px-4 pb-6 sm:grid-cols-4" data-watch-activity>
 		{#each entries as entry (entry.uri)}
+			{@const image = posterUrl(entry.media.poster, 'w342')}
 			<div class="min-w-0">
-				<PosterCard item={entry.media} showTitle={false} links={{ media: () => href(entry) }} />
+				<a
+					href={href(entry)}
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label={label(entry)}
+					class="group block rounded-md"
+				>
+					<div
+						class="aspect-2/3 w-full overflow-hidden rounded-md border line recess transition-opacity group-hover:opacity-75"
+					>
+						{#if image}
+							<img
+								src={image}
+								alt=""
+								class="size-full object-cover"
+								loading="lazy"
+								draggable="false"
+							/>
+						{:else}
+							<PosterPlaceholder title={entry.media.title} year={entry.media.year} />
+						{/if}
+					</div>
+				</a>
 				<div class="mt-2 flex min-w-0 items-center gap-1.5 text-xs muted">
 					<UserAvatar
 						profile={{ ...entry.author, avatar: entry.author.avatarUrl }}
 						size={20}
 						class="shrink-0"
 					/>
-					{#if entry.rating}
-						<Rating rating={entry.rating} size="size-3" />
-					{:else}
-						<span class="truncate">{action(entry)}</span>
-					{/if}
+					<!-- The poster's link says it already. -->
+					<span class="flex min-w-0" aria-hidden="true">
+						{#if entry.rating}
+							<Rating rating={entry.rating} size="size-3" />
+						{:else}
+							<span class="truncate">{action(entry)}</span>
+						{/if}
+					</span>
 				</div>
 			</div>
 		{/each}
