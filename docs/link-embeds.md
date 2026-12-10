@@ -6,7 +6,16 @@ is loaded only when it first appears.
 
 - **Events**: atmo.rsvp event links show date, place and attendees, with RSVP buttons. The card
   opens the event's page.
-- **Tangled strings**: shared code snippets, syntax-highlighted.
+- **Tangled**: repositories, issues and pull requests, commits, lines of a file and snippets
+  on tangled.org, as Kit's cards (`tangledLinkEmbeds`, ids `tangled-repo`, `tangled-issue`,
+  `tangled-pull`, `tangled-commit`, `tangled-file`, `tangled-snippet`) in the app's frame
+  (`TangledLink.svelte`). Signed in, a repository card has a Star button. The account a link
+  names is looked up first, and the card is read only once the reader's moderation lets it
+  show; then everyone else it shows (an issue's author) is checked too. A blocked, muted or
+  hidden account, one that cannot be looked up, and a link Tangled has nothing for keep the
+  ordinary link card; in a post whose media is covered the card has no pictures. The embeds
+  read who is signed in as they draw, so the Star button follows sign-in without the list of
+  embeds being made anew.
 - **Reviews**: a review of a film or show on atmo.watch or Popfeed, or its at-URI alone on a
   line, is a card with poster, title, stars, the start of the text and the author; it opens the
   review on atmo.watch. See [Movies & TV](./watch.md).
