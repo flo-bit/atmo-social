@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtmosphereItem } from './types.js';
 
-const { mockSignedIn, mockEnabledKinds, mockFetchSkeleton, mockHydrateBatch } = vi.hoisted(() => ({
-	mockSignedIn: vi.fn(() => true),
-	mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
-	mockFetchSkeleton: vi.fn(),
-	mockHydrateBatch: vi.fn()
-}));
+const { mockSignedIn, mockWaitForAuth, mockEnabledKinds, mockFetchSkeleton, mockHydrateBatch } =
+	vi.hoisted(() => ({
+		mockSignedIn: vi.fn(() => true),
+		mockWaitForAuth: vi.fn(() => Promise.resolve()),
+		mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
+		mockFetchSkeleton: vi.fn(),
+		mockHydrateBatch: vi.fn()
+	}));
 
-vi.mock('#lib/api.js', () => ({ signedIn: mockSignedIn }));
+vi.mock('#lib/api.js', () => ({ signedIn: mockSignedIn, waitForAuth: mockWaitForAuth }));
 vi.mock('./foryou.js', () => ({
 	atmosphereSourceKey: () => 'atmo:foryou:all',
 	enabledAtmosphereKinds: mockEnabledKinds,
@@ -35,6 +37,7 @@ describe('atmospherePages', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockSignedIn.mockReturnValue(true);
+		mockWaitForAuth.mockResolvedValue(undefined);
 		mockEnabledKinds.mockReturnValue(['blog', 'event', 'grain', 'livestream']);
 	});
 
@@ -146,5 +149,32 @@ describe('atmospherePages', () => {
 			{ uris: 10, streamers: 1 },
 			{ uris: 0, streamers: 0 }
 		]);
+	});
+
+	it('waits for auth restoration before checking signedIn() on warm reloads', async () => {
+		let settle!: () => void;
+		mockSignedIn.mockReturnValue(false);
+		mockWaitForAuth.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					settle = () => {
+						mockSignedIn.mockReturnValue(true);
+						resolve();
+					};
+				})
+		);
+		mockFetchSkeleton.mockResolvedValueOnce({
+			feed: [{ record: 'at://did:plc:a/site.standard.document/doc1' }],
+			cursor: undefined
+		});
+		mockHydrateBatch.mockResolvedValueOnce([makeBlogItem(1)]);
+
+		const load = atmospherePages({ provider: 'foryou' });
+		const pending = load(undefined);
+		settle();
+		const page = await pending;
+
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+		expect(page.items).toHaveLength(1);
 	});
 });

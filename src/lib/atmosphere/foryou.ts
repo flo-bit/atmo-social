@@ -1,4 +1,4 @@
-import { ApiError, get, requestAccount, signedIn } from '#lib/api.js';
+import { ApiError, get, requestAccount, signedIn, waitForAuth } from '#lib/api.js';
 import { appEnabled } from '#lib/apps/index.js';
 import { blog } from '#lib/apps/blog/index.js';
 import { events } from '#lib/apps/events/index.js';
@@ -68,6 +68,7 @@ export async function fetchForYouSkeleton({
 	cursor?: string;
 	signal?: AbortSignal;
 }): Promise<ForYouSkeletonPage> {
+	await waitForAuth();
 	if (!signedIn() || kinds.length === 0 || Date.now() < rateLimitedUntil) {
 		return { feed: [], cursor: undefined };
 	}

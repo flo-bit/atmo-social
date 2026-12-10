@@ -1,4 +1,4 @@
-import { signedIn } from '#lib/api.js';
+import { signedIn, waitForAuth } from '#lib/api.js';
 import type { Page } from '#lib/state/pager.svelte.js';
 import {
 	atmosphereSourceKey,
@@ -28,6 +28,7 @@ export function atmospherePages(
 	let step = 0;
 
 	return async (cursor: string | undefined): Promise<Page<AtmosphereItem>> => {
+		await waitForAuth();
 		const kinds = enabledAtmosphereKinds(source.kinds);
 		if (!signedIn() || !kinds.length) {
 			return { items: [], cursor: undefined };

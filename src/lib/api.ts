@@ -89,6 +89,8 @@ export const signedIn = () => clients !== null;
 let authSettled: () => void = () => {};
 const authPending = new Promise<void>((resolve) => (authSettled = resolve));
 export const settleAuth = () => authSettled();
+/** Wait until the initial stored login check has settled so `signedIn()` is accurate. */
+export const waitForAuth = () => authPending;
 
 function pick(nsid: string, proxy?: `${string}#${string}`): Client {
 	if (!clients) {

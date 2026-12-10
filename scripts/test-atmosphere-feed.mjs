@@ -215,14 +215,17 @@ const DEFAULT_PREFS = [
 async function open({
 	signedIn = true,
 	homeTab = FOR_YOU_URI,
+	prefs = DEFAULT_PREFS,
 	skeleton = [
-		{ post: BLOG_URI },
-		{ post: EVENT_URI },
-		{ post: GRAIN_URI },
-		{ post: STREAM_URI },
-		{ post: WARNED_BLOG_URI },
-		{ post: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
+		{ record: BLOG_URI },
+		{ record: EVENT_URI },
+		{ record: GRAIN_URI },
+		{ record: STREAM_URI },
+		{ record: WARNED_BLOG_URI },
+		{ record: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
 	],
+	skeletonStatus = 200,
+	skeletonHeaders = {},
 	localSettings
 } = {}) {
 	const browser = await chromium.launch();
@@ -232,18 +235,22 @@ async function open({
 	});
 	const state = {
 		skeletonCalls: 0,
+		skeletonRequests: [],
+		profileBatches: [],
+		pdsLookups: [],
 		images: [],
 		writes: [],
 		likes: []
 	};
 
-	const json = (route, value, status = 200) =>
+	const json = (route, value, status = 200, extraHeaders = {}) =>
 		route.fulfill({
 			status,
 			contentType: 'application/json',
 			headers: {
 				'access-control-allow-origin': '*',
-				'access-control-expose-headers': '*'
+				'access-control-expose-headers': '*',
+				...extraHeaders
 			},
 			body: JSON.stringify(value)
 		});
@@ -258,6 +265,7 @@ async function open({
 		}
 		if (url.hostname === 'plc.directory') {
 			const did = decodeURIComponent(url.pathname.slice(1));
+			state.pdsLookups.push(did);
 			return json(route, {
 				id: did,
 				service: [
@@ -270,7 +278,9 @@ async function open({
 			});
 		}
 		if (nsid === 'com.bad-example.identity.resolveMiniDoc') {
-			const who = find(url.searchParams.get('identifier'));
+			const identifier = url.searchParams.get('identifier');
+			if (identifier) state.pdsLookups.push(identifier);
+			const who = find(identifier);
 			if (!who) return json(route, { error: 'NotFound' }, 404);
 			return json(route, {
 				did: who.did,
@@ -280,6 +290,23 @@ async function open({
 		}
 		if (nsid === 'club.foryou.feed.getFeedSkeleton') {
 			state.skeletonCalls++;
+			state.skeletonRequests.push({
+				proxy: route.request().headers()['atproto-proxy'] ?? null,
+				nsid: url.searchParams.get('nsid'),
+				limit: url.searchParams.get('limit'),
+				cursor: url.searchParams.get('cursor')
+			});
+			if (skeletonStatus !== 200) {
+				return json(
+					route,
+					{
+						error: skeletonStatus === 429 ? 'RateLimitExceeded' : 'InternalServerError',
+						message: `Simulated ${skeletonStatus}`
+					},
+					skeletonStatus,
+					skeletonHeaders
+				);
+			}
 			return json(route, { feed: skeleton });
 		}
 		if (nsid === 'app.bsky.feed.getFeed') {
@@ -315,10 +342,11 @@ async function open({
 		}
 		if (nsid === 'app.bsky.actor.getProfiles') {
 			const actors = url.searchParams.getAll('actors');
+			state.profileBatches.push(actors);
 			return json(route, { profiles: actors.map(profileOf).filter(Boolean) });
 		}
 		if (nsid === 'app.bsky.actor.getPreferences') {
-			return json(route, { preferences: DEFAULT_PREFS });
+			return json(route, { preferences: prefs });
 		}
 		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
 		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
@@ -328,7 +356,9 @@ async function open({
 			return json(route, { did: who?.did ?? poster.did });
 		}
 		if (nsid === 'com.atproto.repo.getRecord') {
-			const who = find(url.searchParams.get('repo'));
+			const repo = url.searchParams.get('repo');
+			if (repo) state.pdsLookups.push(repo);
+			const who = find(repo);
 			const collection = url.searchParams.get('collection');
 			const rkey = url.searchParams.get('rkey');
 			if (collection === 'site.standard.document' && who) {
@@ -531,6 +561,33 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		assert.match(await blogRow.innerText(), /Writer writes about Atmosphere/);
 		assert.match(await blogRow.innerText(), /Writer's Notebook/);
 
+		// Verify the real XRPC proxy header and NSID filter sent to foryou.club.
+		assert.ok(state.skeletonRequests.length >= 1, 'expected at least one skeleton call');
+		assert.equal(state.skeletonRequests[0].proxy, 'did:web:foryou.club#fy_club');
+		assert.equal(
+			state.skeletonRequests[0].nsid,
+			'site.standard.document,community.lexicon.calendar.event,social.grain.gallery,place.stream.livestream'
+		);
+
+		// Verify author moderation batching ran via app.bsky.actor.getProfiles before any PDS lookup.
+		assert.ok(
+			state.profileBatches.some(
+				(batch) =>
+					batch.includes(writer.did) &&
+					batch.includes(host.did) &&
+					batch.includes(photographer.did) &&
+					batch.includes(streamer.did) &&
+					batch.includes(warned.did) &&
+					batch.includes(muted.did)
+			),
+			'expected batched app.bsky.actor.getProfiles lookup for all candidate authors'
+		);
+		assert.equal(
+			state.pdsLookups.includes(muted.did) || state.pdsLookups.includes(muted.handle),
+			false,
+			'muted author PDS must never be contacted'
+		);
+
 		const eventRow = page.locator(`article[data-atmosphere-uri="${EVENT_URI}"]`);
 		await eventRow.waitFor();
 		assert.match(await eventRow.innerText(), /Atmosphere Meetup Berlin/);
@@ -593,6 +650,12 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await page.keyboard.press('Enter');
 		await page.waitForURL(new RegExp(`/profile/${writer.handle}/blog/${BLOG_RKEY}`));
 
+		// Returning to Home and doing a warm reload (with cached prefs in IndexedDB) still loads Atmosphere rows.
+		await page.goto(`${base}/`);
+		await page.reload();
+		await page.getByText('For You post number 0').waitFor();
+		await page.locator(`article[data-atmosphere-uri="${BLOG_URI}"]`).waitFor({ timeout: 10_000 });
+
 		await shot(page, 'foryou-blended');
 		assert.deepEqual(errors, []);
 	} finally {
@@ -600,7 +663,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 	}
 });
 
-test('Disabling Show in For You and switching to Daylight For You omit Atmosphere items', async () => {
+test('Disabling Show in For You, disabling an app, and Daylight For You behave cleanly', async () => {
 	const { browser, page, state, errors } = await open({
 		localSettings: { atmosphereInForYou: false }
 	});
@@ -615,7 +678,37 @@ test('Disabling Show in For You and switching to Daylight For You omit Atmospher
 		await browser.close();
 	}
 
-	const daylight = await open({ homeTab: DAYLIGHT_URI });
+	// Disabling Grain in Settings -> Apps omits social.grain.gallery from the skeleton query and feed.
+	const noGrain = await open({ localSettings: { appsOff: ['grain'] } });
+	try {
+		await noGrain.page.goto(`${base}/`);
+		await noGrain.page.locator(`article[data-atmosphere-uri="${BLOG_URI}"]`).waitFor({
+			timeout: 10_000
+		});
+		assert.equal(
+			noGrain.state.skeletonRequests[0]?.nsid,
+			'site.standard.document,community.lexicon.calendar.event,place.stream.livestream'
+		);
+		assert.equal(
+			await noGrain.page.locator(`article[data-atmosphere-uri="${GRAIN_URI}"]`).count(),
+			0
+		);
+		assert.deepEqual(noGrain.errors, []);
+	} finally {
+		await noGrain.browser.close();
+	}
+
+	// Daylight For You never requests Atmosphere items when For You is not pinned alongside it.
+	const daylightOnlyPrefs = [
+		{
+			$type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+			items: [
+				{ id: 'daylight', type: 'feed', value: DAYLIGHT_URI, pinned: true },
+				{ id: 'following', type: 'timeline', value: 'following', pinned: true }
+			]
+		}
+	];
+	const daylight = await open({ homeTab: DAYLIGHT_URI, prefs: daylightOnlyPrefs });
 	try {
 		await daylight.page.goto(`${base}/`);
 		await daylight.page.getByText('For You post number 0').waitFor();
@@ -625,5 +718,40 @@ test('Disabling Show in For You and switching to Daylight For You omit Atmospher
 		assert.deepEqual(daylight.errors, []);
 	} finally {
 		await daylight.browser.close();
+	}
+
+	// Even when For You is also pinned (warm-preloaded by Home), Daylight renders zero Atmosphere rows.
+	const daylightWithForYou = await open({ homeTab: DAYLIGHT_URI });
+	try {
+		await daylightWithForYou.page.goto(`${base}/`);
+		await daylightWithForYou.page.getByText('For You post number 0').waitFor();
+		await daylightWithForYou.page.waitForTimeout(400);
+		assert.equal(await daylightWithForYou.page.locator('article[data-atmosphere-uri]').count(), 0);
+		assert.deepEqual(daylightWithForYou.errors, []);
+	} finally {
+		await daylightWithForYou.browser.close();
+	}
+});
+
+test('For You fails open cleanly when foryou.club returns 500 or 429', async () => {
+	for (const { status, headers } of [
+		{ status: 500, headers: {} },
+		{ status: 429, headers: { 'retry-after': '30' } }
+	]) {
+		const { browser, page, state, errors } = await open({
+			skeletonStatus: status,
+			skeletonHeaders: headers
+		});
+		try {
+			await page.goto(`${base}/`);
+			await page.getByText('For You post number 0').waitFor();
+			await page.getByText('For You post number 5').waitFor();
+			await page.waitForTimeout(300);
+			assert.equal(state.skeletonCalls, 1, `expected one skeleton attempt on HTTP ${status}`);
+			assert.equal(await page.locator('article[data-atmosphere-uri]').count(), 0);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
 	}
 });

@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api.js';
 
-const { mockGet, mockSignedIn, mockRequestAccount, mockSettings, mockSession } = vi.hoisted(() => ({
-	mockGet: vi.fn(),
-	mockSignedIn: vi.fn(() => true),
-	mockRequestAccount: vi.fn<() => string | null>(() => 'did:plc:viewer'),
-	mockSettings: { appsOff: [] as string[] },
-	mockSession: { did: 'did:plc:viewer' as string | null }
-}));
+const { mockGet, mockSignedIn, mockWaitForAuth, mockRequestAccount, mockSettings, mockSession } =
+	vi.hoisted(() => ({
+		mockGet: vi.fn(),
+		mockSignedIn: vi.fn(() => true),
+		mockWaitForAuth: vi.fn(() => Promise.resolve()),
+		mockRequestAccount: vi.fn<() => string | null>(() => 'did:plc:viewer'),
+		mockSettings: { appsOff: [] as string[] },
+		mockSession: { did: 'did:plc:viewer' as string | null }
+	}));
 
 vi.mock('#lib/api.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('#lib/api.js')>();
@@ -15,6 +17,7 @@ vi.mock('#lib/api.js', async (importOriginal) => {
 		...actual,
 		get: mockGet,
 		signedIn: mockSignedIn,
+		waitForAuth: mockWaitForAuth,
 		requestAccount: mockRequestAccount
 	};
 });
@@ -37,6 +40,7 @@ describe('foryou client and kind filtering', () => {
 		mockSettings.appsOff = [];
 		mockSession.did = 'did:plc:viewer';
 		mockSignedIn.mockReturnValue(true);
+		mockWaitForAuth.mockResolvedValue(undefined);
 		mockRequestAccount.mockReturnValue('did:plc:viewer');
 		resetForYouCooldown();
 	});
