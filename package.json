@@ -36,6 +36,7 @@
 		"test:atmosphere": "node --test scripts/test-atmosphere-feed.mjs",
 		"test:chat": "node --test scripts/test-chat.mjs",
 		"test:tiles": "node --test scripts/test-tiles.mjs",
+		"test:watch": "node --test scripts/test-watch.mjs",
 		"test:pwa": "node --test scripts/test-pwa.mjs"
 	},
 	"devDependencies": {

@@ -1,0 +1,319 @@
+// Movies & TV in a real browser against pnpm dev. Every request is mocked, atmo.watch's index
+// included: no real account is used and nothing is written.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	adult,
+	alice,
+	base,
+	blocked,
+	critic,
+	follows,
+	friend,
+	hidden,
+	muted,
+	open,
+	reader,
+	reviewPost
+} from './fixtures/watch.mjs';
+
+const rows = (page) => page.locator('[data-watch-review-row]');
+const texts = async (page) => (await rows(page).allInnerTexts()).join('\n');
+const sectionOf = async (page, handle, tab) => {
+	await page.goto(`${base}/profile/${handle}`);
+	await page.getByRole('radio', { name: 'Movies & TV' }).click();
+	if (tab) await page.getByRole('tab', { name: tab }).click();
+};
+
+test('signed out, the page lists recent reviews of films and shows by accounts that may be shown', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: false });
+	try {
+		await page.goto(`${base}/watch`);
+		await page.getByText('Slow, patient and worth every minute.').waitFor();
+		await page.getByText('Funny, then very sad.').waitFor();
+		const shown = await texts(page);
+		assert.ok(shown.includes('My favourite this year.'));
+		// A book, and an account labelled adult while adult content is off, are left out.
+		assert.ok(!shown.includes('A book, not a film.'));
+		assert.ok(!shown.includes('labelled adult'));
+		// Newest first, page after page with the index's cursor.
+		const calls = state.index.filter(
+			(call) => call.method === 'watch.atmo.review.listWrittenRecords'
+		);
+		assert.ok(calls.length > 1);
+		assert.equal(calls[0].params.cursor, undefined);
+		assert.equal(calls[1].params.cursor, '2');
+		// The page is in the menu.
+		assert.equal(
+			await page.getByRole('link', { name: 'Movies & TV' }).first().getAttribute('href'),
+			'/watch'
+		);
+		// Nothing of friends without an account.
+		assert.equal(await page.getByText('New from friends').count(), 0);
+		assert.ok(!state.index.some((call) => call.method === 'watch.atmo.review.listActivity'));
+		// The title leads to atmo.watch; the author to their profile here.
+		const first = rows(page).first();
+		assert.match(
+			await first.getByRole('link', { name: 'The Long Field' }).first().getAttribute('href'),
+			/^https:\/\/atmo\.watch\/movie\/1000-/
+		);
+		assert.equal(
+			await first.getByRole('link', { name: /Critic/ }).getAttribute('href'),
+			'/profile/critic.test'
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed in, friends are asked for in batches of 200 and their news merged newest first', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(`${base}/watch`);
+		await page.getByText('New from friends').waitFor();
+		await page.locator('[data-watch-activity]').waitFor();
+		await page.getByText('Watched it twice in a week.').waitFor();
+
+		for (const method of [
+			'watch.atmo.review.listActivity',
+			'watch.atmo.review.listWrittenByActors'
+		]) {
+			const firsts = state.index.filter((call) => call.method === method && !call.params.cursor);
+			const sent = firsts.map((call) => call.params.actors.split(','));
+			assert.deepEqual(
+				sent.map((actors) => actors.length),
+				[200, 200, 50],
+				`${method} in batches`
+			);
+			assert.deepEqual(sent.flat(), follows, `${method} asks about everyone followed, once`);
+		}
+
+		// Newest first across batches: the critic's and the friend's reviews interleave.
+		const shown = await texts(page);
+		const order = [
+			'Slow, patient and worth every minute.',
+			'My favourite this year.',
+			'The second half drags, the ending lands.',
+			'Watched it twice in a week.',
+			'Funny, then very sad.'
+		].map((text) => shown.indexOf(text));
+		assert.ok(
+			order.every((at) => at >= 0),
+			'every friend review is shown'
+		);
+		assert.deepEqual(
+			[...order].sort((a, b) => a - b),
+			order,
+			'newest first'
+		);
+		// Blocked and muted accounts are followed, and left out; the adult one too.
+		for (const text of ['reader blocked', 'reader muted', 'labelled adult'])
+			assert.ok(!shown.includes(text), text);
+		const activity = await page
+			.locator('[data-watch-activity] a')
+			.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+		assert.ok(activity.some((href) => href === '/profile/critic.test'));
+		assert.ok(activity.some((href) => href === '/profile/friend.test'));
+		for (const who of [blocked, muted, adult])
+			assert.ok(!activity.includes(`/profile/${who.handle}`), who.handle);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a profile has the favourite four, and Watched, Reviews and Watchlist, page after page', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await sectionOf(page, critic.handle);
+		const favourites = page.getByRole('region', { name: 'Favorites' });
+		await favourites.waitFor();
+		const favouriteLinks = await favourites
+			.getByRole('link')
+			.evaluateAll((links) =>
+				links.map((link) => link.getAttribute('aria-label') ?? link.textContent)
+			);
+		assert.equal(favouriteLinks.length, 4, 'four favourites');
+
+		// Watched: posters with stars, 60 and then the rest.
+		const posters = page.locator('[data-watch-posters] a');
+		await posters.nth(59).waitFor();
+		await posters.nth(59).scrollIntoViewIfNeeded();
+		await posters.nth(69).waitFor();
+		const films = state.index.filter((call) => call.method === 'watch.atmo.review.getProfileFilms');
+		assert.deepEqual(
+			films.map((call) => call.params.cursor),
+			[undefined, '60']
+		);
+		assert.ok((await page.locator('[data-watch-posters] [aria-label*="out of 10"]').count()) > 0);
+
+		await page.getByRole('tab', { name: 'Reviews' }).click();
+		await page.getByText('Slow, patient and worth every minute.').waitFor();
+		assert.equal(await rows(page).count(), 3, 'three written reviews of films and shows');
+		assert.ok(!(await texts(page)).includes('A book, not a film.'));
+
+		await page.getByRole('tab', { name: 'Watchlist' }).click();
+		await page.locator('[data-watch-posters]').waitFor();
+		assert.equal(await page.locator('[data-watch-posters] a').count(), 5);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('empty lists say so, and the reader’s own lead to atmo.watch', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await sectionOf(page, reader.handle);
+		await page.getByText('Nothing watched yet').waitFor();
+		assert.equal(await page.getByRole('region', { name: 'Favorites' }).count(), 0);
+		await page.getByRole('tab', { name: 'Reviews' }).click();
+		await page.getByText('No reviews yet').waitFor();
+		await page.getByRole('tab', { name: 'Watchlist' }).click();
+		await page.getByText('Nothing on the watchlist').waitFor();
+		// Someone else's profile has no way to atmo.watch for changing it.
+		assert.equal(await page.getByRole('link', { name: 'Open atmo.watch' }).count(), 0);
+
+		// The reader's own empty lists lead to atmo.watch, where titles are logged.
+		await sectionOf(page, alice.handle, 'Watchlist');
+		await page.getByText('Nothing on the watchlist').waitFor();
+		assert.equal(
+			await page.getByRole('link', { name: 'Open atmo.watch' }).getAttribute('href'),
+			'https://atmo.watch'
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('while atmo.watch has not answered, the page and the profile show that they are loading', async () => {
+	const { browser, page, errors } = await open({ index: 'hold' });
+	try {
+		await page.goto(`${base}/watch`);
+		await page.locator('[data-watch-loading]').waitFor();
+		await page.getByRole('status', { name: 'Loading' }).first().waitFor();
+		assert.equal(await page.getByText('Nothing from the people you follow yet').count(), 0);
+		await sectionOf(page, critic.handle);
+		await page.getByRole('status', { name: 'Loading' }).first().waitFor();
+		assert.equal(await page.getByText('Nothing watched yet').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('when atmo.watch cannot be read, the lists say so and try again', async () => {
+	let down = true;
+	const { browser, page, errors } = await open({
+		index: () =>
+			down ? [{ error: 'InternalServerError', message: 'SQLITE_BUSY' }, 500] : undefined
+	});
+	try {
+		// Both of the page's lists, each with its own Try again; not the server's own words.
+		await page.goto(`${base}/watch`);
+		await page.getByText('atmo.watch is unavailable').nth(1).waitFor();
+		assert.equal(await page.getByRole('button', { name: 'Try again' }).count(), 2);
+		assert.equal(await page.getByText('SQLITE_BUSY').count(), 0);
+		down = false;
+		await page.getByRole('button', { name: 'Try again' }).first().click();
+		await page.getByRole('button', { name: 'Try again' }).first().click();
+		await page.locator('[data-watch-activity]').waitFor();
+		await page.getByText('Slow, patient and worth every minute.').waitFor();
+
+		down = true;
+		await sectionOf(page, reader.handle, 'Reviews');
+		await page.getByText('atmo.watch is unavailable').waitFor();
+		down = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByText('No reviews yet').waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a review link in a post is a review card; by a blocked account it stays a link', async () => {
+	const posts = {
+		good: reviewPost('good', `https://atmo.watch/profile/${critic.handle}/review/c0`),
+		popfeed: reviewPost(
+			'popfeed',
+			`https://popfeed.social/review/at://${friend.did}/social.popfeed.feed.review/f1`
+		),
+		blocked: reviewPost('blocked', `https://atmo.watch/profile/${blocked.handle}/review/b0`),
+		title: reviewPost('title', 'https://atmo.watch/movie/1000-the-long-field')
+	};
+	const { browser, page, state, errors } = await open({ posts });
+	try {
+		await page.goto(`${base}/profile/${friend.handle}/post/good`);
+		const card = page.locator('[data-watch-review] article');
+		await card.waitFor();
+		assert.ok((await card.innerText()).includes('The Long Field'));
+		assert.ok((await card.innerText()).includes('Slow, patient'));
+		assert.equal(
+			await card.getByRole('link').first().getAttribute('href'),
+			`https://atmo.watch/profile/${critic.handle}/review/c0`
+		);
+
+		await page.goto(`${base}/profile/${friend.handle}/post/popfeed`);
+		await page
+			.locator('[data-watch-review] article')
+			.getByText('My favourite this year.')
+			.waitFor();
+
+		const asked = state.index.length;
+		await page.goto(`${base}/profile/${friend.handle}/post/blocked`);
+		await page.getByText('A review on atmo.watch').waitFor();
+		await page.waitForTimeout(1000);
+		assert.equal(await page.locator('[data-watch-review] article').count(), 0);
+		assert.ok(
+			!state.index.slice(asked).some((call) => call.params.uri?.includes(blocked.did)),
+			'the index is not asked for a blocked account’s review'
+		);
+
+		// A title is not a review: an ordinary link card.
+		await page.goto(`${base}/profile/${friend.handle}/post/title`);
+		await page.getByText('A review on atmo.watch').waitFor();
+		assert.equal(await page.locator('[data-watch-review]').count(), 0);
+		// The reviews came from the index, never from their authors' own servers.
+		assert.ok(
+			!state.calls.some(
+				(call) =>
+					call.method === 'com.atproto.repo.getRecord' &&
+					call.params.collection === 'social.popfeed.feed.review'
+			)
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('an account hidden by moderators shows nothing of theirs', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await sectionOf(page, hidden.handle);
+		await page.locator('[data-watch-gate="hidden"]').waitFor();
+		assert.ok(!state.index.some((call) => call.params.actor === hidden.did));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('switched off under Settings → Apps, it leaves the menu and profiles', async () => {
+	const { browser, page, errors } = await open({ appsOff: ['watch'] });
+	try {
+		await page.goto(`${base}/settings/apps`);
+		await page.getByText('Films and shows people watch and review, from atmo.watch.').waitFor();
+		await page.goto(`${base}/profile/${critic.handle}`);
+		await page.getByRole('tab').first().waitFor();
+		await page.waitForTimeout(1500);
+		assert.equal(await page.getByRole('radio', { name: 'Movies & TV' }).count(), 0);
+		assert.equal(await page.getByRole('link', { name: 'Movies & TV' }).count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
