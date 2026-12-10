@@ -4,7 +4,8 @@
 		getCDNImageBlobUrl,
 		getEventExternalImage,
 		getEventThumbnail,
-		isEventOngoing
+		isEventOngoing,
+		type FlatEventRecord
 	} from '@atmo-dev/kit/events-data';
 	import { Badge } from '@atmo-dev/kit';
 	import { CalendarDays, Check, MapPin, Star } from '@sketchyicons/svelte';
@@ -21,6 +22,7 @@
 	import {
 		checkFaces,
 		eventHref,
+		eventPast,
 		FACES_CHECKED,
 		flatten,
 		getEvent,
@@ -90,10 +92,7 @@
 			: goingAccounts
 	);
 	let cancelled = $derived(String(value.status ?? '').endsWith('#cancelled'));
-	let past = $derived.by(() => {
-		const end = value.endsAt ?? value.startsAt;
-		return !!end && Date.parse(end) < Date.now();
-	});
+	let past = $derived(!!value.startsAt && eventPast(value as FlatEventRecord));
 
 	// The viewer's answer. A local value wins over the index, which lags behind writes.
 	let viewer = $derived(

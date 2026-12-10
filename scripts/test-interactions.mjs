@@ -2375,3 +2375,53 @@ test('a dialog opened from a menu takes the focus, and closing it lets the page 
 		await browser.close();
 	}
 });
+
+test('a reply with nothing under it has no fold strip over its text or Reply button', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const reply = (id, count) => ({
+			...post(id, `@someone Reply ${id} with a mention at the start`),
+			replyCount: count
+		});
+		const fork = threadNode(reply('b1', 2), [
+			threadNode(reply('b2', 0), []),
+			threadNode(reply('b3', 0), [])
+		]);
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) =>
+			fulfillJson(route, { thread: threadNode(posts[0], [fork]) })
+		);
+		await page.goto(`${base}/profile/author.test/post/post-0`);
+		const view = page.locator('[data-thread-view]');
+		await view.getByText('Reply b3').first().waitFor();
+		const b2 = view.locator('article[data-post-uri$="/b2"]');
+		// What sits under the Reply icon and the first letters of the text.
+		const hits = await b2.evaluate((article) => {
+			const at = (x, y) => !!document.elementFromPoint(x, y)?.closest('[data-thread-toggle]');
+			const icon = article.querySelector('[data-post-actions] button svg').getBoundingClientRect();
+			const text = [...article.querySelectorAll('p, span, div')]
+				.find((node) => /Reply b2 with/.test(node.textContent ?? '') && !node.children.length)
+				.getBoundingClientRect();
+			return {
+				icon: at(icon.left + icon.width / 2, icon.top + icon.height / 2),
+				text: at(text.left + 8, text.top + text.height / 2)
+			};
+		});
+		assert.deepEqual(hits, { icon: false, text: false });
+		const icon = await b2
+			.locator('[data-post-actions] button')
+			.first()
+			.locator('svg')
+			.boundingBox();
+		await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+		await wait(300);
+		assert.equal(
+			await view.locator('[data-thread-toggle$="/b2"][aria-expanded="false"]').count(),
+			0
+		);
+		// The reply with replies under it still folds through the strip beside its line.
+		assert.equal(await view.locator('[data-thread-toggle$="/b1"]').count(), 1);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});

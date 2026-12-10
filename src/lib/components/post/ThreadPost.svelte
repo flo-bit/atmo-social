@@ -60,7 +60,7 @@
 			class="{line} bottom-0 {spaced ? 'top-10' : 'top-7'}"
 		></span>{/if}
 	<!-- The strip under the avatar folds the post. -->
-	{#if onfold && !folded}<button
+	{#if onfold && !folded && lineBelow}<button
 			type="button"
 			class="absolute bottom-0 left-0.5 z-1 w-5 cursor-pointer rounded-ui {focus} {spaced
 				? 'top-10'

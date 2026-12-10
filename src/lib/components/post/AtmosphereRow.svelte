@@ -231,7 +231,7 @@
 					size={13}
 				/>
 			{/if}
-			{provenance.label}
+			<span class="max-sm:sr-only">{provenance.label}</span>
 		</a>
 	</div>
 {/snippet}
