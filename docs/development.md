@@ -23,6 +23,7 @@ pnpm test:streamplace # signed-in Streamplace chat against pnpm dev; fixture log
 pnpm test:blog     # the blog app's moderation gates and lists against pnpm dev; mocked network
 pnpm test:tiles    # the mini-apps library, Trending, Top and New, install buttons and the Saved tab, same way
 pnpm test:watch    # Movies & TV: profiles, /watch and review cards against pnpm dev; mocked network
+pnpm test:tangled  # Tangled cards, stars, moderation and the profile section, same way
 pnpm test:chat     # chat against pnpm dev and a pretend chat service that checks every request
                    # against the lexicons; no real account. About five minutes.
 pnpm build        # static build in build/

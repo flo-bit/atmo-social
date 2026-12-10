@@ -1,0 +1,687 @@
+// Tangled in a real browser against pnpm dev. Every request is mocked: Tangled's API, the knot,
+// accounts' servers and the app view. No real account or repository is read; the fixture
+// login's stars go to a fixture server.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
+const date = '2026-11-18T12:00:00.000Z';
+const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const AVATAR = 'bafkreieibvt35irfxdrgmu7pl5vcnptjxunn6cli332qh3jwuz67jzio4q';
+const BLOB = 'bafkreihephpglym5uhcflu7aglcbntuv4yl2bzevp3gs5kky4swn7pzgde';
+// Servers Tangled and Bluesky run, which cards may read without a click.
+const KNOT = 'knot1.tangled.sh';
+const PDS = 'https://fixture.us-east.host.bsky.network';
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+// DIDs of the real shape: Kit reads a PDS only for those.
+const person = (name) => ({
+	did: `did:plc:${name.padEnd(24, 'x')}`,
+	handle: `${name}.test`,
+	displayName: name[0].toUpperCase() + name.slice(1)
+});
+/** The fixture login. */
+const alice = person('alice');
+const poster = person('poster');
+/** Owns repositories and snippets. */
+const owner = person('owner');
+/** Opens issues and pull requests on them. */
+const writer = person('writer');
+const hushed = person('hushed');
+const blocked = person('blocked');
+const muted = person('muted');
+const hidden = person('hidden');
+/** Has a repository record, and nothing on Tangled. */
+const empty = person('empty');
+/** Tangled fails for them. */
+const broken = person('broken');
+/** Has only a Tangled profile. */
+const profileonly = person('profileonly');
+const people = [
+	alice,
+	poster,
+	owner,
+	writer,
+	hushed,
+	blocked,
+	muted,
+	hidden,
+	empty,
+	broken,
+	profileonly
+];
+const label = (who, val) => ({ src: LABELER, uri: who.did, val, cts: date });
+const labels = { [hidden.did]: [label(hidden, '!hide')] };
+const viewers = {
+	[blocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` },
+	[muted.did]: { muted: true },
+	[hushed.did]: { muted: true }
+};
+const find = (id) => people.find((who) => who.did === id || who.handle === id);
+const profileOf = (id, signedIn) => {
+	const who = find(id);
+	return (
+		who && {
+			...who,
+			labels: labels[who.did] ?? [],
+			// Blocks and mutes are the reader's: none signed out.
+			viewer: signedIn ? (viewers[who.did] ?? {}) : {}
+		}
+	);
+};
+const collections = (who) => {
+	if (who === profileonly)
+		return ['app.bsky.feed.post', 'org.tangled.actor.profile', 'community.lexicon.calendar.event'];
+	if ([owner, empty, broken, hidden].includes(who))
+		return ['app.bsky.feed.post', 'org.tangled.repo.declaration', 'sh.tangled.repo'];
+	return ['app.bsky.feed.post'];
+};
+
+// Tangled.
+const repoDid = (who, name) => `${who.did}${name.replace(/\W/g, '')}`;
+const repoUri = (who, name) => `at://${repoDid(who, name)}/org.tangled.repo.manifest/self`;
+const repoItem = (who, name) => ({
+	uri: repoUri(who, name),
+	value: {
+		$type: 'org.tangled.repo.manifest',
+		declaration: { name, owner: who.did },
+		description: `${name}, by ${who.displayName}`,
+		createdAt: date
+	},
+	knot: KNOT,
+	defaultBranch: 'main'
+});
+const repoView = (who, name) => ({
+	did: repoDid(who, name),
+	slug: name,
+	owner: { did: who.did, handle: who.handle, avatarCid: AVATAR },
+	starCount: 7,
+	forkCount: 1,
+	openIssueCount: 2,
+	openPullCount: 1,
+	primaryLanguage: 'Rust'
+});
+const enriched = (pairs) =>
+	Object.fromEntries(
+		pairs.map(([who, name]) => [
+			repoUri(who, name),
+			{
+				'org.tangled.repo.manifest:.': {
+					'org.tangled.repo.defs#repoViewBasic': repoView(who, name)
+				}
+			}
+		])
+	);
+/** Every account's repositories, by name. */
+const repos = {
+	[owner.did]: ['core', 'starred', ...Array.from({ length: 23 }, (_, i) => `repo${i + 1}`)],
+	[blocked.did]: ['core'],
+	[muted.did]: ['core'],
+	[hidden.did]: ['core'],
+	[broken.did]: ['core']
+};
+const SHA = 'c974f84d0e5a3b2c1f9e8d7c6b5a4f3e2d1c0b9a';
+const tickets = {
+	1: { author: writer, title: 'Crash on start', state: 'open' },
+	2: { author: writer, title: 'Fix the crash on start', state: 'merged', targetBranch: 'main' },
+	3: { author: hushed, title: 'An issue by a muted account', state: 'open' }
+};
+const FILE = 'line one\nline two\nline three\nline four\n';
+const SNIPPET = "console.log('hello from a snippet');\n";
+const snippets = { [owner.did]: ['3kowna'], [muted.did]: ['3kmuta'] };
+const snippetValue = {
+	$type: 'org.tangled.snippet.string',
+	snippet: {
+		$type: 'org.tangled.snippet.string#textFile',
+		name: 'hello.ts',
+		content: { $type: 'blob', ref: { $link: BLOB }, mimeType: 'text/plain', size: SNIPPET.length }
+	},
+	description: 'Says hello',
+	createdAt: date
+};
+const activity = {
+	months: [
+		{
+			start: '2026-11-01T00:00:00Z',
+			commits: 12,
+			commitRepoCount: 1,
+			commitRepos: [
+				{
+					repo: {
+						name: 'core',
+						ownerDid: owner.did,
+						ownerHandle: owner.handle,
+						did: repoDid(owner, 'core')
+					},
+					commits: 12,
+					recent: [{ sha: SHA, subject: 'Speed up the build' }]
+				}
+			],
+			repos: [
+				{
+					repo: { name: 'repo1', ownerDid: owner.did, ownerHandle: owner.handle },
+					kind: 'created'
+				}
+			],
+			issues: [],
+			pulls: []
+		}
+	],
+	truncated: false
+};
+
+// Posts linking to Tangled.
+const link = (path) => `https://tangled.org/${path}`;
+const threads = {
+	kinds: [
+		link('owner.test/core'),
+		link('owner.test/core/issues/1'),
+		link('owner.test/core/pulls/2'),
+		link(`owner.test/core/commit/${SHA.slice(0, 7)}`),
+		link('owner.test/core/blob/main/src/main.rs#L2-3'),
+		link('strings/owner.test/3kowna')
+	],
+	star: [link('owner.test/core'), link('owner.test/starred')],
+	moderated: [
+		link('blocked.test/core'),
+		link('muted.test/core'),
+		link('strings/muted.test/3kmuta'),
+		link('hidden.test/core'),
+		link('owner.test/core/issues/3'),
+		link('owner.test/core')
+	],
+	failing: [
+		link('broken.test/core'),
+		link('owner.test/missing'),
+		link('strings/owner.test/3kgone'),
+		link('owner.test/core')
+	],
+	covered: [link('owner.test/core')]
+};
+const postView = (rkey, index, uri, root, labelled = []) => ({
+	$type: 'app.bsky.feed.defs#postView',
+	uri: `at://${poster.did}/app.bsky.feed.post/${rkey}${index || ''}`,
+	cid: 'bafyreidummy',
+	author: { ...poster, labels: [], viewer: {} },
+	record: {
+		$type: 'app.bsky.feed.post',
+		text: `Link ${index + 1}`,
+		createdAt: date,
+		...(index ? { reply: { root, parent: root } } : {})
+	},
+	embed: {
+		$type: 'app.bsky.embed.external#view',
+		external: {
+			uri,
+			title: uri.replace('https://', ''),
+			description: '',
+			thumb: `https://cdn.bsky.app/img/feed_thumbnail/plain/${poster.did}/bafkreithumb@jpeg`
+		}
+	},
+	likeCount: 0,
+	replyCount: index ? 0 : threads[rkey].length - 1,
+	repostCount: 0,
+	quoteCount: 0,
+	labels: labelled.map((val) => ({
+		src: poster.did,
+		uri: `at://${poster.did}/app.bsky.feed.post/${rkey}`,
+		val,
+		cts: date
+	})),
+	viewer: {},
+	indexedAt: date
+});
+function thread(rkey) {
+	const links = threads[rkey];
+	const root = { uri: `at://${poster.did}/app.bsky.feed.post/${rkey}`, cid: 'bafyreidummy' };
+	const node = (post, replies = []) => ({
+		$type: 'app.bsky.feed.defs#threadViewPost',
+		post,
+		replies
+	});
+	return node(
+		postView(rkey, 0, links[0], root, rkey === 'covered' ? ['porn'] : []),
+		links.slice(1).map((uri, index) => node(postView(rkey, index + 1, uri, root)))
+	);
+}
+
+async function login() {
+	const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+		'sign',
+		'verify'
+	]);
+	return {
+		value: {
+			dpopKey: { ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), alg: 'ES256' },
+			info: {
+				sub: alice.did,
+				aud: 'https://alice.pds.fixture.invalid',
+				server: {
+					issuer: 'https://as.fixture.invalid',
+					authorization_endpoint: 'https://as.fixture.invalid/authorize',
+					pushed_authorization_request_endpoint: 'https://as.fixture.invalid/par',
+					revocation_endpoint: 'https://as.fixture.invalid/revoke',
+					token_endpoint: 'https://as.fixture.invalid/token'
+				}
+			},
+			token: {
+				scope: 'atproto transition:generic transition:chat.bsky',
+				type: 'DPoP',
+				access: 'TEST-ONLY-access-alice',
+				refresh: 'TEST-ONLY-refresh-alice',
+				expires_at: Date.now() + 3600_000
+			}
+		},
+		expiresAt: null,
+		revision: 1
+	};
+}
+
+/**
+ * A browser with everything mocked. `state.tangled` is every request to Tangled, a knot or an
+ * account's server, as `METHOD url body`; `state.written` and `state.deleted` what the fixture
+ * login wrote. `hold` keeps Tangled's activity answer back until `state.release()`.
+ */
+async function open({ signedIn = false, hold = false, mobile = false } = {}) {
+	const browser = await chromium.launch();
+	const context = await browser.newContext({
+		viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+		hasTouch: mobile,
+		isMobile: mobile,
+		serviceWorkers: 'block'
+	});
+	let release;
+	const held = new Promise((resolve) => (release = resolve));
+	const state = { tangled: [], written: [], deleted: [], release };
+	const json = (route, body, status = 200) =>
+		route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+	const text = (route, body) => route.fulfill({ status: 200, contentType: 'text/plain', body });
+	const missing = (route) => json(route, { error: 'NotFound', message: 'Not found' }, 404);
+	const failing = (route) => json(route, { error: 'InternalServerError', message: 'Down' }, 500);
+
+	async function tangled(route, url, nsid) {
+		const params = url.searchParams;
+		const input = route.request().method() === 'POST' ? route.request().postDataJSON() : {};
+		if (nsid === 'org.tangled.query.enrichResponse') {
+			const { xrpc, params: inner } = input;
+			if (inner.owner === broken.did || inner.subject === broken.did) return failing(route);
+			if (xrpc === 'org.tangled.repo.getRepoByName') {
+				const who = find(inner.owner);
+				if (!who || !repos[who.did]?.includes(inner.name)) return missing(route);
+				return json(route, {
+					output: repoItem(who, inner.name),
+					data: enriched([[who, inner.name]])
+				});
+			}
+			if (xrpc === 'org.tangled.repo.listRepos') {
+				const who = find(inner.subject);
+				const names = repos[who?.did] ?? [];
+				const from = Number(inner.cursor ?? 0);
+				const page = names.slice(from, from + inner.limit);
+				const next = from + inner.limit < names.length ? String(from + inner.limit) : undefined;
+				return json(route, {
+					output: {
+						items: page.map((name) => repoItem(who, name)),
+						...(next ? { cursor: next } : {})
+					},
+					data: enriched(page.map((name) => [who, name]))
+				});
+			}
+			return missing(route);
+		}
+		if (nsid === 'org.tangled.track.getTicketView') {
+			const [, , did, , number] = params.get('uri').split('/');
+			const ticket = did === repoDid(owner, 'core') && tickets[number];
+			if (!ticket) return missing(route);
+			return json(route, {
+				title: { text: ticket.title },
+				body: { text: 'Steps to reproduce.' },
+				author: { did: ticket.author.did, handle: ticket.author.handle },
+				state: ticket.state,
+				createdAt: date,
+				...(ticket.targetBranch ? { targetBranch: ticket.targetBranch } : {})
+			});
+		}
+		if (nsid === 'org.tangled.feed.countComments') return json(route, { count: 2 });
+		if (nsid === 'org.tangled.feed.getStar') {
+			if (params.get('actor') === alice.did && params.get('subject') === repoDid(owner, 'starred'))
+				return json(route, { uri: `at://${alice.did}/org.tangled.feed.star/3kold` });
+			return json(route, { error: 'RecordNotFound', message: 'No star' }, 404);
+		}
+		if (nsid === 'org.tangled.string.getString') {
+			const [, , did, , rkey] = params.get('uri').split('/');
+			if (!snippets[did]?.includes(rkey)) return missing(route);
+			return json(route, { uri: params.get('uri'), cid: 'bafyreidummy', value: snippetValue });
+		}
+		if (nsid === 'org.tangled.string.listStrings') {
+			const did = params.get('subject');
+			if (did === broken.did) return failing(route);
+			return json(route, {
+				items: (snippets[did] ?? []).map((rkey) => ({
+					uri: `at://${did}/org.tangled.snippet.string/${rkey}`,
+					cid: 'bafyreidummy',
+					value: snippetValue
+				})),
+				total: snippets[did]?.length ?? 0
+			});
+		}
+		if (nsid === 'org.tangled.actor.getProfileActivity') {
+			const did = params.get('actor');
+			if (did === broken.did) return failing(route);
+			if (hold && did === owner.did) await held;
+			return json(route, did === owner.did ? activity : { months: [], truncated: false });
+		}
+		// The knot, or Tangled's API in front of it.
+		if (nsid.endsWith('git.listCommits'))
+			return json(route, {
+				commits: [
+					{
+						hash: SHA,
+						message: 'Speed up the build\n\nBy caching.',
+						author: { name: 'Owner', email: 'owner@example.com', when: date }
+					}
+				]
+			});
+		if (nsid.endsWith('git.getBlob')) return text(route, FILE);
+		return missing(route);
+	}
+
+	await context.route(/^https:\/\//, async (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : '';
+		if (url.hostname === 'api.tangled.org' || url.hostname === KNOT || url.origin === PDS)
+			state.tangled.push(`${request.method()} ${url.href} ${request.postData() ?? ''}`);
+		if (url.hostname === 'api.tangled.org' || url.hostname === KNOT)
+			return tangled(route, url, nsid);
+		if (url.origin === PDS && nsid === 'com.atproto.sync.getBlob')
+			return url.searchParams.get('cid') === BLOB
+				? route.fulfill({ status: 200, contentType: 'text/plain', body: SNIPPET })
+				: missing(route);
+		if (url.hostname === 'cdn.bsky.app')
+			return route.fulfill({ status: 200, contentType: 'image/gif', body: PIXEL });
+		if (url.hostname === 'plc.directory') {
+			const did = decodeURIComponent(url.pathname.slice(1));
+			return json(route, {
+				id: did,
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint: did === alice.did ? 'https://alice.pds.fixture.invalid' : PDS
+					}
+				]
+			});
+		}
+		const params = url.searchParams;
+		if (nsid === 'com.atproto.repo.createRecord') {
+			const body = request.postDataJSON();
+			state.written.push({ host: url.hostname, ...body });
+			return json(route, {
+				uri: `at://${body.repo}/${body.collection}/3kstar${state.written.length}`,
+				cid: 'bafyreidummy'
+			});
+		}
+		if (nsid === 'com.atproto.repo.deleteRecord') {
+			state.deleted.push({ host: url.hostname, ...request.postDataJSON() });
+			return json(route, {});
+		}
+		if (nsid === 'com.atproto.repo.describeRepo') {
+			const who = find(params.get('repo'));
+			return json(route, { collections: who ? collections(who) : [] });
+		}
+		if (nsid === 'com.atproto.identity.resolveHandle') {
+			const who = find(params.get('handle'));
+			return who ? json(route, { did: who.did }) : json(route, { error: 'InvalidRequest' }, 400);
+		}
+		if (nsid === 'app.bsky.actor.getProfile') {
+			const profile = profileOf(params.get('actor'), signedIn);
+			return profile
+				? json(route, profile)
+				: json(route, { error: 'InvalidRequest', message: 'Profile not found' }, 400);
+		}
+		if (nsid === 'app.bsky.actor.getProfiles')
+			return json(route, {
+				profiles: params
+					.getAll('actors')
+					.map((actor) => profileOf(actor, signedIn))
+					.filter(Boolean)
+			});
+		if (nsid === 'app.bsky.feed.getPostThread') {
+			const rkey = params.get('uri').split('/').at(-1);
+			return threads[rkey] ? json(route, { thread: thread(rkey) }) : missing(route);
+		}
+		if (nsid === 'app.bsky.unspecced.getPostThreadV2') return json(route, { thread: [] });
+		if (nsid === 'app.bsky.feed.getAuthorFeed') return json(route, { feed: [] });
+		if (nsid === 'app.bsky.actor.getPreferences') return json(route, { preferences: [] });
+		if (nsid === 'app.bsky.labeler.getServices') return json(route, { views: [] });
+		if (nsid === 'app.bsky.notification.getUnreadCount') return json(route, { count: 0 });
+		if (nsid === 'chat.bsky.convo.getUnreadCounts') return json(route, { unreadAcceptedConvos: 0 });
+		if (nsid === 'chat.bsky.convo.listConvos') return json(route, { convos: [] });
+		if (nsid === 'chat.bsky.convo.getLog') return json(route, { logs: [], cursor: '1' });
+		return json(route, {});
+	});
+	const errors = [];
+	const page = await context.newPage();
+	page.on('pageerror', (error) => errors.push(String(error)));
+	await page.goto(`${base}/favicon.svg`);
+	const stored = signedIn ? await login() : null;
+	await page.evaluate((stored) => {
+		if (!stored) return;
+		localStorage.setItem('atcute-oauth:version', '2');
+		localStorage.setItem(`atcute-oauth:sessions:${stored.value.info.sub}`, JSON.stringify(stored));
+		localStorage.setItem('atproto-current-login', stored.value.info.sub);
+	}, stored);
+	return { browser, page, state, errors };
+}
+
+/** How each Tangled link on the page shows, once none is waiting. */
+async function settled(page, count) {
+	await page.waitForFunction(
+		(count) => {
+			const frames = [...document.querySelectorAll('[data-tangled-embed]')];
+			const waiting = frames.find((frame) => frame.dataset.tangledEmbed === 'pending');
+			// Cards are read as they come near the screen.
+			waiting?.scrollIntoView({ block: 'center' });
+			return frames.length >= count && !waiting;
+		},
+		count,
+		{ timeout: 20_000 }
+	);
+	return page.evaluate(() =>
+		[...document.querySelectorAll('[data-tangled-embed]')].map(
+			(frame) => frame.dataset.tangledEmbed
+		)
+	);
+}
+const frame = (page, index) => page.locator('[data-tangled-embed]').nth(index);
+/** Requests to Tangled, its knot and accounts' servers that name any of these accounts. */
+const about = (state, ...who) =>
+	state.tangled.filter((request) =>
+		who.some((person) => request.includes(person.did) || request.includes(person.handle))
+	);
+
+test('each kind of Tangled link is its card, signed out with no Star button', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/poster.test/post/kinds`);
+		assert.deepEqual(await settled(page, 6), ['card', 'card', 'card', 'card', 'card', 'card']);
+		await frame(page, 0).getByText('core, by Owner').waitFor();
+		assert.equal(await frame(page, 0).locator('img').count(), 1, 'the owner’s picture');
+		await frame(page, 1).getByText('Crash on start').waitFor();
+		await frame(page, 2).getByText('Fix the crash on start').waitFor();
+		await frame(page, 2).getByText('Merged').waitFor();
+		await frame(page, 3).getByText('Speed up the build').waitFor();
+		await frame(page, 4).getByText('line two').waitFor();
+		assert.equal(await frame(page, 4).getByText('line four').count(), 0);
+		await frame(page, 5).getByText("console.log('hello from a snippet');").waitFor();
+		await frame(page, 5).getByText('Says hello').waitFor();
+		assert.equal(await page.getByRole('button', { name: /^Star/ }).count(), 0);
+		assert.ok(state.tangled.length > 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('signed in, Star writes a star to the account’s repository and takes it back', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.goto(`${base}/profile/poster.test/post/star`);
+		assert.deepEqual(await settled(page, 2), ['card', 'card']);
+		// A star given before is known.
+		await frame(page, 1)
+			.getByRole('button', { name: /^Starred/ })
+			.waitFor();
+		const star = frame(page, 0).getByRole('button', { name: /^Star\b/ });
+		await star.waitFor();
+		await star.click();
+		await frame(page, 0)
+			.getByRole('button', { name: /^Starred/ })
+			.waitFor();
+		for (let tries = 0; tries < 50 && !state.written.length; tries++)
+			await page.waitForTimeout(100);
+		assert.equal(state.written.length, 1);
+		const [written] = state.written;
+		assert.equal(written.host, 'alice.pds.fixture.invalid');
+		assert.equal(written.repo, alice.did);
+		assert.equal(written.collection, 'org.tangled.feed.star');
+		assert.equal(written.record.$type, 'org.tangled.feed.star');
+		assert.deepEqual(written.record.subject, {
+			$type: 'org.tangled.feed.star#repo',
+			identity: repoDid(owner, 'core')
+		});
+
+		await frame(page, 0)
+			.getByRole('button', { name: /^Starred/ })
+			.click();
+		await frame(page, 0)
+			.getByRole('button', { name: /^Star\b/ })
+			.waitFor();
+		for (let tries = 0; tries < 50 && !state.deleted.length; tries++)
+			await page.waitForTimeout(100);
+		assert.deepEqual(
+			state.deleted.map(({ host, repo, collection, rkey }) => ({ host, repo, collection, rkey })),
+			[
+				{
+					host: 'alice.pds.fixture.invalid',
+					repo: alice.did,
+					collection: 'org.tangled.feed.star',
+					rkey: '3kstar1'
+				}
+			]
+		);
+		assert.equal(state.written.length, 1, 'nothing else written');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('blocked, muted and hidden accounts’ links stay links, and Tangled is asked nothing of them', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.goto(`${base}/profile/poster.test/post/moderated`);
+		assert.deepEqual(await settled(page, 6), ['link', 'link', 'link', 'link', 'link', 'card']);
+		assert.deepEqual(about(state, blocked, muted, hidden), []);
+		// The issue was read, as its repository's owner may be shown; its muted author keeps it a link.
+		assert.equal(await page.getByText('An issue by a muted account').count(), 0);
+		// The ordinary link card stays.
+		await page.getByText('tangled.org/blocked.test/core').waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a card in a post whose media is covered has no pictures', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/poster.test/post/covered`);
+		assert.deepEqual(await settled(page, 1), ['plain']);
+		await frame(page, 0).getByText('core, by Owner').waitFor();
+		assert.equal(await frame(page, 0).locator('img').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a link Tangled cannot read, or that names nothing, stays a link', async () => {
+	const { browser, page, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/poster.test/post/failing`);
+		assert.deepEqual(await settled(page, 4), ['link', 'link', 'link', 'card']);
+		await page.getByText('tangled.org/broken.test/core').waitFor();
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a profile’s Tangled section: repositories page by page, activity and strings', async () => {
+	const { browser, page, state, errors } = await open({ hold: true });
+	try {
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByRole('tab', { name: 'Repos', selected: true }).waitFor();
+		await page.getByText('core, by Owner').waitFor();
+		// The second page comes as the list nears its end.
+		await page.getByText('repo23, by Owner').scrollIntoViewIfNeeded();
+		await page.getByText('repo23, by Owner').waitFor();
+		assert.equal(await page.locator('main li article').count(), 25);
+		// On one account's own list, its picture is not repeated, and signed out there is no star.
+		assert.equal(await page.locator('main li article img').count(), 0);
+		assert.equal(await page.getByRole('button', { name: /^Star/ }).count(), 0);
+
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.getByRole('status', { name: 'Loading' }).first().waitFor();
+		state.release();
+		await page.getByText('12 commits').first().waitFor();
+		await page.getByRole('link', { name: 'repo1' }).waitFor();
+
+		await page.getByRole('tab', { name: 'Strings' }).click();
+		await page.getByText("console.log('hello from a snippet');").waitFor();
+		await page.getByRole('link', { name: /Says hello/ }).waitFor();
+		assert.equal(
+			await page.getByRole('link', { name: /Says hello/ }).getAttribute('href'),
+			'https://tangled.org/strings/owner.test/3kowna'
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('the section is only for accounts with repositories or snippets; empty and failing tabs', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/profileonly.test`);
+		await page.getByRole('radio', { name: 'Events' }).waitFor();
+		assert.equal(await page.getByRole('radio', { name: 'Tangled' }).count(), 0);
+
+		await page.goto(`${base}/profile/empty.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByText('No repositories').waitFor();
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.getByText('No activity in the last six months').waitFor();
+		await page.getByRole('tab', { name: 'Strings' }).click();
+		await page.getByText('No strings').waitFor();
+
+		await page.goto(`${base}/profile/broken.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByRole('button', { name: 'Try again' }).waitFor();
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.getByRole('button', { name: 'Try again' }).waitFor();
+
+		// Hidden by moderators: a notice, and nothing asked of Tangled.
+		await page.goto(`${base}/profile/hidden.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.locator('[data-tangled-gate="hidden"]').waitFor();
+		assert.deepEqual(about(state, hidden), []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
