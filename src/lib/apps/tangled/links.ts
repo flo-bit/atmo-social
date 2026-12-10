@@ -34,7 +34,7 @@ export const tangledEmbeds: LinkEmbedDefinition<TangledLinkEmbedRef>[] = tangled
 	const load = () =>
 		(loading ??= Promise.all([import('./TangledLink.svelte'), card()]).then(
 			([frame, kit]) => {
-				frame.cards[id] = kit.default;
+				frame.cards[id] = { Card: kit.default, label };
 				return frame;
 			},
 			// A chunk that did not arrive is asked for again by the next card.
@@ -46,3 +46,10 @@ export const tangledEmbeds: LinkEmbedDefinition<TangledLinkEmbedRef>[] = tangled
 	// Without Kit's `data`: nothing is read ahead of the frame's moderation.
 	return { id, label, match, load };
 });
+
+const READS = new Set(['tangled-commit', 'tangled-file', 'tangled-snippet']);
+/**
+ * In a chat, where anyone can post a link, the cards that read the most and show the linked
+ * text wait for a click (`clickToLoad`), as Kit suggests.
+ */
+export const loadInChatOnClick = (embed: { id: string }) => READS.has(embed.id);

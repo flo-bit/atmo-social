@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { RichText, blueskyLinkPreview } from '@atmo-dev/kit';
+	import { RichText, blueskyLinkPreview, setLinkEmbeds } from '@atmo-dev/kit';
+	import { loadInChatOnClick } from '#lib/apps/tangled/links.js';
 	import { chatTileEmbed } from '#lib/apps/tiles/line.js';
 	import { appLinkEmbeds, descriptionLinkEmbeds } from '#lib/embeds/index.js';
 	import {
@@ -58,6 +59,7 @@
 		streamLinkEmbed({ href: channelHref }),
 		...appLinkEmbeds.filter((embed) => !['streamplace', 'tile'].includes(embed.id))
 	];
+	setLinkEmbeds({ embeds: appLinkEmbeds, clickToLoad: loadInChatOnClick });
 
 	let previews = $state(true);
 	let times = $state(false);

@@ -12,6 +12,7 @@ const { linkEmbeds, optionalApps } = await import('../index.js');
 const { appLinkEmbeds } = await import('#lib/embeds/index.js');
 const { appsWithRecords } = await import('../enabled.js');
 const { starWriter } = await import('./write.js');
+const { loadInChatOnClick } = await import('./links.js');
 
 const viewer = 'did:plc:viewerviewerviewerviewer';
 const match = (url: string) => resolveLinkEmbed(url, linkEmbeds);
@@ -75,6 +76,11 @@ describe('the Tangled app', () => {
 			'https://github.com/tangled.org/core'
 		])
 			expect(match(url)?.embed.id ?? '', url).not.toMatch(/^tangled-/);
+	});
+
+	it('puts the cards that read the most behind a click in a chat', () => {
+		const behind = tangled.linkEmbeds!.filter(loadInChatOnClick).map((embed) => embed.id);
+		expect(behind).toEqual(['tangled-commit', 'tangled-file', 'tangled-snippet']);
 	});
 
 	it('reads nothing ahead of the frame’s moderation', () => {

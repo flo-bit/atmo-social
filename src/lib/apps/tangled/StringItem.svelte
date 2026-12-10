@@ -13,9 +13,21 @@
 	let { item, did }: { item: TangledString; did: string } = $props();
 
 	let near = $state(false);
+	// The text is on the account's own server, which the profile has asked already (for the
+	// apps it has records in): reading it there tells that server nothing new.
 	let snippet = $derived(
-		near ? query(`tangled:snippet:${item.uri}`, () => getSnippet(did, item.rkey)) : undefined
+		near
+			? query(`tangled:snippet:${item.uri}`, () =>
+					getSnippet(did, item.rkey, { hosts: 'any', timeout: 10_000 })
+				)
+			: undefined
 	);
+	// A long snippet is cut short (Kit keeps 400 lines and 64 KB): say which lines show.
+	let cut = $derived.by(() => {
+		const data = snippet?.data;
+		if (!data?.truncated) return '';
+		return `lines 1–${data.text.split('\n').length} of ${data.lines}`;
+	});
 </script>
 
 <li {@attach whenNear(() => (near = true))} class="grid min-w-0 grid-cols-1 gap-1.5">
@@ -40,6 +52,7 @@
 		class="flex w-fit max-w-full items-center gap-1 text-xs hover-action muted"
 	>
 		<span class="min-w-0 truncate">{item.description || 'View on Tangled'}</span>
+		{#if cut}<span aria-hidden="true">·</span><span class="shrink-0">{cut}</span>{/if}
 		{#if item.createdAt}
 			<span aria-hidden="true">·</span>
 			<time datetime={item.createdAt} title={fullDate(item.createdAt)} class="shrink-0">

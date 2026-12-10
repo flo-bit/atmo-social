@@ -30,7 +30,10 @@
 	let strings = $derived(open && section === 'strings' ? stringList(did, handle) : undefined);
 	let activity = $derived(
 		open && section === 'activity'
-			? query(`tangled:activity:${did}`, () => getActivity(did, { months: 6 }))
+			? query(`tangled:activity:${did}`, () =>
+					// Tangled takes a few seconds to count a busy account's months.
+					getActivity(did, { months: 6 }, { timeout: 20_000 })
+				)
 			: undefined
 	);
 	let months = $derived(

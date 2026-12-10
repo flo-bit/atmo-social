@@ -27,7 +27,11 @@ export const repoList = (did: string) =>
 		() =>
 			new Pager<TangledRepo>(
 				async (cursor) => {
-					const { repos, cursor: next } = await getRepos(did, { limit: REPOS, cursor });
+					const { repos, cursor: next } = await getRepos(
+						did,
+						{ limit: REPOS, cursor },
+						{ timeout: 10_000 }
+					);
 					return { items: repos, cursor: next };
 				},
 				(repo) => repo.did

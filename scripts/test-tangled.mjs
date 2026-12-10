@@ -13,6 +13,8 @@ const BLOB = 'bafkreihephpglym5uhcflu7aglcbntuv4yl2bzevp3gs5kky4swn7pzgde';
 // Servers Tangled and Bluesky run, which cards may read without a click.
 const KNOT = 'knot1.tangled.sh';
 const PDS = 'https://fixture.us-east.host.bsky.network';
+/** A server someone runs themselves: read only after a click. */
+const OWN_PDS = 'https://pds.selfhosted-example.org';
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 // DIDs of the real shape: Kit reads a PDS only for those.
@@ -38,6 +40,8 @@ const empty = person('empty');
 const broken = person('broken');
 /** Has only a Tangled profile. */
 const profileonly = person('profileonly');
+/** Keeps their records on a server of their own. */
+const selfhosted = person('selfhosted');
 const people = [
 	alice,
 	poster,
@@ -49,7 +53,8 @@ const people = [
 	hidden,
 	empty,
 	broken,
-	profileonly
+	profileonly,
+	selfhosted
 ];
 const label = (who, val) => ({ src: LABELER, uri: who.did, val, cts: date });
 const labels = { [hidden.did]: [label(hidden, '!hide')] };
@@ -129,7 +134,11 @@ const tickets = {
 };
 const FILE = 'line one\nline two\nline three\nline four\n';
 const SNIPPET = "console.log('hello from a snippet');\n";
-const snippets = { [owner.did]: ['3kowna'], [muted.did]: ['3kmuta'] };
+const snippets = {
+	[owner.did]: ['3kowna'],
+	[muted.did]: ['3kmuta'],
+	[selfhosted.did]: ['3kselfa']
+};
 const snippetValue = {
 	$type: 'org.tangled.snippet.string',
 	snippet: {
@@ -197,7 +206,8 @@ const threads = {
 		link('strings/owner.test/3kgone'),
 		link('owner.test/core')
 	],
-	covered: [link('owner.test/core')]
+	covered: [link('owner.test/core')],
+	elsewhere: [link('strings/selfhosted.test/3kselfa')]
 };
 const postView = (rkey, index, uri, root, labelled = []) => ({
 	$type: 'app.bsky.feed.defs#postView',
@@ -391,11 +401,12 @@ async function open({ signedIn = false, hold = false, mobile = false } = {}) {
 		const request = route.request();
 		const url = new URL(request.url());
 		const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : '';
-		if (url.hostname === 'api.tangled.org' || url.hostname === KNOT || url.origin === PDS)
+		const server = url.origin === PDS || url.origin === OWN_PDS;
+		if (url.hostname === 'api.tangled.org' || url.hostname === KNOT || server)
 			state.tangled.push(`${request.method()} ${url.href} ${request.postData() ?? ''}`);
 		if (url.hostname === 'api.tangled.org' || url.hostname === KNOT)
 			return tangled(route, url, nsid);
-		if (url.origin === PDS && nsid === 'com.atproto.sync.getBlob')
+		if (server && nsid === 'com.atproto.sync.getBlob')
 			return url.searchParams.get('cid') === BLOB
 				? route.fulfill({ status: 200, contentType: 'text/plain', body: SNIPPET })
 				: missing(route);
@@ -409,7 +420,12 @@ async function open({ signedIn = false, hold = false, mobile = false } = {}) {
 					{
 						id: '#atproto_pds',
 						type: 'AtprotoPersonalDataServer',
-						serviceEndpoint: did === alice.did ? 'https://alice.pds.fixture.invalid' : PDS
+						serviceEndpoint:
+							did === alice.did
+								? 'https://alice.pds.fixture.invalid'
+								: did === selfhosted.did
+									? OWN_PDS
+									: PDS
 					}
 				]
 			});
@@ -531,15 +547,11 @@ test('signed in, Star writes a star to the account’s repository and takes it b
 		await page.goto(`${base}/profile/poster.test/post/star`);
 		assert.deepEqual(await settled(page, 2), ['card', 'card']);
 		// A star given before is known.
-		await frame(page, 1)
-			.getByRole('button', { name: /^Starred/ })
-			.waitFor();
-		const star = frame(page, 0).getByRole('button', { name: /^Star\b/ });
+		await frame(page, 1).getByRole('button', { name: 'Star', pressed: true }).waitFor();
+		const star = frame(page, 0).getByRole('button', { name: 'Star', pressed: false });
 		await star.waitFor();
 		await star.click();
-		await frame(page, 0)
-			.getByRole('button', { name: /^Starred/ })
-			.waitFor();
+		await frame(page, 0).getByRole('button', { name: 'Star', pressed: true }).waitFor();
 		for (let tries = 0; tries < 50 && !state.written.length; tries++)
 			await page.waitForTimeout(100);
 		assert.equal(state.written.length, 1);
@@ -553,12 +565,8 @@ test('signed in, Star writes a star to the account’s repository and takes it b
 			identity: repoDid(owner, 'core')
 		});
 
-		await frame(page, 0)
-			.getByRole('button', { name: /^Starred/ })
-			.click();
-		await frame(page, 0)
-			.getByRole('button', { name: /^Star\b/ })
-			.waitFor();
+		await frame(page, 0).getByRole('button', { name: 'Star', pressed: true }).click();
+		await frame(page, 0).getByRole('button', { name: 'Star', pressed: false }).waitFor();
 		for (let tries = 0; tries < 50 && !state.deleted.length; tries++)
 			await page.waitForTimeout(100);
 		assert.deepEqual(
@@ -602,6 +610,23 @@ test('a card in a post whose media is covered has no pictures', async () => {
 		assert.deepEqual(await settled(page, 1), ['plain']);
 		await frame(page, 0).getByText('core, by Owner').waitFor();
 		assert.equal(await frame(page, 0).locator('img').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a snippet on a server its author runs is read only after Load', async () => {
+	const { browser, page, state, errors } = await open();
+	try {
+		await page.goto(`${base}/profile/poster.test/post/elsewhere`);
+		assert.deepEqual(await settled(page, 1), ['load']);
+		const own = () => state.tangled.filter((request) => request.includes(OWN_PDS));
+		assert.deepEqual(own(), []);
+		await page.getByRole('button', { name: 'Load code snippet' }).click();
+		await frame(page, 0).getByText("console.log('hello from a snippet');").waitFor();
+		assert.equal(await frame(page, 0).getAttribute('data-tangled-embed'), 'card');
+		assert.equal(own().length, 1);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

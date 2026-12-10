@@ -4,12 +4,17 @@
 	import type { TangledLinkEmbedRef } from '@atmo-dev/kit/tangled';
 
 	export type TangledLinkProps = LinkEmbedProps<TangledLinkEmbedRef>;
-	/** Kit's card for each embed, by its id, put here by the embed's `load` before this is shown. */
-	export const cards: Record<string, Component<TangledLinkProps>> = {};
+	/**
+	 * Kit's card for each embed, by its id, with what it is called ("Load commit"), put here by
+	 * the embed's `load` before this is shown.
+	 */
+	export const cards: Record<string, { Card: Component<TangledLinkProps>; label: string }> = {};
 </script>
 
 <script lang="ts">
-	import { readTangledLink } from '@atmo-dev/kit/tangled-data';
+	import { tick } from 'svelte';
+	import { Button } from '@atmo-dev/kit';
+	import { readTangledLink, TangledHostError } from '@atmo-dev/kit/tangled-data';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { whenNear } from '#lib/util/near.js';
@@ -25,7 +30,7 @@
 
 	// Nothing is asked of anyone until the card comes near the screen.
 	let near = $state(false);
-	let Card = $derived(cards[`tangled-${props.ref.link.kind}`]);
+	let kind = $derived(cards[`tangled-${props.ref.link.kind}`]);
 
 	// The account the link names (the repository's owner, the snippet's author) is looked up
 	// first: Tangled, the knot and the account's server are asked nothing for one not shown.
@@ -33,15 +38,34 @@
 	let gate = $derived(
 		lookup ? tangledForm([{ author: authorOf(lookup) }], session.moderation, false) : 'pending'
 	);
-	let read = $derived(
-		gate === 'card' || gate === 'plain'
-			? query(`tangled:${props.url}`, () => readTangledLink(props.ref.link))
-			: undefined
+
+	// A commit by a short hash needs its repository's knot, a snippet its author's server. Kit
+	// reads only those Tangled and Bluesky run; another waits for a click on Load, as whoever
+	// runs it sees who reads. Behind the app's own load button, that click was given already.
+	let allowed = $state<string>();
+	let any = $derived(!!props.clickToLoad || allowed === props.url);
+	let read = $derived.by(() => {
+		if (gate !== 'card' && gate !== 'plain') return undefined;
+		const { link, options } = props.ref;
+		const hosts = any ? 'any' : options.hosts;
+		return query(`tangled:${any ? 'any:' : ''}${props.url}`, () =>
+			readTangledLink(link, { fetch: options.fetch, timeout: options.timeout, hosts }).catch(
+				(error) => {
+					if (error instanceof TangledHostError) return { elsewhere: error.origin };
+					throw error;
+				}
+			)
+		);
+	});
+	let answer = $derived(read?.data);
+	let elsewhere = $derived(!!answer && 'elsewhere' in answer);
+	let found = $derived(
+		answer && !('elsewhere' in answer) ? answer : answer === null ? null : undefined
 	);
-	let data = $derived(read?.data);
+
 	// Then everyone else the card shows: an issue's or a commit's author, the owner by DID.
 	let named = $derived(lookup?.data?.did);
-	let others = $derived(data ? accountsIn(data).filter((did) => did !== named) : []);
+	let others = $derived(found ? accountsIn(found).filter((did) => did !== named) : []);
 	let lookups = $derived(others.map((did) => query(...authorQuery(did))));
 	let form = $derived(
 		lookup
@@ -56,18 +80,41 @@
 			: 'pending'
 	);
 	let shown = $derived(
-		data && (form === 'card' ? data : form === 'plain' ? withoutPictures(data) : undefined)
+		found && (form === 'card' ? found : form === 'plain' ? withoutPictures(found) : undefined)
 	);
 	// For tests: how it shows now.
 	let showing = $derived(
-		shown ? form : form === 'link' || read?.error || data === null ? 'link' : 'pending'
+		shown
+			? form
+			: form === 'link' || read?.error || found === null
+				? 'link'
+				: elsewhere
+					? 'load'
+					: 'pending'
 	);
+
+	let box = $state<HTMLElement>();
+	async function load() {
+		allowed = props.url;
+		// The button goes; the card that takes its place keeps the focus.
+		await tick();
+		box?.focus();
+	}
 </script>
 
-<div {@attach whenNear(() => (near = true))} data-tangled-embed={showing}>
-	{#if shown && Card}
-		<Card {...props} data={shown} />
+<div
+	bind:this={box}
+	tabindex="-1"
+	class="min-w-0 outline-none"
+	{@attach whenNear(() => (near = true))}
+	data-tangled-embed={showing}
+>
+	{#if shown && kind}
+		<kind.Card {...props} data={shown} />
 	{:else}
 		{@render props.fallback()}
+		{#if elsewhere && !any && kind}
+			<Button variant="secondary" size="sm" onclick={load}>Load {kind.label}</Button>
+		{/if}
 	{/if}
 </div>

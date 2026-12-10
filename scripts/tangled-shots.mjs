@@ -205,6 +205,45 @@ async function settled(page, count) {
 	await page.waitForTimeout(1500);
 }
 
+/**
+ * The whole page. On a phone the window is made as tall as the page first, so that the bottom
+ * bar is at its foot rather than over the middle.
+ */
+async function fullShot(page, path, mobile) {
+	if (!mobile) return page.screenshot({ path, fullPage: true });
+	const height = await page.evaluate(() => document.documentElement.scrollHeight);
+	await page.setViewportSize({ width: 390, height });
+	await page.waitForTimeout(800);
+	await page.screenshot({ path });
+	await page.setViewportSize({ width: 390, height: 844 });
+}
+
+/** Chooses Tangled in the profile's app switcher, again if the page was not ready for it. */
+async function openTangled(page) {
+	const repos = page.getByRole('tab', { name: 'Repos' });
+	for (let tries = 0; tries < 10 && !(await repos.isVisible()); tries++) {
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await repos.waitFor({ timeout: 2000 }).catch(() => {});
+	}
+}
+
+/** A tab of the profile's Tangled section, from the app switcher down. */
+async function tabShot(page, tab, path) {
+	await page.getByRole('tab', { name: tab }).click();
+	await page.waitForTimeout(500);
+	await page
+		.locator('main [role="status"]')
+		.first()
+		.waitFor({ state: 'detached', timeout: 60_000 })
+		.catch(() => {});
+	await page
+		.locator('[aria-label="Apps"]')
+		.first()
+		.evaluate((node) => scrollTo(0, node.getBoundingClientRect().top + scrollY - 16));
+	await page.waitForTimeout(3000);
+	await page.screenshot({ path });
+}
+
 async function scrollThrough(page) {
 	await page.evaluate(async () => {
 		for (let y = 0; y < document.body.scrollHeight; y += 400) {
@@ -224,25 +263,12 @@ try {
 			await page.goto(`${base}/profile/${poster.handle}/post/tangled`);
 			await scrollThrough(page);
 			await settled(page, links.length);
-			await page.screenshot({ path: join(dir, `post-${size}-${scheme}.png`), fullPage: true });
+			await fullShot(page, join(dir, `post-${size}-${scheme}.png`), mobile);
 
 			await page.goto(`${base}/profile/${actor}`);
-			await page.getByRole('radio', { name: 'Tangled' }).click();
-			for (const tab of ['Repos', 'Activity', 'Strings']) {
-				await page.getByRole('tab', { name: tab }).click();
-				await page.waitForTimeout(500);
-				await page
-					.locator('[role="status"]')
-					.first()
-					.waitFor({ state: 'detached', timeout: 60_000 })
-					.catch(() => {});
-				await scrollThrough(page);
-				await page.waitForTimeout(2500);
-				await page.screenshot({
-					path: join(dir, `profile-${tab.toLowerCase()}-${size}-${scheme}.png`),
-					fullPage: !mobile
-				});
-			}
+			await openTangled(page);
+			for (const tab of ['Repos', 'Activity', 'Strings'])
+				await tabShot(page, tab, join(dir, `profile-${tab.toLowerCase()}-${size}-${scheme}.png`));
 
 			await page.goto(`${base}/settings/apps`);
 			await page.getByText('Tangled').first().waitFor();
@@ -256,17 +282,17 @@ try {
 	await page.goto(`${base}/profile/${poster.handle}/post/tangled`);
 	await scrollThrough(page);
 	await settled(page, links.length);
-	const star = page.getByRole('button', { name: /^Star/ }).first();
+	const star = page.getByRole('button', { name: 'Star', pressed: false }).first();
 	await star.waitFor();
 	await page.screenshot({ path: join(dir, 'post-signed-in.png'), fullPage: true });
 	await star.click();
-	await page
-		.getByRole('button', { name: /^Starred/ })
-		.first()
-		.waitFor();
+	await page.getByRole('button', { name: 'Star', pressed: true }).first().waitFor();
 	for (let tries = 0; tries < 100 && !written.length; tries++) await page.waitForTimeout(100);
 	await page.screenshot({ path: join(dir, 'post-starred.png') });
 	console.log('written to the pretend server:', JSON.stringify(written));
+	await page.goto(`${base}/profile/${actor}`);
+	await openTangled(page);
+	await tabShot(page, 'Repos', join(dir, 'profile-repos-signed-in.png'));
 	if (errors.length) console.log('signed in', errors);
 	await context.close();
 } finally {

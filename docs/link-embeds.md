@@ -13,9 +13,12 @@ is loaded only when it first appears.
   names is looked up first, and the card is read only once the reader's moderation lets it
   show; then everyone else it shows (an issue's author) is checked too. A blocked, muted or
   hidden account, one that cannot be looked up, and a link Tangled has nothing for keep the
-  ordinary link card; in a post whose media is covered the card has no pictures. The embeds
-  read who is signed in as they draw, so the Star button follows sign-in without the list of
-  embeds being made anew.
+  ordinary link card; in a post whose media is covered the card has no pictures. A commit by
+  a short hash and a snippet's text are on the repository's knot and the author's own server:
+  one that neither Tangled nor Bluesky runs is read only after a click on Load, as whoever
+  runs it sees who reads. In a stream's chat, commits, files and snippets wait for that click
+  anyway (`loadInChatOnClick`). The embeds read who is signed in as they draw, so the Star
+  button follows sign-in without the list of embeds being made anew.
 - **Reviews**: a review of a film or show on atmo.watch or Popfeed, or its at-URI alone on a
   line, is a card with poster, title, stars, the start of the text and the author; it opens the
   review on atmo.watch. See [Movies & TV](./watch.md).
