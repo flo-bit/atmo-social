@@ -42,7 +42,7 @@
 	let verb = $derived.by(() => {
 		switch (item.kind) {
 			case 'blog':
-				return 'wrote';
+				return item.post.publicationName ? 'wrote in' : 'wrote';
 			case 'event':
 				if (goingFriends.length > 1) {
 					const rest = goingFriends.length - 1;
@@ -196,23 +196,44 @@
 	}
 </script>
 
-{#snippet byline()}
-	<p
-		data-atmosphere-activity
-		class="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug muted"
-	>
-		<UserAvatar profile={lead} size={18} />
+{#snippet header()}
+	<div data-atmosphere-activity class="flex min-w-0 items-center gap-2 text-[15px] leading-snug">
+		<UserAvatar profile={lead} size={24} />
 		<span class="min-w-0 truncate">
-			<a href={profileHref(lead)} class="font-medium hover-action text-base-900 dark:text-base-100">
-				{displayName(lead)}
-			</a>
-			<span data-atmosphere-verb>{verb}</span>
+			<a href={profileHref(lead)} class="font-semibold hover-action">{displayName(lead)}</a>
+			<span class="muted" data-atmosphere-verb>{verb}</span>
+			{#if item.kind === 'blog' && item.post.publicationName}
+				<a
+					href={item.post.publication ? publicationHref(actor, item.post.publication) : '/blog'}
+					class="hover-action muted"
+				>
+					{item.post.publicationName}
+				</a>
+			{/if}
 		</span>
 		{#if timestamp && item.kind !== 'livestream'}
-			<span aria-hidden="true">·</span>
-			<span class="shrink-0" title={fullDate(timestamp)}>{ago(timestamp)}</span>
+			<span class="muted" aria-hidden="true">·</span>
+			<span class="shrink-0 muted" title={fullDate(timestamp)}>{ago(timestamp)}</span>
 		{/if}
-	</p>
+		<a
+			href={provenance.href}
+			target={provenance.external ? '_blank' : undefined}
+			rel={provenance.external ? 'noopener noreferrer' : undefined}
+			data-atmosphere-provenance
+			class="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
+		>
+			{#if item.kind === 'livestream'}
+				<span class="size-2 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none"
+				></span>
+			{:else}
+				<Icon
+					img={item.kind === 'blog' ? BookOpen : item.kind === 'event' ? CalendarDays : ImagesIcon}
+					size={13}
+				/>
+			{/if}
+			{provenance.label}
+		</a>
+	</div>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -236,23 +257,7 @@
 	onclick={open}
 	onkeydown={key}
 >
-	<a
-		href={provenance.href}
-		target={provenance.external ? '_blank' : undefined}
-		rel={provenance.external ? 'noopener noreferrer' : undefined}
-		data-atmosphere-provenance
-		class="flex w-fit items-center gap-1.5 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
-	>
-		{#if item.kind === 'livestream'}
-			<span class="size-2 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none"></span>
-		{:else}
-			<Icon
-				img={item.kind === 'blog' ? BookOpen : item.kind === 'event' ? CalendarDays : ImagesIcon}
-				size={13}
-			/>
-		{/if}
-		{provenance.label}
-	</a>
+	{@render header()}
 
 	{#if warnText}
 		<div
@@ -286,6 +291,9 @@
 				{#if item.post.description && !gated}
 					<p class="mt-1 line-clamp-2 text-[15px] leading-snug muted">{item.post.description}</p>
 				{/if}
+				{#if !blogHere}
+					<p class="mt-1.5 truncate text-[13px] muted">{hostOf(item.post.url)} ↗</p>
+				{/if}
 			</div>
 			{#if item.post.cover && !hideBlogCover}
 				<img
@@ -296,37 +304,6 @@
 				/>
 			{/if}
 		</div>
-		<p
-			data-atmosphere-activity
-			class="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug muted"
-		>
-			<UserAvatar profile={lead} size={18} />
-			<span class="min-w-0 truncate">
-				<a
-					href={profileHref(lead)}
-					class="font-medium hover-action text-base-900 dark:text-base-100"
-				>
-					{displayName(lead)}
-				</a>
-				{#if item.post.publicationName}
-					<span data-atmosphere-verb>in</span>
-					<a
-						href={item.post.publication ? publicationHref(actor, item.post.publication) : '/blog'}
-						class="hover-action"
-					>
-						{item.post.publicationName}
-					</a>
-				{/if}
-			</span>
-			{#if timestamp}
-				<span aria-hidden="true">·</span>
-				<span class="shrink-0" title={fullDate(timestamp)}>{ago(timestamp)}</span>
-			{/if}
-			{#if !blogHere}
-				<span aria-hidden="true">·</span>
-				<span class="min-w-0 truncate">{hostOf(item.post.url)} ↗</span>
-			{/if}
-		</p>
 	{:else if !gated && item.kind === 'event'}
 		{@const eventRef = seedEvent(actor, item.rkey, item.event)}
 		<div class="mt-2">
@@ -344,7 +321,6 @@
 				{/snippet}
 			</EventEmbed>
 		</div>
-		{@render byline()}
 	{:else if !gated && item.kind === 'grain'}
 		{@const titled = !!item.gallery.title && item.gallery.title !== 'Untitled'}
 		{@const count = item.gallery.photos.length}
@@ -361,7 +337,6 @@
 				<Gallery images={item.gallery.photos} />
 			</div>
 		{/if}
-		{@render byline()}
 	{:else if !gated && item.kind === 'livestream'}
 		<div data-no-nav data-atmosphere-stream class="mt-2" {@attach inView}>
 			<div class="relative aspect-video overflow-hidden rounded-ui bg-black">
@@ -402,8 +377,5 @@
 		>
 			{streamTitle}
 		</a>
-		{@render byline()}
-	{:else}
-		{@render byline()}
 	{/if}
 </article>

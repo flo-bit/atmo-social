@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
 const shot = (page, name) =>
 	process.env.SCREENSHOTS
-		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
+		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png`})
 		: undefined;
 
 const FOR_YOU_URI = 'at://did:plc:3guzzweuqraryl3rdkimjamk/app.bsky.feed.generator/for-you';
@@ -596,7 +596,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		assert.match(await blogRow.innerText(), /Writer writes about Atmosphere/);
 		assert.match(await blogRow.innerText(), /Writer's Notebook/);
 		const activity = (row) => row.locator('[data-atmosphere-activity]').innerText();
-		assert.match(await activity(blogRow), /Writer\s+in\s/);
+		assert.match(await activity(blogRow), /Writer\s+wrote in\s+Writer/);
 		assert.match(await blogRow.locator('[data-atmosphere-provenance]').innerText(), /article/i);
 
 		// Verify the real XRPC proxy header and NSID filter sent to foryou.club.
