@@ -47,10 +47,20 @@ export const newWeight = (weights: number[]) =>
 		? Math.round((weights.reduce((sum, weight) => sum + weight, 0) / weights.length) * 10) / 10
 		: MID_WEIGHT;
 
-export type BlendPage<T> = { items: T[]; cursor?: string };
+export type BlendPage<T> = {
+	items: T[];
+	cursor?: string;
+	/** Nothing yet: the source is skipped for this page and asked again, at the same cursor, on the next. */
+	later?: boolean;
+};
 export type BlendSource<T> = {
 	weight: number;
 	fetch: (cursor: string | undefined) => Promise<BlendPage<T>>;
+	/**
+	 * A source the mix cannot do without: its failures come out of `page()` instead of
+	 * ending it, so the page can be asked for again.
+	 */
+	required?: boolean;
 };
 
 type Feeding<T> = BlendSource<T> & {
@@ -86,19 +96,26 @@ export class Blender<T> {
 		this.#key = key;
 	}
 
-	/** Whether the source could add anything; a source that fails counts as finished. */
+	/**
+	 * Whether the source could add anything. A source that fails counts as finished, unless
+	 * it is required: then the error is thrown and the source stays where it was.
+	 */
 	async #fill(source: Feeding<T>): Promise<boolean> {
 		for (let attempt = 0; attempt < TRIES && !source.done && !source.queue.length; attempt++) {
+			let page: BlendPage<T>;
 			try {
-				const page = await source.fetch(source.cursor);
-				this.#reached = true;
-				// An unchanged or missing cursor ends a source.
-				source.done = !page.cursor || page.cursor === source.cursor;
-				source.cursor = page.cursor;
-				source.queue = page.items.filter((item) => !this.#seen.has(this.#key(item)));
-			} catch {
+				page = await source.fetch(source.cursor);
+			} catch (error) {
+				if (source.required) throw error;
 				source.done = true;
+				break;
 			}
+			this.#reached = true;
+			if (page.later) break;
+			// An unchanged or missing cursor ends a source.
+			source.done = !page.cursor || page.cursor === source.cursor;
+			source.cursor = page.cursor;
+			source.queue = page.items.filter((item) => !this.#seen.has(this.#key(item)));
 		}
 		return source.queue.length > 0;
 	}
@@ -116,11 +133,22 @@ export class Blender<T> {
 				(source) => !source.done && !source.queue.length && !waiting.has(source)
 			);
 			if (dry.length) {
-				await Promise.all(
-					dry.map(async (source) => {
-						if (!(await this.#fill(source))) waiting.add(source);
-					})
-				);
+				// Every source is waited for, so none is still filling when the page is asked again.
+				const failed = (
+					await Promise.allSettled(
+						dry.map(async (source) => {
+							if (!(await this.#fill(source))) waiting.add(source);
+						})
+					)
+				).find((result) => result.status === 'rejected');
+				if (failed) {
+					// What this page took goes back, to be taken again when it is asked for again.
+					for (const { item, source } of items.reverse()) {
+						this.#seen.delete(this.#key(item));
+						this.#sources[source].queue.unshift(item);
+					}
+					throw failed.reason;
+				}
 				continue;
 			}
 			const ready = this.#sources.filter((source) => source.queue.length);

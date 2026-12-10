@@ -36,7 +36,10 @@ vi.mock('#lib/apps/streamplace/api.js', async (importOriginal) => {
 	};
 });
 vi.mock('#lib/apps/blog/api.js', () => ({ loadPost: mockLoadPost }));
-vi.mock('#lib/apps/events/api.js', () => ({ getEvent: mockGetEvent }));
+vi.mock('#lib/apps/events/api.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/apps/events/api.js')>()),
+	getEvent: mockGetEvent
+}));
 vi.mock('#lib/apps/grain/api.js', () => ({ loadGallery: mockLoadGallery }));
 vi.mock('@atmo-dev/kit/streamplace-data', () => ({
 	getLiveStreamsCached: mockGetLiveStreamsCached
@@ -362,6 +365,16 @@ describe('hydrateAtmosphereBatch', () => {
 					return upcoming;
 				case 'ongoing':
 					return ongoing;
+				case 'started-no-end':
+					return makeEvent(ALICE, 'started-no-end', {
+						startsAt: '2026-06-01T10:00:00.000Z',
+						endsAt: undefined
+					});
+				case 'long-gone-no-end':
+					return makeEvent(ALICE, 'long-gone-no-end', {
+						startsAt: '2026-06-01T05:00:00.000Z',
+						endsAt: undefined
+					});
 				case 'past':
 					return makeEvent(ALICE, 'past', {
 						startsAt: '2026-05-01T10:00:00.000Z',
@@ -387,9 +400,17 @@ describe('hydrateAtmosphereBatch', () => {
 		});
 
 		const items = await hydrateAtmosphereBatch(
-			['upcoming', 'ongoing', 'past', 'cancelled', 'postponed', 'muted', 'adult-hidden'].map(
-				(rkey) => ({ record: `at://${ALICE}/community.lexicon.calendar.event/${rkey}` })
-			),
+			[
+				'upcoming',
+				'ongoing',
+				'started-no-end',
+				'long-gone-no-end',
+				'past',
+				'cancelled',
+				'postponed',
+				'muted',
+				'adult-hidden'
+			].map((rkey) => ({ record: `at://${ALICE}/community.lexicon.calendar.event/${rkey}` })),
 			{
 				kinds: ['event'],
 				moderation: mutedWordOptions('forbiddenword'),
@@ -397,7 +418,8 @@ describe('hydrateAtmosphereBatch', () => {
 			}
 		);
 
-		expect(items.map((item) => item.rkey)).toEqual(['upcoming', 'ongoing']);
+		// Without an end, an event that started two hours ago is still on; seven hours ago is over.
+		expect(items.map((item) => item.rkey)).toEqual(['upcoming', 'ongoing', 'started-no-end']);
 		expect(cached(`embed:event:alice.test/upcoming`)).toEqual(upcoming);
 		expect(cached(`embed:event:${ALICE}/upcoming`)).toEqual(upcoming);
 		expect(cached(`embed:event:alice.test/ongoing`)).toEqual(ongoing);

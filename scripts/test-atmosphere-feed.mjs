@@ -166,13 +166,22 @@ const eventRecord = {
 	rsvpsGoingCount: 12,
 	rsvpsInterestedCount: 4,
 	rsvps: {
-		going: [host, stranger, friend].map((who) => ({
+		going: [host, stranger, friend, muted].map((who) => ({
 			uri: `at://${who.did}/community.lexicon.calendar.rsvp/r1`,
 			did: who.did,
-			value: { status: 'community.lexicon.calendar.rsvp#going', createdAt: date }
+			// The muted account answered last, so it would be the first face.
+			value: {
+				status: 'community.lexicon.calendar.rsvp#going',
+				createdAt: who === muted ? futureStart : date
+			}
 		}))
 	},
-	profiles: []
+	// atmo.rsvp's profiles, with avatars but nothing of the reader's mutes.
+	profiles: [host, stranger, friend, muted].map((who) => ({
+		did: who.did,
+		handle: who.handle,
+		value: { displayName: who.displayName, avatar: blob(`bafkreiavatar${who.did.slice(8)}`) }
+	}))
 };
 
 const livestreamView = {
@@ -245,6 +254,8 @@ async function open({
 		{ record: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
 	],
 	skeletonStatus = 200,
+	skeletonHang = false,
+	feedPages = 1,
 	skeletonHeaders = {},
 	localSettings
 } = {}) {
@@ -327,11 +338,15 @@ async function open({
 					skeletonHeaders
 				);
 			}
-			return json(route, { feed: skeleton });
+			// foryou.club that never answers.
+			if (skeletonHang) return;
+			return json(route, typeof skeleton === 'function' ? skeleton(url) : { feed: skeleton });
 		}
 		if (nsid === 'app.bsky.feed.getFeed') {
+			const start = Number(url.searchParams.get('cursor') ?? 0);
 			return json(route, {
-				feed: Array.from({ length: 25 }, (_, i) => postView(i))
+				feed: Array.from({ length: 25 }, (_, i) => postView(start + i)),
+				...(start + 25 < feedPages * 25 ? { cursor: String(start + 25) } : {})
 			});
 		}
 		if (nsid === 'app.bsky.feed.getFeedGenerators') {
@@ -617,6 +632,26 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		// A followed friend going leads the row; unfollowed RSVPs and the organizer do not.
 		assert.match(await activity(eventRow), /Friend\s+is going/);
 		assert.doesNotMatch(await activity(eventRow), /Stranger|Host|is hosting/);
+		// The going faces leave out the muted account, and its avatar is never loaded.
+		await page.waitForFunction(
+			(uri) =>
+				document.querySelectorAll(`article[data-atmosphere-uri="${uri}"] img[src*="avatar"]`)
+					.length >= 2,
+			EVENT_URI
+		);
+		const faces = await eventRow
+			.locator('img[src*="avatar"]')
+			.evaluateAll((imgs) => imgs.map((img) => img.getAttribute('src')));
+		assert.equal(
+			faces.some((src) => src.includes(muted.did)),
+			false,
+			`muted face shown: ${faces}`
+		);
+		assert.equal(
+			state.images.some((path) => path.includes(`avatar${muted.did.slice(8)}`)),
+			false,
+			'muted going avatar must not load'
+		);
 		// Inline RSVP works without leaving the feed.
 		await eventRow.getByRole('button', { name: 'Go' }).click();
 		await eventRow.getByRole('button', { name: 'Going' }).waitFor();
@@ -782,5 +817,117 @@ test('For You fails open cleanly when foryou.club returns 500 or 429', async () 
 		} finally {
 			await browser.close();
 		}
+	}
+});
+
+test('A hung foryou.club does not hold up For You posts', async () => {
+	const { browser, page, state, errors } = await open({ skeletonHang: true });
+	try {
+		const started = Date.now();
+		await page.goto(`${base}/`);
+		await page.getByText('For You post number 0').waitFor({ timeout: 8000 });
+		await page.getByText('For You post number 24').waitFor();
+		// The page waits for the companion about 3 s at most, on top of loading the app.
+		assert.ok(Date.now() - started < 8000, `posts took ${Date.now() - started} ms`);
+		assert.ok(state.skeletonCalls >= 1);
+		assert.equal(await page.locator('article[data-atmosphere-uri]').count(), 0);
+		assert.equal(await page.getByRole('button', { name: 'Try again' }).count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('Refreshing For You after reading its Atmosphere rows brings different ones', async () => {
+	// Skeleton pages of five blog posts each.
+	const doc = (n) => `at://${writer.did}/site.standard.document/3kdoc${String(n).padStart(6, '0')}`;
+	const { browser, page, state, errors } = await open({
+		feedPages: 10,
+		skeleton: (url) => {
+			const start = Number(url.searchParams.get('cursor') ?? 0);
+			return {
+				feed: [0, 1, 2, 3, 4].map((i) => ({ record: doc(start + i) })),
+				cursor: start < 60 ? String(start + 5) : undefined
+			};
+		}
+	});
+	/** Scroll a row onto the screen and wait until it counts as seen. */
+	const isSeen = (uri) =>
+		page.evaluate(async (uri) => {
+			const entry = performance
+				.getEntriesByType('resource')
+				.find((e) => new URL(e.name).pathname === '/src/lib/atmosphere/seen.ts');
+			return !!entry && (await import(entry.name)).isSeen(uri);
+		}, uri);
+	const read = async (uri) => {
+		await page.locator(`article[data-atmosphere-uri="${uri}"]`).scrollIntoViewIfNeeded();
+		for (let tries = 0; tries < 50 && !(await isSeen(uri)); tries++) await page.waitForTimeout(100);
+		assert.ok(await isSeen(uri), `${uri} never counted as seen`);
+	};
+	const shown = () =>
+		page
+			.locator('article[data-atmosphere-uri]')
+			.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-atmosphere-uri')));
+	try {
+		await page.goto(`${base}/`);
+		await page.getByText('For You post number 0').waitFor();
+		await page.locator('article[data-atmosphere-uri]').first().waitFor({ timeout: 10_000 });
+		const before = await shown();
+		assert.ok(before.length >= 3, `expected a few Atmosphere rows, got ${before.length}`);
+
+		// Fetched is not seen: rows below the fold do not count yet.
+		await page.waitForTimeout(1500);
+		assert.equal(await isSeen(before.at(-1)), false);
+		// Each row counts as seen once it has been mostly on screen for about a second.
+		for (const uri of before) await read(uri);
+		// Within one visit nothing changes: rows on screen stay, more may come below.
+		const onScreen = await shown();
+		assert.deepEqual(onScreen.slice(0, before.length), before);
+
+		// Choosing Home again reloads the feed.
+		const calls = state.skeletonCalls;
+		// The refresh starts the Atmosphere feed over from its first page.
+		const firstPages = () => state.skeletonRequests.filter((r) => !r.cursor).length;
+		const startedOver = firstPages();
+		await page.getByRole('link', { name: 'Home' }).first().click();
+		for (let tries = 0; tries < 50 && firstPages() === startedOver; tries++)
+			await page.waitForTimeout(100);
+		assert.ok(firstPages() > startedOver, 'expected a fresh skeleton request');
+		await page.waitForFunction(
+			(old) =>
+				![...document.querySelectorAll('article[data-atmosphere-uri]')].some((row) =>
+					old.includes(row.getAttribute('data-atmosphere-uri'))
+				),
+			before
+		);
+		// A refresh that reads past seen items may take longer than the page waits for them;
+		// they then come with the next page.
+		for (let tries = 0; tries < 20 && !(await shown()).length; tries++) {
+			await page.mouse.wheel(0, 4000);
+			await page.waitForTimeout(500);
+		}
+		const after = await shown();
+		assert.ok(state.skeletonCalls > calls);
+		assert.equal(
+			after.some((uri) => before.includes(uri)),
+			false,
+			`seen rows came back: ${after}`
+		);
+		// Only the rows read count, not every row that was fetched.
+		assert.ok(after.length > 0);
+
+		// A reload is a new visit too: the kept first page leaves out what was seen.
+		for (const uri of after) await read(uri);
+		await page.reload();
+		await page.getByText('For You post number 0').waitFor();
+		const reloaded = await shown();
+		assert.equal(
+			reloaded.some((uri) => before.includes(uri) || after.includes(uri)),
+			false,
+			`seen rows came back after a reload: ${reloaded}`
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
 	}
 });

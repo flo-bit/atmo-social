@@ -132,4 +132,41 @@ describe('Blender', () => {
 		expect(asked).toBe(3);
 		expect(done).toBe(false);
 	});
+
+	it('throws a required source error without ending it, and goes on after a retry', async () => {
+		let fail = false;
+		const inner = source('a', 100, 5, [], 10);
+		const required: BlendSource<string> = {
+			weight: 5,
+			required: true,
+			fetch: (cursor) => (fail ? Promise.reject(new Error('down')) : inner.fetch(cursor))
+		};
+		const mix = blend([required, source('b', 100, 1)]);
+		const first = await mix.page(12);
+		fail = true;
+		await expect(mix.page(12)).rejects.toThrow('down');
+		fail = false;
+		const second = await mix.page(12);
+		expect(second.done).toBe(false);
+		const as = [...first.items, ...second.items].filter(({ source }) => source === 0);
+		// Nothing skipped and nothing twice, from where it stopped.
+		expect(as.map(({ item }) => item)).toEqual(as.map((_, i) => `a${i}`));
+	});
+
+	it('skips a source that has nothing yet and asks it again at the same cursor', async () => {
+		const asked: (string | undefined)[] = [];
+		let ready = false;
+		const slow: BlendSource<string> = {
+			weight: 1,
+			fetch: async (cursor) => {
+				asked.push(cursor);
+				return ready ? { items: ['s0'], cursor: '1' } : { items: [], cursor, later: true };
+			}
+		};
+		const mix = blend([source('a', 100, 5), slow]);
+		expect(names((await mix.page(6)).items)).toBe('aaaaaa');
+		ready = true;
+		expect(names((await mix.page(6)).items)).toContain('s');
+		expect(asked.slice(0, 2)).toEqual([undefined, undefined]);
+	});
 });

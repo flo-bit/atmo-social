@@ -10,6 +10,11 @@ type Options<T> = {
 	/** Keep the first page across reloads under this name. */
 	persist?: string;
 	/**
+	 * Whether the kept page's cursor is kept too (the default). Without it, a restored page
+	 * is shown until the reader goes on, which then starts from a fresh first page.
+	 */
+	persistCursor?: boolean;
+	/**
 	 * When a restored list turns out to be outdated while it is on screen, hold the new page
 	 * in `pending` instead of swapping content under the reader. It is not offered: the
 	 * reader gets newer items by refreshing the list.
@@ -78,10 +83,12 @@ export class Pager<T> {
 		this.#stale = false;
 		this.#restored = false;
 		if (this.#options.persist)
-			persist(`pager:${this.#options.persist}`, {
-				items: page.items,
-				cursor: page.cursor ?? null
-			});
+			persist(
+				`pager:${this.#options.persist}`,
+				this.#options.persistCursor === false
+					? { items: page.items }
+					: { items: page.items, cursor: page.cursor ?? null }
+			);
 	}
 
 	async more() {

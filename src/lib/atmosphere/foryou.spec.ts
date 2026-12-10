@@ -30,6 +30,8 @@ import {
 	enabledAtmosphereKinds,
 	fetchForYouSkeleton,
 	forYouCooldownUntil,
+	MIN_GAP,
+	REQUEST_TIMEOUT,
 	resetForYouCooldown
 } from './foryou.js';
 import { ATMOSPHERE_COLLECTIONS, FOR_YOU_PROXY } from './types.js';
@@ -113,7 +115,7 @@ describe('foryou client and kind filtering', () => {
 				limit: 25,
 				cursor: 'cursor-1'
 			},
-			{ proxy: FOR_YOU_PROXY, signal: undefined }
+			{ proxy: FOR_YOU_PROXY, signal: expect.any(AbortSignal) }
 		);
 		expect(page).toEqual({
 			feed: [
@@ -148,5 +150,40 @@ describe('foryou client and kind filtering', () => {
 		const resumed = await fetchForYouSkeleton({ kinds: ['blog'] });
 		expect(mockGet).toHaveBeenCalledTimes(1);
 		expect(resumed.feed).toHaveLength(1);
+	});
+
+	it('keeps at least a second between requests', async () => {
+		vi.useFakeTimers();
+		const sent: number[] = [];
+		mockGet.mockImplementation(async () => {
+			sent.push(Date.now());
+			return { feed: [] };
+		});
+		const calls = [1, 2, 3].map(() => fetchForYouSkeleton({ kinds: ['blog'] }));
+		await vi.advanceTimersByTimeAsync(2 * MIN_GAP);
+		await Promise.all(calls);
+		expect(sent).toHaveLength(3);
+		expect(sent[1] - sent[0]).toBeGreaterThanOrEqual(MIN_GAP);
+		expect(sent[2] - sent[1]).toBeGreaterThanOrEqual(MIN_GAP);
+
+		// After a pause the next one goes at once.
+		await vi.advanceTimersByTimeAsync(5000);
+		const before = Date.now();
+		await fetchForYouSkeleton({ kinds: ['blog'] });
+		expect(sent[3]).toBe(before);
+	});
+
+	it('gives up on a request that hangs', async () => {
+		vi.useFakeTimers();
+		mockGet.mockImplementation(
+			(_nsid: string, _params: unknown, { signal }: { signal: AbortSignal }) =>
+				new Promise((_, reject) =>
+					signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+				)
+		);
+		const call = fetchForYouSkeleton({ kinds: ['blog'] });
+		const outcome = expect(call).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT);
+		await outcome;
 	});
 });

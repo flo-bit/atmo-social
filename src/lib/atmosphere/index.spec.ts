@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtmosphereItem } from './types.js';
 
-const { mockSignedIn, mockWaitForAuth, mockEnabledKinds, mockFetchSkeleton, mockHydrateBatch } =
-	vi.hoisted(() => ({
-		mockSignedIn: vi.fn(() => true),
-		mockWaitForAuth: vi.fn(() => Promise.resolve()),
-		mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
-		mockFetchSkeleton: vi.fn(),
-		mockHydrateBatch: vi.fn()
-	}));
+const {
+	mockSignedIn,
+	mockWaitForAuth,
+	mockEnabledKinds,
+	mockFetchSkeleton,
+	mockHydrateBatch,
+	seen
+} = vi.hoisted(() => ({
+	mockSignedIn: vi.fn(() => true),
+	mockWaitForAuth: vi.fn(() => Promise.resolve()),
+	mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
+	mockFetchSkeleton: vi.fn(),
+	mockHydrateBatch: vi.fn(),
+	seen: new Set<string>()
+}));
 
 vi.mock('#lib/api.js', () => ({ signedIn: mockSignedIn, waitForAuth: mockWaitForAuth }));
 vi.mock('./foryou.js', () => ({
@@ -16,6 +23,7 @@ vi.mock('./foryou.js', () => ({
 	enabledAtmosphereKinds: mockEnabledKinds,
 	fetchForYouSkeleton: mockFetchSkeleton
 }));
+vi.mock('./seen.js', () => ({ isSeen: (uri: string) => seen.has(uri) }));
 vi.mock('./hydrate.js', () => ({
 	hydrateAtmosphereBatch: mockHydrateBatch
 }));
@@ -39,6 +47,7 @@ describe('atmospherePages', () => {
 		mockSignedIn.mockReturnValue(true);
 		mockWaitForAuth.mockResolvedValue(undefined);
 		mockEnabledKinds.mockReturnValue(['blog', 'event', 'grain', 'livestream']);
+		seen.clear();
 	});
 
 	it('buffers one skeleton fetch across multiple hydrated slices and resets on undefined cursor', async () => {
@@ -176,5 +185,57 @@ describe('atmospherePages', () => {
 
 		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
 		expect(page.items).toHaveLength(1);
+	});
+
+	describe('seen items', () => {
+		const doc = (n: number) => ({ record: `at://did:plc:a/site.standard.document/doc${n}` });
+		const hydrateAll = () =>
+			mockHydrateBatch.mockImplementation(async (chunk: { record: string }[]) =>
+				chunk.map((entry) => makeBlogItem(Number(entry.record.split('/doc')[1])))
+			);
+		const numbers = (items: AtmosphereItem[]) => items.map((item) => Number(item.rkey.slice(3)));
+
+		it('leaves out seen items from a new first page', async () => {
+			for (const n of [0, 2, 4]) seen.add(doc(n).record);
+			mockFetchSkeleton.mockResolvedValueOnce({
+				feed: Array.from({ length: 10 }, (_, i) => doc(i)),
+				cursor: 'next'
+			});
+			hydrateAll();
+			const page = await atmospherePages({ provider: 'foryou' })(undefined);
+			expect(numbers(page.items)).toEqual([1, 3, 5, 6, 7, 8, 9]);
+			expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads on when most of a page was seen, at most two more pages', async () => {
+			for (let i = 0; i < 100; i++) if (i % 10 !== 9) seen.add(doc(i).record);
+			mockFetchSkeleton.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+				const start = Number(cursor ?? 0);
+				return {
+					feed: Array.from({ length: 10 }, (_, i) => doc(start + i)),
+					cursor: String(start + 10)
+				};
+			});
+			hydrateAll();
+			const page = await atmospherePages({ provider: 'foryou' })(undefined);
+			expect(mockFetchSkeleton).toHaveBeenCalledTimes(3);
+			expect(numbers(page.items)).toEqual([9, 19, 29]);
+		});
+
+		it('shows nothing rather than repeats when everything was seen', async () => {
+			for (let i = 0; i < 100; i++) seen.add(doc(i).record);
+			mockFetchSkeleton.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+				const start = Number(cursor ?? 0);
+				return {
+					feed: Array.from({ length: 10 }, (_, i) => doc(start + i)),
+					cursor: String(start + 10)
+				};
+			});
+			hydrateAll();
+			const page = await atmospherePages({ provider: 'foryou' })(undefined);
+			expect(page.items).toEqual([]);
+			expect(mockFetchSkeleton).toHaveBeenCalledTimes(3);
+			expect(mockHydrateBatch).not.toHaveBeenCalled();
+		});
 	});
 });

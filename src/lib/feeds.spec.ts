@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtmosphereItem, AtmosphereKind, AtmosphereSource } from './atmosphere/types.js';
 import type { FeedItem, FeedSource } from './feeds.js';
 
@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
 	enabledKinds: ['blog', 'event', 'grain', 'livestream'] as AtmosphereKind[],
 	atmospherePages: vi.fn(),
 	persist: vi.fn(),
-	persisted: vi.fn(() => undefined)
+	persisted: vi.fn<(key: string) => { data: unknown; at: number } | undefined>(),
+	forget: vi.fn(),
+	stored: new Map<string, { data: unknown; at: number }>(),
+	seen: new Set<string>()
 }));
 
 vi.mock('./api.js', () => ({
@@ -35,7 +38,13 @@ vi.mock('./state/ui.svelte.js', () => ({ settings: mocks.settings }));
 vi.mock('./state/session.svelte.js', () => ({ session: mocks.session }));
 vi.mock('./state/local-feeds.svelte.js', () => ({ localFeeds: { items: [] } }));
 vi.mock('./state/library.svelte.js', () => ({ libraryPage: vi.fn() }));
-vi.mock('./state/persist.js', () => ({ persist: mocks.persist, persisted: mocks.persisted }));
+vi.mock('./state/persist.js', () => ({
+	persist: mocks.persist,
+	persisted: mocks.persisted,
+	forget: mocks.forget,
+	persistedEntries: () => mocks.stored.entries()
+}));
+vi.mock('./atmosphere/seen.js', () => ({ isSeen: (uri: string) => mocks.seen.has(uri) }));
 vi.mock('./atmosphere/index.js', () => ({
 	FOR_YOU_FEED_URI: FOR_YOU,
 	enabledAtmosphereKinds: (kinds?: readonly AtmosphereKind[]) =>
@@ -49,8 +58,15 @@ vi.mock('./atmosphere/index.js', () => ({
 }));
 
 const { dropPagers } = await import('./state/pager.svelte.js');
-const { companionSourcesFor, entryKey, feedPager, normalizeEntry, rowKey, sourceKey } =
-	await import('./feeds.js');
+const {
+	companionSourcesFor,
+	entryKey,
+	feedPager,
+	normalizeEntry,
+	rowKey,
+	sourceKey,
+	withDeadline
+} = await import('./feeds.js');
 
 const makePost = (n: number, repostBy?: string): FeedItem =>
 	({
@@ -105,7 +121,11 @@ beforeEach(() => {
 	mocks.atmospherePages.mockReset();
 	mocks.persist.mockReset();
 	mocks.persisted.mockReset();
-	mocks.persisted.mockReturnValue(undefined);
+	mocks.persisted.mockImplementation((key: string) => mocks.stored.get(key));
+	mocks.forget.mockReset();
+	mocks.forget.mockImplementation((key: string) => mocks.stored.delete(key));
+	mocks.stored.clear();
+	mocks.seen.clear();
 	mocks.settings.atmosphereInForYou = true;
 	mocks.settings.appsOff = [];
 	mocks.session.signedIn = true;
@@ -160,7 +180,7 @@ describe('companionSourcesFor and sourceKey', () => {
 });
 
 describe('feedPager companion blending', () => {
-	it('blends ~1 Atmosphere item per 5 posts (1 in 6) on For You across pages', async () => {
+	it('blends one Atmosphere item in four rows on For You across pages', async () => {
 		mocks.get.mockImplementation(async (_nsid: string, params: { cursor?: string }) => {
 			const offset = Number(params.cursor ?? 0);
 			return {
@@ -182,23 +202,30 @@ describe('feedPager companion blending', () => {
 		expect(list.items).toHaveLength(30);
 		const posts = list.items.filter((e) => e.kind === 'post');
 		const atmo = list.items.filter((e) => e.kind === 'atmosphere');
-		expect(posts).toHaveLength(25);
-		expect(atmo).toHaveLength(5);
+		expect(posts).toHaveLength(23);
+		expect(atmo).toHaveLength(7);
 		expect(posts.map((e) => e.item.post.uri)).toEqual(
-			Array.from({ length: 25 }, (_, i) => makePost(i).post.uri)
+			Array.from({ length: 23 }, (_, i) => makePost(i).post.uri)
 		);
 		expect(atmo.map((e) => e.item.uri)).toEqual(
-			Array.from({ length: 5 }, (_, i) => makeAtmo(i).uri)
+			Array.from({ length: 7 }, (_, i) => makeAtmo(i).uri)
 		);
-		// Blended feeds do not persist synthetic Blender cursors.
-		expect(mocks.persist).not.toHaveBeenCalled();
+		// Spread out, not bunched: never two Atmosphere rows in a row.
+		const kinds = list.items.map((e) => e.kind[0]).join('');
+		expect(kinds).not.toContain('aa');
+		// The first page is kept for a warm start, without the mix's cursor.
+		expect(mocks.persist).toHaveBeenCalledTimes(1);
+		const [savedKey, saved] = mocks.persist.mock.calls[0] as [string, { items: unknown[] }];
+		expect(savedKey).toBe(`pager:${sourceKey({ type: 'feed', uri: FOR_YOU })}`);
+		expect(saved.items).toHaveLength(30);
+		expect(saved).not.toHaveProperty('cursor');
 
 		// Page 2 continues cleanly without duplicates.
 		await list.more();
 		expect(list.items).toHaveLength(60);
 		const keys = list.items.map(entryKey);
 		expect(new Set(keys).size).toBe(60);
-		expect(list.items.filter((e) => e.kind === 'atmosphere')).toHaveLength(10);
+		expect(list.items.filter((e) => e.kind === 'atmosphere')).toHaveLength(15);
 	});
 
 	it('does not request Atmosphere items on other feeds', async () => {
@@ -249,6 +276,184 @@ describe('feedPager companion blending', () => {
 
 		expect(list.items).toEqual([]);
 		expect(list.error).toBe('AppView down');
+	});
+});
+
+const FOR_YOU_SOURCE: FeedSource = { type: 'feed', uri: FOR_YOU };
+
+/** Pages of 30 posts from the primary feed, with a cursor while there are more. */
+const postPages = (pages = 3) =>
+	mocks.get.mockImplementation(async (_nsid: string, params: { cursor?: string }) => {
+		const offset = Number(params.cursor ?? 0);
+		return {
+			feed: Array.from({ length: 30 }, (_, i) => makePost(offset + i)),
+			cursor: offset < (pages - 1) * 30 ? String(offset + 30) : undefined
+		};
+	});
+
+/** Companion pages of 6 Atmosphere items, `start` on. */
+const atmoPages = (start = 0) =>
+	mocks.atmospherePages.mockReturnValue(async (cursor?: string) => {
+		const offset = start + Number(cursor ?? 0);
+		return {
+			items: Array.from({ length: 6 }, (_, i) => makeAtmo(offset + i)),
+			cursor: String(Number(cursor ?? 0) + 6)
+		};
+	});
+
+const atmoCount = (items: { kind: string }[]) =>
+	items.filter((e) => e.kind === 'atmosphere').length;
+
+describe('a slow companion', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('does not hold up For You posts for more than the deadline', async () => {
+		vi.useFakeTimers();
+		postPages();
+		let answer: ((page: { items: AtmosphereItem[]; cursor?: string }) => void) | undefined;
+		const asked: (string | undefined)[] = [];
+		mocks.atmospherePages.mockReturnValue((cursor?: string) => {
+			asked.push(cursor);
+			return new Promise((resolve) => (answer = resolve));
+		});
+
+		const list = feedPager(FOR_YOU_SOURCE);
+		const first = list.more();
+		await vi.advanceTimersByTimeAsync(2900);
+		expect(list.loaded).toBe(false);
+		await vi.advanceTimersByTimeAsync(200);
+		await first;
+		expect(list.error).toBeNull();
+		expect(list.items).toHaveLength(30);
+		expect(atmoCount(list.items)).toBe(0);
+
+		// The late answer is kept for the same cursor and blended into the next page, which
+		// does not wait again meanwhile.
+		answer!({ items: [makeAtmo(0), makeAtmo(1)], cursor: '6' });
+		const second = list.more();
+		// Its next page is slow too, and the page goes on without it after the deadline.
+		await vi.advanceTimersByTimeAsync(3000);
+		await second;
+		expect(asked).toEqual([undefined, '6']);
+		expect(atmoCount(list.items)).toBe(2);
+		expect(new Set(list.items.map(entryKey)).size).toBe(list.items.length);
+	});
+
+	it('gives the deadline once in all, for a cursor asked again', async () => {
+		vi.useFakeTimers();
+		const slow = vi.fn(() => new Promise<{ items: number[] }>(() => {}));
+		const fetch = withDeadline(slow, 3000);
+		const one = fetch('5');
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(await one).toEqual({ items: [], cursor: '5', later: true });
+		const again = fetch('5');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await again).toEqual({ items: [], cursor: '5', later: true });
+		expect(slow).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('For You errors after the first page', () => {
+	it('show as the list error with a retry that goes on where it stopped', async () => {
+		postPages(4);
+		atmoPages();
+		const list = feedPager(FOR_YOU_SOURCE);
+		await list.more();
+		await list.more();
+		const before = list.items.length;
+
+		const fine = mocks.get.getMockImplementation()!;
+		mocks.get.mockRejectedValueOnce(new Error('AppView hiccup'));
+		await list.more();
+		expect(list.error).toBe('AppView hiccup');
+		expect(list.done).toBe(false);
+		expect(list.items).toHaveLength(before);
+
+		mocks.get.mockImplementation(fine);
+		await list.more();
+		expect(list.error).toBeNull();
+		const posts = list.items.flatMap((e) => (e.kind === 'post' ? [e.item.post.uri] : []));
+		// Every post in order, none skipped or repeated.
+		expect(posts).toEqual(posts.map((_, i) => makePost(i).post.uri));
+		expect(new Set(list.items.map(entryKey)).size).toBe(list.items.length);
+	});
+
+	it('belong to the mix that asked: a refresh does not see the old one fail', async () => {
+		postPages(4);
+		atmoPages();
+		const list = feedPager(FOR_YOU_SOURCE);
+		await list.more();
+
+		let fail: ((error: Error) => void) | undefined;
+		const fine = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((nsid: string, params: { cursor?: string }) =>
+			params.cursor === '30' ? new Promise((_, reject) => (fail = reject)) : fine(nsid, params)
+		);
+		const stale = list.more();
+		const fresh = list.refresh();
+		await vi.waitFor(() => expect(fail).toBeDefined());
+		fail!(new Error('old page failed'));
+		await Promise.all([stale, fresh]);
+		expect(list.error).toBeNull();
+		expect(list.items).toHaveLength(30);
+
+		mocks.get.mockImplementation(fine);
+		await list.more();
+		expect(list.error).toBeNull();
+		expect(list.items).toHaveLength(60);
+	});
+});
+
+describe('For You warm start', () => {
+	const blendedKey = () => `pager:${sourceKey(FOR_YOU_SOURCE)}`;
+
+	it('shows the kept blended page after a reload and reads on from a fresh mix', async () => {
+		postPages();
+		atmoPages();
+		mocks.stored.set(blendedKey(), {
+			at: Date.now(),
+			data: {
+				items: [
+					{ kind: 'post', item: makePost(100) },
+					{ kind: 'atmosphere', item: makeAtmo(100) },
+					{ kind: 'atmosphere', item: makeAtmo(101) }
+				]
+			}
+		});
+		mocks.seen.add(makeAtmo(101).uri);
+
+		const list = feedPager(FOR_YOU_SOURCE);
+		// At once, before any request; the item seen on the last visit is left out.
+		expect(list.loaded).toBe(true);
+		expect(list.items.map(entryKey)).toEqual([makePost(100).post.uri, makeAtmo(100).uri]);
+		expect(mocks.get).not.toHaveBeenCalled();
+
+		await list.more();
+		expect(list.items).toHaveLength(30);
+		expect(list.items.map(entryKey)[0]).toBe(makePost(0).post.uri);
+	});
+
+	it('never brings back the snapshot of the other For You variant', () => {
+		const plainKey = `pager:feed:feed|${FOR_YOU}`;
+		const stale = { at: Date.now(), data: { items: [{ kind: 'post', item: makePost(9) }] } };
+		const others = { at: Date.now(), data: { items: [] } };
+		mocks.stored.set(plainKey, stale);
+		mocks.stored.set('pager:feed:following', others);
+		mocks.stored.set(blendedKey(), stale);
+
+		feedPager(FOR_YOU_SOURCE);
+		expect(mocks.stored.has(plainKey)).toBe(false);
+		expect(mocks.stored.has(blendedKey())).toBe(true);
+		expect(mocks.stored.has('pager:feed:following')).toBe(true);
+
+		// Turned off, the blended page goes and the plain list starts without a snapshot.
+		const blended = blendedKey();
+		mocks.settings.atmosphereInForYou = false;
+		const plain = feedPager(FOR_YOU_SOURCE);
+		expect(mocks.stored.has(blended)).toBe(false);
+		expect(plain.loaded).toBe(false);
 	});
 });
 

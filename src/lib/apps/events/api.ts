@@ -1,5 +1,6 @@
 import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
-import { resolveDid } from '#lib/api.js';
+import type { AppBskyActorDefs } from '@atcute/bluesky';
+import { get, resolveDid } from '#lib/api.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
 
 // Events are read from atmo.rsvp's public index, which also aggregates RSVPs.
@@ -90,6 +91,22 @@ export function goingFaces(event: EventResponse) {
 					]
 				: [];
 		});
+}
+
+/** How many of the newest going accounts are checked, for the few faces shown. */
+export const FACES_CHECKED = 8;
+
+/**
+ * The going accounts as the app view has them for the signed-in reader, with their mutes and
+ * blocks, by DID. An account it does not return (taken down, deactivated) is left out.
+ */
+export async function checkFaces(
+	dids: string[]
+): Promise<Record<string, AppBskyActorDefs.ProfileViewDetailed>> {
+	const { profiles } = await get('app.bsky.actor.getProfiles', {
+		actors: dids.slice(0, 25) as `did:${string}:${string}`[]
+	});
+	return Object.fromEntries(profiles.map((profile) => [profile.did, profile]));
 }
 
 type Blob = { ref?: { $link?: string } };

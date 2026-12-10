@@ -50,12 +50,38 @@ export type ForYouSkeletonPage = {
 
 const DEFAULT_LIMIT = 24;
 const DEFAULT_RETRY_AFTER = 30_000;
+/** The least time between two requests to foryou.club. */
+export const MIN_GAP = 1000;
+/** How long one request to foryou.club may take once it is sent. */
+export const REQUEST_TIMEOUT = 3000;
 let rateLimitedUntil = 0;
+/** When the next request may start; each one claims its slot before it waits. */
+let nextSlot = 0;
 
 export const forYouCooldownUntil = () => rateLimitedUntil;
 export const resetForYouCooldown = () => {
 	rateLimitedUntil = 0;
+	nextSlot = 0;
 };
+
+/** Waits for this request's turn, `MIN_GAP` after the one before. */
+function turn(signal?: AbortSignal): Promise<void> {
+	const now = Date.now();
+	const at = Math.max(now, nextSlot);
+	nextSlot = at + MIN_GAP;
+	if (at <= now) return Promise.resolve();
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(resolve, at - now);
+		signal?.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(timer);
+				reject(signal.reason);
+			},
+			{ once: true }
+		);
+	});
+}
 
 export async function fetchForYouSkeleton({
 	kinds,
@@ -73,6 +99,9 @@ export async function fetchForYouSkeleton({
 		return { feed: [], cursor: undefined };
 	}
 	const nsids = [...new Set(kinds.map((kind) => ATMOSPHERE_COLLECTIONS[kind]))];
+	await turn(signal);
+	if (!signedIn() || Date.now() < rateLimitedUntil) return { feed: [], cursor: undefined };
+	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT);
 	let res: { feed?: unknown; cursor?: unknown } | undefined;
 	try {
 		res = (await get(
@@ -82,7 +111,7 @@ export async function fetchForYouSkeleton({
 				limit,
 				cursor
 			},
-			{ proxy: FOR_YOU_PROXY, signal }
+			{ proxy: FOR_YOU_PROXY, signal: signal ? AbortSignal.any([signal, timeout]) : timeout }
 		)) as { feed?: unknown; cursor?: unknown } | undefined;
 	} catch (error) {
 		if (error instanceof ApiError && error.status === 429) {

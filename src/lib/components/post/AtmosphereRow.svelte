@@ -11,6 +11,7 @@
 	import EventEmbed from '#lib/apps/events/EventEmbed.svelte';
 	import { channelHref } from '#lib/apps/streamplace/links.js';
 	import { claimPlayback } from '#lib/apps/streamplace/playback.js';
+	import { whenSeen } from '#lib/atmosphere/seen.js';
 	import type { AtmosphereItem } from '#lib/atmosphere/types.js';
 	import { retainRowLayout } from '#lib/feed-layout.js';
 	import { seedProfile } from '#lib/prefetch.js';
@@ -227,6 +228,7 @@
 	data-atmosphere-uri={item.uri}
 	data-prefetch={inAppHref}
 	{@attach retainRowLayout}
+	{@attach whenSeen(item.uri)}
 	onpointerenter={() => seedProfile(lead)}
 	onfocusin={() => seedProfile(lead)}
 	ontouchstart={() => seedProfile(lead)}

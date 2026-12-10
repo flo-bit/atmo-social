@@ -7,6 +7,7 @@ import {
 	type ForYouSkeletonEntry
 } from './foryou.js';
 import { hydrateAtmosphereBatch } from './hydrate.js';
+import { isSeen } from './seen.js';
 import type { AtmosphereItem, AtmosphereSource } from './types.js';
 
 export * from './types.js';
@@ -16,6 +17,8 @@ const SKELETON_LIMIT = 25;
 const SLICE_SIZE = 10;
 const TARGET_ITEMS = 5;
 const MAX_SLICES = 2;
+/** More skeleton pages read for one page when most of what came was seen already. */
+const EXTRA_READS = 2;
 
 export function atmospherePages(
 	source: AtmosphereSource
@@ -44,28 +47,35 @@ export function atmospherePages(
 		}
 
 		const items: AtmosphereItem[] = [];
+		let reads = 0;
 		for (let slice = 0; slice < MAX_SLICES && items.length < TARGET_ITEMS; slice++) {
 			if (!buffer.length) {
 				if (upstreamDone) break;
 				try {
-					const page = await fetchForYouSkeleton({
-						kinds,
-						limit: SKELETON_LIMIT,
-						cursor: upstreamCursor
-					});
-					buffer.push(...page.feed);
-					if (!page.cursor || page.cursor === upstreamCursor || !page.feed.length) {
-						upstreamDone = true;
-						upstreamCursor = undefined;
-					} else {
-						upstreamCursor = page.cursor;
+					// Items the reader has seen are left out. When they make up most of a page,
+					// a few more pages are read before giving up.
+					while (!upstreamDone && reads <= EXTRA_READS) {
+						reads++;
+						const page = await fetchForYouSkeleton({
+							kinds,
+							limit: SKELETON_LIMIT,
+							cursor: upstreamCursor
+						});
+						const unseen = page.feed.filter((entry) => !isSeen(entry.record));
+						buffer.push(...unseen);
+						if (!page.cursor || page.cursor === upstreamCursor || !page.feed.length) {
+							upstreamDone = true;
+							upstreamCursor = undefined;
+						} else {
+							upstreamCursor = page.cursor;
+						}
+						if (unseen.length * 2 >= page.feed.length) break;
 					}
 				} catch {
 					// Fail open so blended feeds fall back seamlessly to Bluesky posts.
 					upstreamDone = true;
 					upstreamCursor = undefined;
-					if (!items.length) return { items: [], cursor: undefined };
-					break;
+					if (!items.length && !buffer.length) return { items: [], cursor: undefined };
 				}
 			}
 

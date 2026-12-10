@@ -2,6 +2,7 @@ import { resolveDid } from '#lib/api.js';
 import { selfLabels } from '#lib/apps/blog/records.js';
 import { pdsOf, repoRecords, type RepoRecord } from '#lib/pages/data.js';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
+import { inParallel } from '#lib/util/parallel.js';
 import { parseAtUri } from '#lib/util/uri.js';
 
 // Grain's own API cannot be read from a browser, so galleries are put together from the
@@ -101,24 +102,6 @@ const MAX_BACKLINK_ITEMS = 25;
 const DIRECT_PHOTO_THRESHOLD = 6;
 const CONCURRENCY = 4;
 const CACHE_LIMIT = 500;
-
-async function inParallel<T, R>(
-	items: T[],
-	limit: number,
-	work: (item: T) => Promise<R>
-): Promise<R[]> {
-	const results: R[] = new Array(items.length);
-	let next = 0;
-	await Promise.all(
-		Array.from({ length: Math.min(limit, items.length) }, async () => {
-			while (next < items.length) {
-				const index = next++;
-				results[index] = await work(items[index]);
-			}
-		})
-	);
-	return results;
-}
 
 async function getRecord<T>(
 	pds: string,

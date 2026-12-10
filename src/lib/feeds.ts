@@ -8,10 +8,12 @@ import {
 	type AtmosphereItem,
 	type AtmosphereSource
 } from './atmosphere/index.js';
+import { isSeen } from './atmosphere/seen.js';
 import { Blender } from './blend.js';
 import { matchesLocalFeed, type FeedRules, type LocalFeedSource } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
 import { Pager, pager, type Page } from './state/pager.svelte.js';
+import { forget, persistedEntries } from './state/persist.js';
 import { readQuery } from './search-query.js';
 import type { Source } from './library/doc.js';
 import { libraryPage } from './state/library.svelte.js';
@@ -34,11 +36,11 @@ export function normalizeEntry(raw: TimelineEntry | FeedItem): TimelineEntry {
 
 export type CompanionFeed = {
 	source: AtmosphereSource;
-	/** Relative to primary feed weight 5 -> weight 1 gives 1 in 6 (~16.7%). */
+	/** Relative to the primary feed's weight 3: weight 1 gives one row in four (25%). */
 	weight: number;
 };
 
-const PRIMARY_WEIGHT = 5;
+const PRIMARY_WEIGHT = 3;
 
 export type FeedSource =
 	| { type: 'following' }
@@ -68,8 +70,10 @@ export function companionSourcesFor(source: FeedSource): CompanionFeed[] {
 	return [];
 }
 
+const baseKey = (s: FeedSource) => `feed:${Object.values(s).join('|')}`;
+
 export function sourceKey(s: FeedSource): string {
-	const base = `feed:${Object.values(s).join('|')}`;
+	const base = baseKey(s);
 	const companions = companionSourcesFor(s);
 	if (!companions.length) return base;
 	return `${base}|${companions.map((c) => `${atmosphereSourceKey(c.source)}:${c.weight}`).join('|')}`;
@@ -234,63 +238,106 @@ const toEntries = (page: Page<FeedItem>): Page<TimelineEntry> => ({
 	cursor: page.cursor
 });
 
+/** How long a page waits for a companion before it goes on without it. */
+export const COMPANION_DEADLINE = 3000;
+
 /**
- * Blend a primary feed with one or more companion Atmosphere sources. Companion failures are
- * absorbed so primary posts continue uninterrupted.
+ * A companion's pages, given at most `deadline` ms in all. One that takes longer gives nothing
+ * for now (`later`, same cursor); its answer is kept and given when that cursor is asked for
+ * again, and until then later pages do not wait for it.
+ */
+export function withDeadline<T>(
+	fetch: (cursor: string | undefined) => Promise<Page<T>>,
+	deadline = COMPANION_DEADLINE
+): (cursor: string | undefined) => Promise<Page<T> & { later?: boolean }> {
+	let pending:
+		{ cursor: string | undefined; promise: Promise<Page<T>>; started: number } | undefined;
+	return async (cursor) => {
+		if (!pending || pending.cursor !== cursor) {
+			const promise = fetch(cursor);
+			// A late failure is nobody's to report.
+			promise.catch(() => {});
+			pending = { cursor, promise, started: Date.now() };
+		}
+		const job = pending;
+		const left = Math.max(0, deadline - (Date.now() - job.started));
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<undefined>((resolve) => {
+			timer = setTimeout(() => resolve(undefined), left);
+		});
+		try {
+			const page = await Promise.race([job.promise, late]);
+			if (!page) return { items: [], cursor, later: true };
+			if (pending === job) pending = undefined;
+			return page;
+		} catch (error) {
+			if (pending === job) pending = undefined;
+			throw error;
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+}
+
+/**
+ * Blend a primary feed with one or more companion Atmosphere sources. Companion failures and
+ * delays are absorbed so primary posts continue uninterrupted; a primary failure is the page's.
  */
 function blendedPages(
 	source: Exclude<FeedSource, { type: 'local' | 'library' }>,
 	companions: CompanionFeed[]
 ): (cursor: string | undefined) => Promise<Page<TimelineEntry>> {
-	let mix: Blender<TimelineEntry> | undefined;
-	let turn = 0;
-	let primaryReached = false;
-	let primaryError: unknown;
+	// Everything a mix knows lives with it, so a page still loading for an old mix cannot
+	// touch the one that replaced it.
+	type Mix = { blender: Blender<TimelineEntry>; turn: number };
+	let mix: Mix | undefined;
 
-	const createMix = () => {
-		primaryReached = false;
-		primaryError = undefined;
-		return new Blender<TimelineEntry>(
+	const createMix = (): Mix => ({
+		turn: 0,
+		blender: new Blender<TimelineEntry>(
 			[
 				{
 					weight: PRIMARY_WEIGHT,
-					fetch: async (cursor) => {
-						try {
-							const page = await fetchPage(source, cursor);
-							primaryReached = true;
-							return toEntries(page);
-						} catch (error) {
-							primaryError = error;
-							throw error;
-						}
-					}
+					required: true,
+					fetch: async (cursor) => toEntries(await fetchPage(source, cursor))
 				},
 				...companions.map((companion) => {
-					const fetchCompanion = atmospherePages(companion.source);
+					const fetchCompanion = withDeadline(atmospherePages(companion.source));
 					return {
 						weight: companion.weight,
 						fetch: async (cursor: string | undefined) => {
 							const page = await fetchCompanion(cursor);
 							return {
 								items: page.items.map((item): TimelineEntry => ({ kind: 'atmosphere', item })),
-								cursor: page.cursor
+								cursor: page.cursor,
+								later: page.later
 							};
 						}
 					};
 				})
 			],
 			entryKey
-		);
-	};
+		)
+	});
 
 	return async (cursor: string | undefined): Promise<Page<TimelineEntry>> => {
 		const current = !cursor || !mix ? (mix = createMix()) : mix;
-		if (!cursor) turn = 0;
-		const page = await current.page();
+		const page = await current.blender.page();
 		const items = page.items.map((entry) => entry.item);
-		if (!items.length && !primaryReached && primaryError !== undefined) throw primaryError;
-		return { items, cursor: page.done || !items.length ? undefined : String(++turn) };
+		return { items, cursor: page.done || !items.length ? undefined : String(++current.turn) };
 	};
+}
+
+/**
+ * Snapshots kept for other variants of a feed, such as For You with and without Atmosphere
+ * items. Only the variant shown now may come back on a reload: the others are out of date.
+ */
+function forgetVariants(base: string, key: string) {
+	for (const [name] of [...persistedEntries()]) {
+		const variant = name.slice('pager:'.length);
+		if (!name.startsWith('pager:') || variant === key) continue;
+		if (variant === base || variant.startsWith(`${base}|atmo:`)) forget(name);
+	}
 }
 
 export function feedPager(source: FeedSource): Pager<TimelineEntry> {
@@ -332,28 +379,38 @@ export function feedPager(source: FeedSource): Pager<TimelineEntry> {
 	}
 	const companions = companionSourcesFor(source);
 	if (companions.length) {
-		// Blended feeds hold stateful Blender queues in memory, so they omit persisted cursors.
-		return pager(
-			key,
-			() =>
-				new Pager(blendedPages(source, companions), {
-					key: entryKey,
-					id: entryKey,
-					deferSwap: true
+		return pager(key, () => {
+			forgetVariants(baseKey(source), key);
+			// The mix lives in memory, so its first page is kept without a cursor: after a
+			// reload it is shown at once, and reading on starts a fresh mix.
+			const list = new Pager(blendedPages(source, companions), {
+				key: entryKey,
+				id: entryKey,
+				persist: key,
+				persistCursor: false,
+				deferSwap: true
+			});
+			// A reload is a new visit: Atmosphere items seen on the last one are not shown again.
+			list.update((items) =>
+				items.filter((raw) => {
+					const entry = normalizeEntry(raw);
+					return entry.kind !== 'atmosphere' || !isSeen(entry.item.uri);
 				})
-		);
+			);
+			return list;
+		});
 	}
 	// Timelines the reader returns to start from their last state after a reload.
 	const durable = ['following', 'feed', 'list', 'bookmarks'].includes(source.type);
-	return pager(
-		key,
-		() =>
-			new Pager(async (cursor) => toEntries(await fetchPage(source, cursor)), {
-				persist: durable ? key : undefined,
-				deferSwap: true,
-				id: entryKey
-			})
-	);
+	return pager(key, () => {
+		if (source.type === 'feed' && source.uri === FOR_YOU_FEED_URI)
+			forgetVariants(baseKey(source), key);
+		return new Pager(async (cursor) => toEntries(await fetchPage(source, cursor)), {
+			persist: durable ? key : undefined,
+			deferSwap: true,
+			id: entryKey
+		});
+	});
 }
 
 export const rowKey = (item: FeedItem) =>

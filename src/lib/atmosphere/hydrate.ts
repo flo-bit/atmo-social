@@ -1,15 +1,17 @@
 import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
 import { getLiveStreamsCached, type LivestreamView } from '@atmo-dev/kit/streamplace-data';
 import { loadPost } from '#lib/apps/blog/api.js';
 import { blogVerdict, declaredVerdict } from '#lib/apps/blog/moderation.js';
 import { isBridged, selfLabels, unlisted } from '#lib/apps/blog/records.js';
-import { getEvent, type EventResponse } from '#lib/apps/events/api.js';
+import { eventPast, getEvent, type EventResponse } from '#lib/apps/events/api.js';
 import { loadGallery } from '#lib/apps/grain/api.js';
 import { authorsOf, current } from '#lib/apps/streamplace/api.js';
 import { streamVerdict, withTimeout } from '#lib/apps/streamplace/moderation.js';
 import { leftOut, profileUi } from '#lib/moderation.js';
 import { prefetch } from '#lib/state/query.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
+import { inParallel } from '#lib/util/parallel.js';
 import { parseAtUri } from '#lib/util/uri.js';
 import type { ForYouSkeletonEntry } from './foryou.js';
 import {
@@ -120,24 +122,6 @@ type ModeratedCandidate = ParsedCandidate & {
 	accountWarning?: string;
 	accountCovered: boolean;
 };
-
-async function inParallel<T, R>(
-	items: T[],
-	limit: number,
-	work: (item: T) => Promise<R>
-): Promise<R[]> {
-	const results: R[] = new Array(items.length);
-	let next = 0;
-	await Promise.all(
-		Array.from({ length: Math.min(limit, items.length) }, async () => {
-			while (next < items.length) {
-				const index = next++;
-				results[index] = await work(items[index]);
-			}
-		})
-	);
-	return results;
-}
 
 function isMutedByWords(
 	uri: string,
@@ -316,9 +300,11 @@ async function hydrateCandidate(
 			const value = event.value;
 			const status = String(value.status ?? '');
 			if (status.endsWith('#cancelled') || status.endsWith('#postponed')) return null;
-			const end = value.endsAt ?? value.startsAt;
-			const endMs = typeof end === 'string' ? Date.parse(end) : Number.NaN;
-			if (!Number.isFinite(endMs) || endMs < now()) return null;
+			// An event without a readable start cannot be placed in time; one without an end
+			// is taken to last a few hours, as everywhere else in the app.
+			if (typeof value.startsAt !== 'string' || !Number.isFinite(Date.parse(value.startsAt)))
+				return null;
+			if (eventPast(value as FlatEventRecord, now())) return null;
 
 			const declared = declaredVerdict(did, selfLabels(value), moderation);
 			if (declared.hidden) return null;

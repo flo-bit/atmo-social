@@ -12,13 +12,16 @@
 	import { errorMessage } from '#lib/api.js';
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { query } from '#lib/state/query.svelte.js';
+	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { parseAtUri } from '#lib/util/uri.js';
 	import * as TID from '@atcute/tid';
 	import { getExternal } from '../external.js';
 	import {
+		checkFaces,
 		eventHref,
+		FACES_CHECKED,
 		flatten,
 		getEvent,
 		getViewerRsvp,
@@ -66,7 +69,26 @@
 		const place = [address?.name, address?.locality, address?.region].filter(Boolean).join(', ');
 		return place || (String(value.mode ?? '').endsWith('#virtual') ? 'Online' : '');
 	});
-	let faces = $derived(data ? goingFaces(data) : []);
+	// The newest few who are going, as atmo.rsvp has them: it knows nothing of this reader's
+	// mutes and blocks, so each is looked up first and shown only when the reader may see them.
+	let goingAccounts = $derived(data ? goingFaces(data).slice(0, FACES_CHECKED) : []);
+	let accounts = $derived(
+		goingAccounts.length && session.did
+			? query(`event-faces:${session.did}:${goingAccounts.map((face) => face.did).join(',')}`, () =>
+					checkFaces(goingAccounts.map((face) => face.did))
+				)
+			: undefined
+	);
+	let faces = $derived(
+		session.did
+			? goingAccounts.filter((face) => {
+					const account = accounts?.data?.[face.did];
+					if (!account) return false;
+					const state = profileState(account);
+					return !state.muted && !state.blocking && !state.blockedBy;
+				})
+			: goingAccounts
+	);
 	let cancelled = $derived(String(value.status ?? '').endsWith('#cancelled'));
 	let past = $derived.by(() => {
 		const end = value.endsAt ?? value.startsAt;
