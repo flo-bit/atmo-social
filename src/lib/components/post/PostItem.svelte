@@ -67,6 +67,8 @@
 			reason?.$type === 'app.bsky.feed.defs#reasonPin'
 	);
 	let ui = $derived(postUi(post, context, session.moderation));
+	// The line between a post and its reply, down the middle of the small avatar.
+	const line = 'pointer-events-none absolute left-[11px] w-0.5 bg-base-300 dark:bg-base-700';
 
 	const interactive = 'a,button,video,input,textarea,[role=menu],[data-no-nav],[data-quote]';
 	function follow() {
@@ -131,17 +133,12 @@
 			</p>
 		{/if}
 
-		<div class="flex gap-3">
-			<div class="flex shrink-0 flex-col items-center">
-				<div
-					class="{noted ? 'h-1.5' : 'h-3'} w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
-				></div>
-				<UserAvatar profile={post.author} />
-				{#if lineBelow}<div class="mt-1 w-0.5 flex-1 bg-base-300 dark:bg-base-700"></div>{/if}
-			</div>
-
-			<div class="min-w-0 flex-1 {noted ? 'pt-1.5' : 'pt-3'} pb-2.5">
-				<div class="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-snug">
+		<div class="relative {noted ? 'pt-1.5' : 'pt-3'} pb-2.5">
+			{#if lineAbove}<span aria-hidden="true" class="{line} top-0 h-3"></span>{/if}
+			{#if lineBelow}<span aria-hidden="true" class="{line} top-10 bottom-0"></span>{/if}
+			<div class="flex min-w-0 items-center gap-2 text-[15px] leading-snug">
+				<UserAvatar profile={post.author} size={24} />
+				<div class="flex min-w-0 flex-1 items-baseline gap-1.5">
 					<a href={profileHref(post.author)} class="min-w-0 truncate hover-action">
 						<span class="font-semibold">{displayName(post.author)}</span>
 						<span class="muted">@{post.author.handle}</span>
@@ -167,7 +164,10 @@
 						</svelte:element>
 					{/if}
 				</div>
+			</div>
 
+			<!-- Beside the line down to the reply below, the post moves in. -->
+			<div class="mt-0.5 min-w-0 {lineBelow ? 'pl-8' : ''}">
 				<Labels {ui} class="mb-1.5" />
 
 				{#if repliedTo}
@@ -185,7 +185,7 @@
 					</p>
 				{/if}
 
-				<PostBody {post} {ui} {thread} bleed="70px 16px" />
+				<PostBody {post} {ui} {thread} bleed={lineBelow ? '48px 16px' : '16px 16px'} />
 
 				<PostActions {post} {feedback} />
 			</div>

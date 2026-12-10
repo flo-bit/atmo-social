@@ -64,19 +64,20 @@
 </script>
 
 <div
-	class="relative flex gap-3 border-b line px-4 py-3 {item.unread
+	class="relative border-b line px-4 py-3 {item.unread
 		? 'bg-accent-500/6 dark:bg-accent-400/8'
 		: 'hover:bg-base-100/60 dark:hover:bg-base-900/40'}"
 	data-notification={item.kind}
 	data-unread={item.unread || undefined}
 >
 	{#if href}<a {href} class="absolute inset-0" aria-label={label}></a>{/if}
-	<span class="flex w-[42px] shrink-0 justify-end pt-1 {item.unread ? 'action' : 'muted'}">
-		<Icon img={icons[item.kind] ?? Bell} size={21} />
-		{#if item.unread}<span class="sr-only">New</span>{/if}
-	</span>
-	<div class="min-w-0 flex-1">
+	<div class="min-w-0">
 		<div class="flex items-center gap-1">
+			<!-- In the place of a post's avatar, with the people after it. -->
+			<span class="mr-1.5 flex w-6 shrink-0 justify-center {item.unread ? 'action' : 'muted'}">
+				<Icon img={icons[item.kind] ?? Bell} size={20} />
+				{#if item.unread}<span class="sr-only">New</span>{/if}
+			</span>
 			{#each item.authors.slice(0, FACES) as author (author.did)}
 				<UserAvatar profile={author} size={30} class="relative" />
 			{/each}

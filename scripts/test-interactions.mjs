@@ -840,6 +840,13 @@ test('replies run straight until they branch, load further ones in place, and sw
 			),
 			undefined
 		);
+		// Enter on a reply in focus opens it through the time in its author line.
+		await view.locator('article[data-post-uri$="/a2"]').evaluate((node) => {
+			node.tabIndex = -1;
+			node.focus();
+		});
+		await page.keyboard.press('Enter');
+		await page.waitForURL('**/post/a2');
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

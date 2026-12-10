@@ -217,7 +217,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
-	class="relative cursor-pointer line bg-base-100/70 pt-3 pr-4 pb-3.5 pl-[70px] hover:bg-base-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:bg-base-900/50 dark:hover:bg-base-900/80 dark:focus-visible:outline-accent-300 {settings.hidePostLines
+	class="relative cursor-pointer line bg-base-100/70 px-4 pt-3 pb-3.5 hover:bg-base-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:bg-base-900/50 dark:hover:bg-base-900/80 dark:focus-visible:outline-accent-300 {settings.hidePostLines
 		? 'rounded-panel'
 		: border
 			? 'border-b'
@@ -357,7 +357,7 @@
 		{#if count === 1}
 			<div class="mt-2"><Images images={item.gallery.photos} /></div>
 		{:else if count > 1}
-			<div class="mt-2" style="--bleed-l: 70px; --bleed-r: 16px">
+			<div class="mt-2" style="--bleed-l: 16px; --bleed-r: 16px">
 				<Gallery images={item.gallery.photos} />
 			</div>
 		{/if}

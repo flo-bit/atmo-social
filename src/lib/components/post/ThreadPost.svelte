@@ -41,7 +41,7 @@
 
 	let created = $derived((post.record as { createdAt?: string }).createdAt ?? post.indexedAt);
 	const line =
-		'pointer-events-none absolute left-[13px] border-l-2 border-base-300 dark:border-base-700';
+		'pointer-events-none absolute left-[11px] border-l-2 border-base-300 dark:border-base-700';
 	const focus =
 		'focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 	let replies = $derived(hidden ? `${hidden} ${plural(hidden, 'reply', 'replies')}` : '');
@@ -57,21 +57,21 @@
 	{#if lineBelow}<span
 			data-thread-line="below"
 			aria-hidden="true"
-			class="{line} bottom-0 {spaced ? 'top-11' : 'top-8'}"
+			class="{line} bottom-0 {spaced ? 'top-10' : 'top-7'}"
 		></span>{/if}
 	<!-- The strip under the avatar folds the post. -->
 	{#if onfold && !folded}<button
 			type="button"
-			class="absolute bottom-0 left-1 z-1 w-5 cursor-pointer rounded-ui {focus} {spaced
-				? 'top-11'
-				: 'top-8'}"
+			class="absolute bottom-0 left-0.5 z-1 w-5 cursor-pointer rounded-ui {focus} {spaced
+				? 'top-10'
+				: 'top-7'}"
 			aria-expanded="true"
 			aria-label="Hide {displayName(post.author)}'s reply{replies && ` and ${replies}`}"
 			data-thread-toggle={post.uri}
 			onclick={onfold}
 		></button>{/if}
-	<div class="flex min-w-0 items-center gap-2.5 text-sm">
-		<UserAvatar profile={post.author} size={28} />
+	<div class="flex min-w-0 items-center gap-2 text-sm">
+		<UserAvatar profile={post.author} size={24} />
 		<span class="flex min-w-0 items-baseline gap-x-1.5">
 			<a
 				href={profileHref(post.author)}
@@ -98,7 +98,8 @@
 			</button>{/if}
 	</div>
 	{#if !folded}
-		<div class="min-w-0 pt-0.5 pl-[38px]">
+		<!-- Beside a line down to the next post, the post moves in. -->
+		<div class="min-w-0 pt-0.5 {lineBelow ? 'pl-8' : ''}">
 			{#if isReplyHidden(post.uri)}
 				<p class="text-xs muted">Hidden by the thread's author</p>
 			{/if}

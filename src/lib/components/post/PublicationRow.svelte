@@ -11,7 +11,7 @@
 <div data-publication={entry.post.uri}>
 	<PostItem post={entry.post} replyTo={entry.replyTo?.author} pending={entry.status !== 'sent'} />
 	{#if entry.status === 'failed'}
-		<div class="flex flex-wrap items-center gap-3 pr-4 pb-3 pl-[70px] text-xs muted" role="alert">
+		<div class="flex flex-wrap items-center gap-3 pr-4 pb-3 pl-4 text-xs muted" role="alert">
 			<span title={entry.error}>Post unconfirmed</span>
 			<button
 				type="button"
@@ -29,6 +29,6 @@
 			</button>
 		</div>
 	{:else if entry.status === 'sending'}
-		<p class="pr-4 pb-3 pl-[70px] text-xs muted" role="status">Posting…</p>
+		<p class="pr-4 pb-3 pl-4 text-xs muted" role="status">Posting…</p>
 	{/if}
 </div>

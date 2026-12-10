@@ -100,7 +100,7 @@
 <ul
 	role="list"
 	class={depth
-		? 'ml-[13px] pl-(--thread-indent)'
+		? 'ml-[11px] pl-(--thread-indent)'
 		: `[--thread-indent:18px] sm:[--thread-indent:26px] ${hover}`}
 >
 	{#each chains as chain, index (chain[0].uri)}
@@ -117,7 +117,7 @@
 				? ''
 				: `line px-4 pb-1.5 ${settings.hidePostLines ? '' : 'border-b'}`}"
 		>
-			{#if depth}{@render branch(index === replies.length - 1, 'h-[27px]')}{/if}
+			{#if depth}{@render branch(index === replies.length - 1, 'h-[25px]')}{/if}
 			{#each shown as reply, step (reply.uri)}
 				<ThreadPost
 					post={reply.post}
@@ -138,7 +138,7 @@
 					<!-- The line goes on beside the replies, and so does the way to fold. -->
 					<button
 						type="button"
-						class="thread-fold absolute inset-y-0 left-1 z-1 w-5 cursor-pointer"
+						class="thread-fold absolute inset-y-0 left-0.5 z-1 w-5 cursor-pointer"
 						tabindex="-1"
 						aria-hidden="true"
 						onclick={(event) => toggle(event, tail.uri)}
@@ -155,7 +155,7 @@
 					/>
 				</div>
 			{:else if below.length || unloaded}
-				<div class="relative ml-[calc(13px+var(--thread-indent))] flex h-9 items-center">
+				<div class="relative ml-[calc(11px+var(--thread-indent))] flex h-9 items-center">
 					{@render branch(true, 'h-[19px]')}
 					{#if unloaded && (unloaded === 1 || depth + 1 < maxDepth)}
 						<!-- A single answer continues straight down, so it needs no room. -->

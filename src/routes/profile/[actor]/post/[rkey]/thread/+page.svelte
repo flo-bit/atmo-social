@@ -37,13 +37,16 @@
 
 {#if first && author && parts}
 	<article class="px-4 pb-24" data-thread-reader>
-		<div class="flex items-center gap-3 py-3">
-			<UserAvatar profile={author} size={48} />
-			<a href={profileHref(author)} class="min-w-0 flex-1">
-				<span class="block truncate leading-snug font-semibold hover-action">
+		<div class="flex min-w-0 items-center gap-2 py-3">
+			<UserAvatar profile={author} size={24} />
+			<a
+				href={profileHref(author)}
+				class="flex min-w-0 flex-1 items-baseline gap-1.5 text-[15px] leading-snug"
+			>
+				<span class="max-w-[65%] shrink-0 truncate font-semibold hover-action">
 					{displayName(author)}
 				</span>
-				<span class="block truncate text-sm muted">
+				<span class="min-w-0 truncate muted">
 					@{author.handle} ·
 					{fullDate((first.record as { createdAt?: string }).createdAt ?? first.indexedAt)}
 				</span>

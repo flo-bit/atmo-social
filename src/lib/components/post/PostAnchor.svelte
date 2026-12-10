@@ -58,34 +58,33 @@
 		: 'border-b'}"
 	data-post-uri={post.uri}
 >
-	<div class="flex items-center gap-3">
-		<div class="flex flex-col items-center self-stretch">
-			<!-- In line with the narrower avatars of the posts above. -->
-			<div
-				class="ml-[13px] h-3 w-0.5 self-start {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
-			></div>
-			<UserAvatar profile={post.author} size={48} />
-		</div>
-		<a href={profileHref(post.author)} class="min-w-0 flex-1 pt-3">
-			<span class="block truncate leading-snug font-semibold hover-action">
+	<div
+		class="ml-[11px] h-3 w-0.5 {lineAbove ? 'bg-base-300 dark:bg-base-700' : ''}"
+		aria-hidden="true"
+	></div>
+	<div class="flex min-w-0 items-center gap-2">
+		<UserAvatar profile={post.author} size={24} />
+		<a
+			href={profileHref(post.author)}
+			class="flex min-w-0 flex-1 items-baseline gap-1.5 text-[15px] leading-snug"
+		>
+			<span class="max-w-[65%] shrink-0 truncate font-semibold hover-action">
 				{displayName(post.author)}
 			</span>
-			<span class="flex min-w-0 gap-1.5 text-sm muted">
-				<span class="truncate">@{post.author.handle}</span>
-				<span aria-hidden="true">·</span>
-				<time
-					class="shrink-0"
-					datetime={record.createdAt}
-					title={fullDate(record.createdAt ?? post.indexedAt)}
-				>
-					{ago(record.createdAt ?? post.indexedAt)}
-				</time>
-			</span>
+			<span class="min-w-0 truncate muted">@{post.author.handle}</span>
+			<span class="muted" aria-hidden="true">·</span>
+			<time
+				class="shrink-0 muted"
+				datetime={record.createdAt}
+				title={fullDate(record.createdAt ?? post.indexedAt)}
+			>
+				{ago(record.createdAt ?? post.indexedAt)}
+			</time>
 		</a>
-		<div class="pt-3"><FollowButton profile={post.author} /></div>
+		<FollowButton profile={post.author} />
 	</div>
 
-	<Labels {ui} class="mt-2.5" />
+	<Labels {ui} class="mt-2" />
 
 	{#if ui.blurs.length}
 		<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2">
@@ -109,10 +108,10 @@
 				facets={body.facets}
 				markdown
 				note={thread && number}
-				class="mt-3 text-lg leading-snug"
+				class="mt-2 text-lg leading-snug"
 			/>
 		{:else if thread}
-			<p class="mt-3 text-lg leading-snug">{@render number()}</p>
+			<p class="mt-2 text-lg leading-snug">{@render number()}</p>
 		{/if}
 		<Translation post={source} class="mt-2" />
 		{#if post.embed}
