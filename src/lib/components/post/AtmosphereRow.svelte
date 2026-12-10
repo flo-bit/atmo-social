@@ -19,7 +19,6 @@
 	import { settings, showPhotos } from '#lib/state/ui.svelte.js';
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { actorId, profileHref } from '#lib/util/uri.js';
-	import UserAvatar from '../UserAvatar.svelte';
 	import Gallery from './Gallery.svelte';
 	import Images from './Images.svelte';
 
@@ -214,13 +213,8 @@
 	onclick={open}
 	onkeydown={key}
 >
-	<div class="flex gap-3">
-		<div class="flex shrink-0 flex-col items-center">
-			<div class="h-3 w-0.5"></div>
-			<UserAvatar profile={lead} />
-		</div>
-
-		<div class="min-w-0 flex-1 pt-3 pb-3">
+	<div>
+		<div class="min-w-0 pt-3 pb-3.5">
 			<div
 				data-atmosphere-activity
 				class="flex min-w-0 items-center gap-1.5 text-[15px] leading-snug"
@@ -287,11 +281,16 @@
 
 			{#if !gated}
 				{#if item.kind === 'blog'}
-					<div
-						data-atmosphere-card
-						class="group/card mt-2 flex items-start gap-3 overflow-hidden rounded-ui border line p-3"
-					>
-						<div class="min-w-0 flex-1">
+					<div data-atmosphere-card class="group/card mt-2 overflow-hidden rounded-ui border line">
+						{#if item.post.cover && !hideBlogCover}
+							<img
+								src={imageUrl(item.post.did, item.post.cover, 'thumbnail')}
+								alt=""
+								loading="lazy"
+								class="aspect-[1.91/1] w-full border-b line recess object-cover"
+							/>
+						{/if}
+						<div class="p-3.5">
 							{#if item.post.publicationName}
 								<a
 									href={item.post.publication
@@ -316,27 +315,19 @@
 								target={primaryLink.external ? '_blank' : undefined}
 								rel={primaryLink.external ? 'noopener noreferrer' : undefined}
 								data-sveltekit-preload-code={blogHere ? 'hover' : undefined}
-								class="mt-1 block text-[16px] leading-snug font-semibold text-balance group-hover/card:action"
+								class="mt-1.5 block text-xl leading-tight font-bold tracking-tight text-balance group-hover/card:action"
 							>
 								{item.post.title}
 							</a>
 							{#if item.post.description}
-								<p class="mt-1 line-clamp-2 text-sm leading-snug muted">
+								<p class="mt-1.5 line-clamp-3 text-[15px] leading-snug muted">
 									{item.post.description}
 								</p>
 							{/if}
 							{#if !blogHere}
-								<p class="mt-1.5 truncate text-xs muted">{hostOf(item.post.url)} ↗</p>
+								<p class="mt-2 truncate text-xs muted">{hostOf(item.post.url)} ↗</p>
 							{/if}
 						</div>
-						{#if item.post.cover && !hideBlogCover}
-							<img
-								src={imageUrl(item.post.did, item.post.cover, 'thumbnail')}
-								alt=""
-								loading="lazy"
-								class="aspect-[4/3] w-24 shrink-0 rounded-ui recess object-cover sm:w-28"
-							/>
-						{/if}
 					</div>
 				{:else if item.kind === 'event'}
 					{@const eventRef = seedEvent(actor, item.rkey, item.event)}
@@ -360,7 +351,7 @@
 					{@const count = item.gallery.photos.length}
 					<div data-atmosphere-card class="mt-2 overflow-hidden rounded-ui border line p-3">
 						{#if titled}
-							<p class="text-[15px] leading-snug font-semibold">{item.gallery.title}</p>
+							<p class="text-lg leading-tight font-bold tracking-tight">{item.gallery.title}</p>
 						{/if}
 						{#if item.gallery.description}
 							<p class="mt-0.5 line-clamp-2 text-sm leading-snug muted">
@@ -446,7 +437,7 @@
 							>
 								<span class="min-w-0">
 									<span
-										class="line-clamp-2 block text-[15px] leading-snug font-semibold group-hover/link:action"
+										class="line-clamp-2 block text-lg leading-tight font-bold tracking-tight group-hover/link:action"
 									>
 										{streamTitle}
 									</span>
