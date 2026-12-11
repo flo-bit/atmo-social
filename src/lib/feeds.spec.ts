@@ -45,6 +45,9 @@ vi.mock('./state/persist.js', () => ({
 	persistedEntries: () => mocks.stored.entries()
 }));
 vi.mock('./atmosphere/seen.js', () => ({ isSeen: (uri: string) => mocks.seen.has(uri) }));
+vi.mock('./atmosphere/foryou.js', () => ({
+	ALL_ATMOSPHERE_KINDS: ['blog', 'event', 'grain', 'livestream']
+}));
 vi.mock('./atmosphere/index.js', () => ({
 	FOR_YOU_FEED_URI: FOR_YOU,
 	enabledAtmosphereKinds: (kinds?: readonly AtmosphereKind[]) =>
@@ -57,6 +60,7 @@ vi.mock('./atmosphere/index.js', () => ({
 	atmospherePages: mocks.atmospherePages
 }));
 
+const { saveKinds, selectedKinds } = await import('./atmosphere/preferences.svelte.js');
 const { dropPagers } = await import('./state/pager.svelte.js');
 const {
 	companionSourcesFor,
@@ -131,12 +135,50 @@ beforeEach(() => {
 	mocks.session.signedIn = true;
 	mocks.session.did = 'did:plc:alice';
 	mocks.enabledKinds = ['blog', 'event', 'grain', 'livestream'];
+	saveKinds(mocks.enabledKinds);
 });
 
 describe('companionSourcesFor and sourceKey', () => {
+	it('keeps selection per account independently of app switches and requests only enabled kinds', async () => {
+		const source = { type: 'feed', uri: FOR_YOU } as const;
+		saveKinds(['event', 'blog']);
+		mocks.enabledKinds = ['blog', 'grain'];
+		expect(sourceKey(source)).toContain('alice:blog:1');
+		mocks.get.mockResolvedValue({ feed: [makePost(1)] });
+		mocks.atmospherePages.mockReturnValue(async () => ({ items: [] }));
+		await feedPager(source).more();
+		expect(mocks.atmospherePages).toHaveBeenCalledWith({ provider: 'foryou', kinds: ['blog'] });
+		mocks.session.did = 'did:plc:bob';
+		expect(selectedKinds()).toBeUndefined();
+		saveKinds([]);
+		expect(companionSourcesFor(source)).toEqual([]);
+		mocks.session.did = 'did:plc:alice';
+		mocks.enabledKinds.push('event');
+		expect(selectedKinds()).toEqual(['blog', 'event']);
+		expect(sourceKey(source)).toContain('alice:blog,event:1');
+	});
+
+	it('discards late snapshots and starts fresh when returning to a selection', async () => {
+		const source = { type: 'feed', uri: FOR_YOU } as const;
+		const first = feedPager(source);
+		mocks.get.mockResolvedValue({ feed: [makePost(1)] });
+		mocks.atmospherePages.mockReturnValue(async () => ({ items: [makeAtmo(1)] }));
+		const pending = first.refresh();
+		saveKinds([]);
+		const plain = feedPager(source);
+		await pending;
+		expect(mocks.persist).not.toHaveBeenCalled();
+		await plain.more();
+		expect(plain.items.map((row) => row.kind)).toEqual(['post']);
+		saveKinds(mocks.enabledKinds);
+		expect(feedPager(source)).not.toBe(first);
+	});
+
 	it('attaches the foryou companion only on the main For You feed when signed in and enabled', () => {
 		const forYou: FeedSource = { type: 'feed', uri: FOR_YOU };
-		expect(companionSourcesFor(forYou)).toEqual([{ source: { provider: 'foryou' }, weight: 1 }]);
+		expect(companionSourcesFor(forYou)).toEqual([
+			{ source: { provider: 'foryou', kinds: mocks.enabledKinds }, weight: 1 }
+		]);
 		expect(sourceKey(forYou)).toContain('atmo:foryou:did:plc:alice:blog,event,grain,livestream:1');
 
 		const others: FeedSource[] = [
@@ -433,6 +475,19 @@ describe('For You warm start', () => {
 		await list.more();
 		expect(list.items).toHaveLength(30);
 		expect(list.items.map(entryKey)[0]).toBe(makePost(0).post.uri);
+	});
+
+	it('does not revalidate a discarded snapshot under a different account', async () => {
+		mocks.stored.set(blendedKey(), {
+			at: Date.now(),
+			data: { items: [{ kind: 'post', item: makePost(1) }] }
+		});
+		expect(feedPager(FOR_YOU_SOURCE).loaded).toBe(true);
+		dropPagers();
+		mocks.session.did = 'did:plc:other';
+		await Promise.resolve();
+		expect(mocks.atmospherePages).not.toHaveBeenCalled();
+		expect(mocks.get).not.toHaveBeenCalled();
 	});
 
 	it('never brings back the snapshot of the other For You variant', () => {

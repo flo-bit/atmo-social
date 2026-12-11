@@ -8,11 +8,12 @@ import {
 	type AtmosphereItem,
 	type AtmosphereSource
 } from './atmosphere/index.js';
+import { selectedKinds } from './atmosphere/preferences.svelte.js';
 import { isSeen } from './atmosphere/seen.js';
 import { Blender } from './blend.js';
 import { matchesLocalFeed, type FeedRules, type LocalFeedSource } from './local-feeds.js';
 import { localFeeds } from './state/local-feeds.svelte.js';
-import { Pager, pager, type Page } from './state/pager.svelte.js';
+import { dropPagers, Pager, pager, type Page } from './state/pager.svelte.js';
 import { forget, persistedEntries } from './state/persist.js';
 import { readQuery } from './search-query.js';
 import type { Source } from './library/doc.js';
@@ -62,10 +63,10 @@ export function companionSourcesFor(source: FeedSource): CompanionFeed[] {
 		source.type === 'feed' &&
 		source.uri === FOR_YOU_FEED_URI &&
 		settings.atmosphereInForYou &&
-		session.signedIn &&
-		enabledAtmosphereKinds().length > 0
+		session.signedIn
 	) {
-		return [{ source: { provider: 'foryou' }, weight: 1 }];
+		const kinds = enabledAtmosphereKinds(selectedKinds());
+		if (kinds.length) return [{ source: { provider: 'foryou', kinds }, weight: 1 }];
 	}
 	return [];
 }
@@ -333,10 +334,13 @@ function blendedPages(
  * items. Only the variant shown now may come back on a reload: the others are out of date.
  */
 function forgetVariants(base: string, key: string) {
+	// Switching back must start a fresh mix, not revive seen rows or an old request.
+	const matches = (variant: string) => variant === base || variant.startsWith(`${base}|atmo:`);
+	dropPagers(matches);
 	for (const [name] of [...persistedEntries()]) {
 		const variant = name.slice('pager:'.length);
 		if (!name.startsWith('pager:') || variant === key) continue;
-		if (variant === base || variant.startsWith(`${base}|atmo:`)) forget(name);
+		if (matches(variant)) forget(name);
 	}
 }
 

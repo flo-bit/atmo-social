@@ -65,7 +65,9 @@ export class Pager<T> {
 				this.#restored = true;
 			}
 			this.#unchecked = true;
-			queueMicrotask(() => void this.revalidate());
+			queueMicrotask(() => {
+				if (this.#unchecked) void this.revalidate();
+			});
 		}
 	}
 
@@ -177,6 +179,12 @@ export class Pager<T> {
 		}
 	}
 
+	/** Discard pending work before a cache or account change can redirect its writes. */
+	invalidate() {
+		this.#unchecked = false;
+		this.#generation++;
+	}
+
 	/** Local edits after a mutation, e.g. removing a deleted item. */
 	update(fn: (items: T[]) => T[]) {
 		this.items = fn(this.items);
@@ -200,6 +208,12 @@ export function pager<T>(key: string, create: () => Pager<T>): Pager<T> {
 			}
 	return hit;
 }
-export function dropPagers(prefix = '') {
-	for (const key of [...cache.keys()]) if (key.startsWith(prefix)) cache.delete(key);
+export function dropPagers(match: string | ((key: string) => boolean) = '') {
+	for (const [key, list] of cache) {
+		if (typeof match === 'string' ? !key.startsWith(match) : !match(key)) continue;
+		// Prefix evictions after a mutation leave mounted lists in use. Account and
+		// variant changes, on the other hand, replace those lists completely.
+		if (!match || typeof match === 'function') list.invalidate();
+		cache.delete(key);
+	}
 }
