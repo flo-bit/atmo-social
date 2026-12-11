@@ -24,7 +24,7 @@
 	import { channelHref } from '#lib/apps/streamplace/links.js';
 	import { claimPlayback } from '#lib/apps/streamplace/playback.js';
 	import { writerFor } from '#lib/apps/tangled/write.js';
-	import { links } from '#lib/apps/watch/links.js';
+	import WatchReview from '#lib/apps/watch/WatchReview.svelte';
 	import { session } from '#lib/state/session.svelte.js';
 	import { whenNear } from '#lib/util/near.js';
 	import { whenSeen } from '#lib/atmosphere/seen.js';
@@ -342,13 +342,7 @@
 		</div>
 	{:else if !gated && item.kind === 'review'}
 		{@const review = item.review}
-		{#await import('@atmo-dev/kit/watch')}
-			{review.media.title}
-		{:then { ReviewCard }}
-			<ReviewCard {review} {links} compact class="p-0 sm:p-0" />
-		{:catch}
-			<a href={primaryLink.href} target="_blank" rel="noopener noreferrer">{review.media.title}</a>
-		{/await}
+		<WatchReview {review} compact class="p-0 sm:p-0" />
 	{:else if !gated && item.kind === 'repo'}
 		{@const repo = item.repo}
 		<div class="mt-2" {@attach whenNear(() => (near = true))}>

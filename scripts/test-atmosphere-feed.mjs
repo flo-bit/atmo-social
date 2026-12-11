@@ -973,6 +973,14 @@ test('Native review and repo rows reveal spoilers, share and star without openin
 		const repo = page.locator('[data-atmosphere-kind="repo"]');
 		await review.getByRole('button', { name: 'Show review' }).click({ timeout: 15000 });
 		await review.getByText('The big twist').waitFor();
+		await review.getByRole('button', { name: /^Like this review/ }).press('Enter');
+		await review.getByRole('button', { name: /^Unlike this review/, disabled: false }).waitFor();
+		const like = state.writes.at(-1);
+		assert.equal(like.repo, alice.did);
+		assert.equal(like.collection, 'social.popfeed.feed.like');
+		assert.equal(like.record.subjectUri, reviewUri);
+		assert.equal(like.record.subjectType, 'review');
+		assert.equal(page.context().pages().length, 1);
 		await review.getByRole('button', { name: 'Share', exact: true }).click();
 		assert.equal(
 			await page.evaluate(() => window.copied),
