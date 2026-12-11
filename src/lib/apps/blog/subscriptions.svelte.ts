@@ -1,7 +1,7 @@
 import { isDid, isRecordKey } from '@atcute/lexicons/syntax';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { createRecord, deleteRecord } from '#lib/actions.js';
-import { errorMessage, get } from '#lib/api.js';
+import { createRecord } from '#lib/actions.js';
+import { ApiError, errorMessage, get, post } from '#lib/api.js';
 import { onAccountChange } from '#lib/state/account-change.js';
 import { session } from '#lib/state/session.svelte.js';
 import { toast } from '#lib/state/toast.svelte.js';
@@ -31,7 +31,12 @@ export function validSubject(uri: string, field: Field) {
 	);
 }
 
-type Listed = { uri: string; value: unknown };
+type Listed = { uri: string; cid?: string; value: unknown };
+type GraphRecord = { rkey: string; cid?: string };
+
+function subjectOf(value: unknown, field: Field) {
+	return (value as Partial<Record<Field, unknown>> | null)?.[field];
+}
 
 function recordKey(uri: string, field: Field, did: string) {
 	const parts = parseAtUri(uri);
@@ -44,13 +49,13 @@ function recordKey(uri: string, field: Field, did: string) {
 
 /** Undo must remove all records for a subject, including duplicates written by other apps. */
 export function bySubject(records: Listed[], did: string, field: Field = 'publication') {
-	const found = new Map<string, string[]>();
-	for (const { uri, value } of records) {
-		const subject = (value as Partial<Record<Field, unknown>> | null)?.[field];
+	const found = new Map<string, GraphRecord[]>();
+	for (const { uri, cid, value } of records) {
+		const subject = subjectOf(value, field);
 		if (typeof subject !== 'string' || !validSubject(subject, field)) continue;
 		const key = recordKey(uri, field, did);
 		if (!key) throw new Error('Could not verify your records');
-		found.set(subject, [...(found.get(subject) ?? []), key]);
+		found.set(subject, [...(found.get(subject) ?? []), { rkey: key, cid }]);
 	}
 	return found;
 }
@@ -73,13 +78,14 @@ class BlogGraph {
 	#did = $state<string | null>(null);
 	// The same account can leave and return while a request is in flight.
 	#generation = 0;
-	#records = new SvelteMap<string, string[]>();
+	#records = new SvelteMap<string, GraphRecord[]>();
 	#busy = new SvelteSet<string>();
 	#added = $state.raw<string[]>([]);
 	#loading: Promise<void> | undefined;
 	#loaded = $state(false);
 	#error = $state<string | null>(null);
 	#uncertain = false;
+	#conflict = false;
 
 	constructor(field: Field) {
 		this.#field = field;
@@ -103,6 +109,7 @@ class BlogGraph {
 		this.#loaded = false;
 		this.#error = null;
 		this.#uncertain = false;
+		this.#conflict = false;
 	}
 	#own() {
 		const did = session.did ?? null;
@@ -195,11 +202,26 @@ class BlogGraph {
 				if (!current()) return;
 				const key = recordKey(made.uri, this.#field, did);
 				if (!key) throw new Error('Could not verify the saved record');
-				this.#records.set(subject, [key]);
+				this.#records.set(subject, [{ rkey: key, cid: made.cid }]);
 			} else {
 				this.#records.delete(subject);
 				while (left.length && current()) {
-					await deleteRecord(atUri(did, collection, left[0]));
+					const { rkey, cid } = left[0];
+					const params = { repo: did, collection, rkey };
+					let swapRecord = cid;
+					if (!swapRecord) {
+						// Never delete a key by itself: another client may have repurposed it.
+						const fresh = await get('com.atproto.repo.getRecord', params);
+						if (!current()) return;
+						if (
+							recordKey(fresh.uri, this.#field, did) !== rkey ||
+							subjectOf(fresh.value, this.#field) !== subject
+						)
+							throw new ApiError('InvalidSwap', 'This record changed', 409);
+						if (!fresh.cid) throw new Error('Could not verify the saved record');
+						swapRecord = fresh.cid;
+					}
+					await post('com.atproto.repo.deleteRecord', { ...params, swapRecord });
 					left.shift();
 				}
 			}
@@ -209,10 +231,24 @@ class BlogGraph {
 			if (on) {
 				this.#records.delete(subject);
 				this.#added = this.#added.filter((uri) => uri !== subject);
-			} else this.#records.set(subject, left);
+			} else {
+				this.#records.set(subject, left);
+				if (error instanceof ApiError && ['InvalidSwap', 'RecordNotFound'].includes(error.error)) {
+					this.#conflict = true;
+					return void toast('Your records changed. Check before trying again.');
+				}
+			}
 			toast(errorMessage(error));
 		} finally {
-			if (current()) this.#busy.delete(subject);
+			if (current()) {
+				this.#busy.delete(subject);
+				// Reconcile partial deletes and moved keys once all optimistic writes settle.
+				// Leave any surviving duplicates for an explicit retry with their new CIDs.
+				if (this.#conflict && !this.#busy.size) {
+					this.#conflict = false;
+					await this.load(true);
+				}
+			}
 		}
 	}
 }
