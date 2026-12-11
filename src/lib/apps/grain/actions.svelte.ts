@@ -110,12 +110,16 @@ class GalleryActions {
 	likes = $state(0);
 	count = $state(0);
 	ready = $state(false);
+	summaryFailed = $state(false);
 	liking = $state(false);
 	loading = $state(false);
 	posting = $state(false);
 	rows = $state.raw<Row[]>([]);
 	cursor = $state<string>();
 	loaded = $state(false);
+	refreshFailed = $state(false);
+	#threadAt = 0;
+	#local = new Map<string, Row>();
 	error = $state('');
 	#readers = 0;
 	#expiry?: ReturnType<typeof setTimeout>;
@@ -150,7 +154,14 @@ class GalleryActions {
 	}
 
 	load() {
-		return (this.#reading ??= this.#summary().finally(() => (this.#reading = undefined)));
+		if (this.#reading) return this.#reading;
+		this.summaryFailed = false;
+		return (this.#reading = this.#summary()
+			.catch((error) => {
+				this.summaryFailed = true;
+				throw error;
+			})
+			.finally(() => (this.#reading = undefined)));
 	}
 	async #summary() {
 		await waitForAuth();
@@ -167,18 +178,20 @@ class GalleryActions {
 		}
 		this.favorite = fav;
 		this.likes = view.favCount ?? 0;
-		this.count = view.commentCount ?? 0;
+		if (!this.loaded) this.count = view.commentCount ?? 0;
 		this.#checkedAt = Date.now();
 		this.ready = true;
 	}
 
-	async toggle() {
+	async setFavorite(wanted: boolean) {
 		if (this.liking) return;
 		this.liking = true;
 		try {
 			await this.load();
 			if (!this.active || !this.ready) return;
+			// A delayed or expired summary may already satisfy the displayed action.
 			const before = this.favorite;
+			if (!!before === wanted) return;
 			const count = this.likes;
 			this.likes = Math.max(0, count + (before ? -1 : 1));
 			this.favorite = before ? undefined : 'pending';
@@ -211,8 +224,14 @@ class GalleryActions {
 		}
 	}
 
-	async comments() {
-		if (this.loading || this.posting || (this.loaded && !this.cursor)) return;
+	async comments(more = false) {
+		if (this.loading || this.posting) return;
+		if (
+			more
+				? !this.cursor || this.refreshFailed
+				: this.loaded && Date.now() - this.#threadAt < 30_000
+		)
+			return;
 		this.loading = true;
 		this.error = '';
 		try {
@@ -220,11 +239,12 @@ class GalleryActions {
 			if (!this.active || !this.ready) return;
 			const page = (await get(
 				'social.grain.comment.getThread' as never,
-				{ subject: this.uri, limit: 25, cursor: this.cursor },
+				{ subject: this.uri, limit: 25, cursor: more ? this.cursor : undefined },
 				{ proxy, signal: AbortSignal.timeout(10000) }
 			)) as Thread;
 			if (!this.active || page.space) throw new Error();
-			const comments = page.comments.slice(0, 25).filter((c) => {
+			const received = page.comments.slice(0, 25);
+			const comments = received.filter((c) => {
 				const record = parseAtUri(c.uri);
 				return (
 					!c.muted &&
@@ -239,16 +259,33 @@ class GalleryActions {
 				? await get('app.bsky.actor.getProfiles', { actors })
 				: { profiles: [] };
 			if (!this.active) return;
-			const rows = new Map(this.rows.map((row) => [row.uri, row]));
+			// A refreshed first page replaces the old thread, including all later pages.
+			// Give a newly posted comment time to reach Grain, but once indexed (even
+			// muted) it is entirely under the server's control again.
+			const rows = new Map<string, Row>();
+			if (more) {
+				for (const row of this.rows) if (!this.#local.has(row.uri)) rows.set(row.uri, row);
+			}
+			for (const { uri } of received) {
+				this.#local.delete(uri);
+				rows.delete(uri);
+			}
+			for (const [uri, row] of this.#local) {
+				if (Date.now() - Date.parse(row.createdAt) >= 120_000) this.#local.delete(uri);
+			}
 			for (const { uri, text, createdAt, author } of comments) {
 				const profile = profiles.find((p) => p.did === author.did);
 				if (profile) rows.set(uri, { uri, text, createdAt, author: profile });
 			}
-			this.rows = [...rows.values()];
+			this.rows = [...rows.values(), ...this.#local.values()];
 			this.cursor = page.cursor;
-			this.count = page.totalCount ?? this.count;
+			if (page.totalCount !== undefined)
+				this.count = page.totalCount + (page.cursor ? 0 : this.#local.size);
+			if (!more) this.#threadAt = Date.now();
 			this.loaded = true;
+			this.refreshFailed = false;
 		} catch (e) {
+			this.refreshFailed = !more;
 			this.error = message(e, 'Couldn’t load comments.');
 		} finally {
 			this.loading = false;
@@ -257,7 +294,14 @@ class GalleryActions {
 
 	async comment(text: string) {
 		text = text.trim();
-		if (!this.active || !this.loaded || this.loading || this.posting || !validComment(text))
+		if (
+			!this.active ||
+			!this.loaded ||
+			this.refreshFailed ||
+			this.loading ||
+			this.posting ||
+			!validComment(text)
+		)
 			return false;
 		this.posting = true;
 		this.error = '';
@@ -269,8 +313,11 @@ class GalleryActions {
 			const { uri } = await createRecord(COMMENT, { subject: this.uri, text, createdAt }, rkey);
 			if (!this.active) return false;
 			this.#retry = undefined;
-			if (session.profile?.did === this.did)
-				this.rows = [...this.rows, { uri, text, createdAt, author: session.profile }];
+			if (session.profile?.did === this.did) {
+				const row = { uri, text, createdAt, author: session.profile };
+				this.#local.set(uri, row);
+				this.rows = [...this.rows, row];
+			}
 			return true;
 		} catch (e) {
 			this.#retry = { text, rkey };

@@ -40,6 +40,7 @@ beforeEach(() => {
 	setHandler({ handle }, me);
 });
 afterEach(() => {
+	vi.useRealTimers();
 	accountChanged();
 	clearShadows();
 	setHandler(null);
@@ -66,8 +67,8 @@ it('batches visible cards by 25 through the Grain proxy and shares one optimisti
 	);
 	const write = Promise.withResolvers<Response>();
 	handle.mockReturnValueOnce(write.promise);
-	const pending = mine().toggle();
-	await mine().toggle();
+	const pending = mine().setFavorite(true);
+	await mine().setFavorite(true);
 	await vi.waitFor(() => expect(mine().likes).toBe(4));
 	expect(handle).toHaveBeenCalledTimes(3);
 	expect(body(2)).toMatchObject({
@@ -85,7 +86,7 @@ it('only deletes a matching favorite of this viewer, with a CID guard, and rolls
 		.mockResolvedValueOnce(summary(favorite))
 		.mockResolvedValueOnce(json({ value: { subject: uri }, cid: 'cid' }))
 		.mockResolvedValueOnce(denied());
-	expect(await mine().toggle()).toContain('permissions');
+	expect(await mine().setFavorite(false)).toContain('permissions');
 	expect(body(2)).toEqual({
 		repo: me,
 		collection: 'social.grain.favorite',
@@ -95,12 +96,12 @@ it('only deletes a matching favorite of this viewer, with a CID guard, and rolls
 	expect(mine().likes).toBe(3);
 	expect(mine().favorite).toBe(favorite);
 	handle.mockResolvedValueOnce(json({ value: { subject: uri + 'other' }, cid: 'cid' }));
-	await mine().toggle();
+	await mine().setFavorite(false);
 	expect(handle).toHaveBeenCalledTimes(4);
 	handle
 		.mockResolvedValueOnce(json({ value: { subject: uri }, cid: 'cid' }))
 		.mockResolvedValueOnce(json({}));
-	await mine().toggle();
+	await mine().setFavorite(false);
 	expect(mine().favorite).toBeUndefined();
 	expect(mine().likes).toBe(2);
 });
@@ -113,7 +114,7 @@ it('never creates on failed or missing viewer lookup, private galleries or forei
 		summary(favorite.replace(me, other))
 	]) {
 		handle.mockResolvedValueOnce(response);
-		expect(await mine().toggle()).toBeTruthy();
+		expect(await mine().setFavorite(true)).toBeTruthy();
 	}
 	expect(handle).toHaveBeenCalledTimes(4);
 });
@@ -122,7 +123,7 @@ it('discards late results across account changes and does not write when signed 
 	const pending = Promise.withResolvers<Response>();
 	handle.mockReturnValueOnce(pending.promise);
 	const old = mine();
-	const like = old.toggle();
+	const like = old.setFavorite(true);
 	await vi.waitFor(() => expect(handle).toHaveBeenCalledOnce());
 	accountChanged();
 	session.did = other;
@@ -133,7 +134,7 @@ it('discards late results across account changes and does not write when signed 
 	expect(mine()).not.toBe(old);
 	session.did = null;
 	setHandler(null);
-	await old.toggle();
+	await old.setFavorite(true);
 	await old.comments();
 	expect(await old.comment('test')).toBe(false);
 	expect(handle).toHaveBeenCalledOnce();
@@ -197,6 +198,113 @@ it('fails closed on unreadable threads and retries failed comments without a sec
 		}
 	});
 	expect(mine().rows[0].text).toBe('hey');
+});
+
+it('does not undo a pre-existing favorite on a pending first read or retry after failure', async () => {
+	const pending = Promise.withResolvers<Response>();
+	handle.mockResolvedValueOnce(denied()).mockReturnValueOnce(pending.promise);
+	await expect(mine().load()).rejects.toMatchObject({ status: 403 });
+	expect(mine().ready).toBe(false);
+	expect(mine().summaryFailed).toBe(true);
+	const retry = mine().load();
+	expect(mine().summaryFailed).toBe(false);
+	const like = mine().setFavorite(true);
+	pending.resolve(summary(favorite));
+	await Promise.all([retry, like]);
+	expect(mine().favorite).toBe(favorite);
+	expect(mine().likes).toBe(3);
+	expect(handle).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])(
+	'keeps the original intent (%s) if the summary changed while stale',
+	async (wanted) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		handle
+			.mockResolvedValueOnce(summary(wanted ? undefined : favorite))
+			.mockResolvedValueOnce(summary(wanted ? favorite : undefined));
+		await mine().load();
+		expect(!mine().favorite).toBe(wanted);
+		vi.setSystemTime(Date.now() + 121_000);
+		await mine().setFavorite(wanted);
+		expect(!!mine().favorite).toBe(wanted);
+		expect(mine().likes).toBe(3);
+		expect(handle).toHaveBeenCalledTimes(2);
+	}
+);
+
+const row = (key: string, did = other) => ({
+	uri: `at://${did}/social.grain.comment/${key}`,
+	author: { did },
+	text: key,
+	createdAt: '2026-01-01T00:00:00Z'
+});
+const profiles = () => json({ profiles: [{ did: other, handle: 'other.test' }, session.profile] });
+const texts = () => mine().rows.map((r) => r.text);
+
+it('revalidates only stale opens, replaces deleted and muted comments, and restarts pagination', async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	handle
+		.mockResolvedValueOnce(summary())
+		.mockResolvedValueOnce(json({ comments: [row('deleted'), row('muted')], cursor: 'old' }))
+		.mockResolvedValueOnce(profiles())
+		.mockResolvedValueOnce(json({ comments: [row('later')] }))
+		.mockResolvedValueOnce(profiles());
+	await mine().comments();
+	await mine().comments(true);
+	await mine().comments();
+	expect(texts()).toEqual(['deleted', 'muted', 'later']);
+	expect(handle).toHaveBeenCalledTimes(5);
+	vi.setSystemTime(Date.now() + 31_000);
+	handle.mockResolvedValueOnce(denied());
+	await mine().comments();
+	expect(mine().refreshFailed).toBe(true);
+	expect(await mine().comment('not posted')).toBe(false);
+	handle
+		.mockResolvedValueOnce(
+			json({ comments: [{ ...row('muted'), muted: true }, row('new')], cursor: 'fresh' })
+		)
+		.mockResolvedValueOnce(profiles())
+		.mockResolvedValueOnce(json({ comments: [row('next')] }))
+		.mockResolvedValueOnce(profiles());
+	await mine().comments();
+	expect(mine().refreshFailed).toBe(false);
+	expect(texts()).toEqual(['new']);
+	expect(handle.mock.calls[6][0]).not.toContain('cursor=');
+	await mine().comments(true);
+	expect(handle.mock.calls[8][0]).toContain('cursor=fresh');
+	expect(texts()).toEqual(['new', 'next']);
+});
+
+it('protects in-flight and unindexed comments, then follows server visibility without duplicates', async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	const write = Promise.withResolvers<Response>();
+	handle
+		.mockResolvedValueOnce(summary())
+		.mockResolvedValueOnce(json({ comments: [], totalCount: 0 }))
+		.mockReturnValueOnce(write.promise);
+	await mine().comments();
+	const posting = mine().comment('local');
+	vi.setSystemTime(Date.now() + 31_000);
+	await mine().comments();
+	expect(handle).toHaveBeenCalledTimes(3);
+	write.resolve(json({ uri: row('local', me).uri }));
+	await posting;
+	handle.mockResolvedValueOnce(json({ comments: [], totalCount: 0 }));
+	await mine().comments();
+	expect(texts()).toEqual(['local']);
+	expect(mine().count).toBe(1);
+	vi.setSystemTime(Date.now() + 31_000);
+	handle
+		.mockResolvedValueOnce(json({ comments: [row('local', me)], totalCount: 1 }))
+		.mockResolvedValueOnce(profiles());
+	await mine().comments();
+	expect(texts()).toEqual(['local']);
+	expect(mine().count).toBe(1);
+	vi.setSystemTime(Date.now() + 31_000);
+	handle.mockResolvedValueOnce(json({ comments: [], totalCount: 0 }));
+	await mine().comments();
+	expect(texts()).toEqual([]);
 });
 
 it('respects the lexicon grapheme and UTF-8 byte limits', () => {
