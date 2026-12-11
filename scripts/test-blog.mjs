@@ -1918,9 +1918,10 @@ test('a profile link is a card only for an account a list would show; no picture
 			assert.equal(await fine.getByRole('link').getAttribute('href'), '/profile/pfine.test');
 			for (let tries = 0; tries < 30 && !asked(state, pFine).length; tries++)
 				await page.waitForTimeout(100);
+			// UserAvatar requests the small CDN rendition, not the full-size profile image.
 			assert.ok(
-				asked(state, pFine).some((path) => path.includes('/avatar/')),
-				'no avatar'
+				asked(state, pFine).includes(`/img/avatar_thumbnail/plain/${pFine.did}/avatar@jpeg`),
+				`missing avatar thumbnail: ${asked(state, pFine)}`
 			);
 			// Every lookup has been answered by now.
 			for (const who of [...shut, pNoauth])

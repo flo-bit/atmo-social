@@ -348,7 +348,9 @@
 	);
 	// Whose profile is open, for their rpg.actor character to join the reader's.
 	let visitor = $derived.by(() => {
-		const actor = /^\/profile\/([^/]+)/.exec(path)?.[1];
+		// Only the profile itself. Nested pages like the blog reader must check moderation
+		// before anything contacts the author's server, including a sprite lookup.
+		const actor = /^\/profile\/([^/]+)\/?$/.exec(path)?.[1];
 		if (!settings.rpgVisitor || !actor) return undefined;
 		const name = decodeURIComponent(actor);
 		return name === session.did || name === session.profile?.handle ? undefined : name;
