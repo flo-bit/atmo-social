@@ -61,7 +61,7 @@ export const MIN_GAP = 1000;
 /** How long one request to foryou.club may take once it is sent. */
 export const REQUEST_TIMEOUT = 3000;
 let rateLimitedUntil = 0;
-/** When the next request may start; each one claims its slot before it waits. */
+/** Only a request actually sent advances the clock. Cancelled waiters cost no slots. */
 let nextSlot = 0;
 
 export const forYouCooldownUntil = () => rateLimitedUntil;
@@ -70,22 +70,17 @@ export const resetForYouCooldown = () => {
 	nextSlot = 0;
 };
 
-/** Waits for this request's turn, `MIN_GAP` after the one before. */
-function turn(signal?: AbortSignal): Promise<void> {
-	const now = Date.now();
-	const at = Math.max(now, nextSlot);
-	nextSlot = at + MIN_GAP;
-	if (at <= now) return Promise.resolve();
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(resolve, at - now);
-		signal?.addEventListener(
-			'abort',
-			() => {
-				clearTimeout(timer);
-				reject(signal.reason);
-			},
-			{ once: true }
-		);
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', abort);
+			resolve();
+		}, ms);
+		function abort() {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		}
+		signal?.addEventListener('abort', abort, { once: true });
 	});
 }
 
@@ -100,15 +95,23 @@ export async function fetchForYouSkeleton({
 	cursor?: string;
 	signal?: AbortSignal;
 }): Promise<ForYouSkeletonPage> {
+	signal?.throwIfAborted();
 	await waitForAuth();
+	signal?.throwIfAborted();
 	if (!signedIn() || kinds.length === 0 || Date.now() < rateLimitedUntil) {
 		return { feed: [], cursor: undefined };
 	}
 	const nsids = [...new Set(kinds.map((kind) => ATMOSPHERE_COLLECTIONS[kind]))];
 	const viewer = requestAccount();
-	await turn(signal);
+	// Several waiters may wake together. Recheck the clock after each wakeup and
+	// claim the next slot synchronously with dispatch, not while waiting in line.
+	while (Date.now() < nextSlot) {
+		await wait(nextSlot - Date.now(), signal);
+		signal?.throwIfAborted();
+	}
 	if (!signedIn() || requestAccount() !== viewer || Date.now() < rateLimitedUntil)
 		return { feed: [], cursor: undefined };
+	nextSlot = Date.now() + MIN_GAP;
 	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT);
 	let res: { feed?: unknown; cursor?: unknown } | undefined;
 	try {
