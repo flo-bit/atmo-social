@@ -224,6 +224,25 @@ describe('hydrateAtmosphereBatch', () => {
 		expect(items[0]).toMatchObject({ kind: 'blog', rkey: 'doc1', feedContext: 'first' });
 	});
 
+	it('stops before detail reads if the picker changes during the author lookup', async () => {
+		const controller = new AbortController();
+		mockAuthorsOf.mockImplementationOnce(async () => {
+			controller.abort();
+			return new Map([[ALICE, makeProfile(ALICE)]]);
+		});
+		const items = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${ALICE}/site.standard.document/doc1` },
+				{ record: `at://${ALICE}/place.stream.livestream/live1` }
+			],
+			{ kinds: ['blog', 'livestream'], signal: controller.signal }
+		);
+		expect(items).toEqual([]);
+		expect(mockAuthorsOf).toHaveBeenCalledOnce();
+		expect(mockLoadPost).not.toHaveBeenCalled();
+		expect(mockGetLiveStreamsCached).not.toHaveBeenCalled();
+	});
+
 	it('fails closed when authorsOf fails and makes zero third-party requests', async () => {
 		mockAuthorsOf.mockRejectedValueOnce(new Error('AppView down'));
 

@@ -233,6 +233,7 @@ function moderateContent(
 }
 
 export type HydrateOptions = {
+	signal?: AbortSignal;
 	kinds: readonly AtmosphereKind[];
 	moderation?: ModerationOptions;
 	seenUris?: Set<string>;
@@ -252,6 +253,7 @@ export async function hydrateAtmosphereBatch(
 	options: HydrateOptions
 ): Promise<AtmosphereItem[]> {
 	const viewer = session.did;
+	const stale = () => options.signal?.aborted || session.did !== viewer;
 	const allowed = new Set(options.kinds);
 	const seenUris = options.seenUris ?? new Set<string>();
 	const seenLiveStreamers = options.seenLiveStreamers ?? new Set<string>();
@@ -282,7 +284,7 @@ export async function hydrateAtmosphereBatch(
 			feedContext: entry.feedContext
 		});
 	}
-	if (!candidates.length) return [];
+	if (!candidates.length || stale()) return [];
 
 	// 2. Moderation BEFORE any third-party or PDS requests; fail closed on lookup failure.
 	let authors: Map<string, AtmosphereAuthor>;
@@ -292,6 +294,8 @@ export async function hydrateAtmosphereBatch(
 		return [];
 	}
 
+	// A picker change while author moderation was pending must not start detail reads.
+	if (stale()) return [];
 	const moderated: ModeratedCandidate[] = [];
 	for (const candidate of candidates) {
 		const checked = moderateAccount(
@@ -338,13 +342,13 @@ export async function hydrateAtmosphereBatch(
 
 	// 4. Bounded per-item hydration.
 	const hydrated = await inParallel(toHydrate, CONCURRENCY, (candidate) =>
-		session.did !== viewer
+		stale()
 			? Promise.resolve(null)
 			: hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid, authors }).catch(
 					() => null
 				)
 	);
-	if (session.did !== viewer) return [];
+	if (stale()) return [];
 	const latest = options.moderation ?? session.moderation;
 	const items = hydrated.filter((item): item is AtmosphereItem => item !== null);
 	return latest === moderation

@@ -646,19 +646,19 @@ async function open({
 			const who = find(url.searchParams.get('repo'));
 			const collection = url.searchParams.get('collection');
 			state.records.push(`${who?.handle}:list:${collection}`);
-			const record = (rkey, value) => ({
+			const record = (rkey, value, cid = 'bafy') => ({
 				uri: `at://${who.did}/${collection}/${rkey}`,
-				cid: 'bafy',
+				cid,
 				value
 			});
 			if (collection === RECOMMEND)
 				return json(route, {
-					records: state.recommendations.map((entry) => record(entry.rkey, entry.value))
+					records: state.recommendations.map(({ rkey, value, cid }) => record(rkey, value, cid))
 				});
 			if (collection === SUBSCRIPTION) {
 				state.records.push('subscriptions');
 				return json(route, {
-					records: state.subscriptions.map((entry) => record(entry.rkey, entry.value))
+					records: state.subscriptions.map(({ rkey, value, cid }) => record(rkey, value, cid))
 				});
 			}
 			if (collection === 'site.standard.document' && who === buried) {
@@ -792,9 +792,11 @@ async function open({
 		if (nsid === 'com.atproto.repo.deleteRecord') {
 			const input = route.request().postDataJSON();
 			state.deletes.push({ host: url.hostname, ...input });
-			if (input.collection === RECOMMEND)
-				state.recommendations = state.recommendations.filter((entry) => entry.rkey !== input.rkey);
-			else state.subscriptions = state.subscriptions.filter((entry) => entry.rkey !== input.rkey);
+			const records = input.collection === RECOMMEND ? state.recommendations : state.subscriptions;
+			const index = records.findIndex((entry) => entry.rkey === input.rkey);
+			if (input.repo !== alice.did || index < 0 || input.swapRecord !== records[index].cid)
+				return json(route, { error: 'InvalidSwap' }, 400);
+			records.splice(index, 1);
 			return json(route, {});
 		}
 		if (nsid === 'app.bsky.feed.getFeedGenerator')
@@ -805,16 +807,18 @@ async function open({
 			if (input.collection === RECOMMEND) {
 				state.writes.push({ host: url.hostname, ...input });
 				const rkey = `3rec${state.writes.length}`;
-				state.recommendations.push({ rkey, value: input.record });
-				return json(route, { uri: `at://${alice.did}/${RECOMMEND}/${rkey}`, cid: 'bafy' });
+				const cid = `bafy${rkey}`;
+				state.recommendations.push({ rkey, value: input.record, cid });
+				return json(route, { uri: `at://${alice.did}/${RECOMMEND}/${rkey}`, cid });
 			}
 			if (input.collection === SUBSCRIPTION) {
 				state.writes.push({ host: url.hostname, ...input });
 				if (state.failSubscribe)
 					return json(route, { error: 'InternalServerError', message: 'Down' }, 500);
 				const rkey = `3sub${state.writes.length}`;
-				state.subscriptions.unshift({ rkey, value: input.record });
-				return json(route, { uri: `at://${alice.did}/${SUBSCRIPTION}/${rkey}`, cid: 'bafy' });
+				const cid = `bafy${rkey}`;
+				state.subscriptions.unshift({ rkey, value: input.record, cid });
+				return json(route, { uri: `at://${alice.did}/${SUBSCRIPTION}/${rkey}`, cid });
 			}
 			const uri = `at://${alice.did}/${input.collection}/${input.rkey}`;
 			state.writes.push({ host: url.hostname, ...input });
@@ -1770,11 +1774,13 @@ test('blog actions share recommendations and subscriptions between rows and read
 			.waitFor();
 		assert.equal(state.deletes[0].rkey, '3rec1');
 		assert.equal(state.deletes[0].collection, RECOMMEND);
+		assert.equal(state.deletes[0].swapRecord, 'bafy3rec1');
 		await actions.getByRole('button', { name: 'Unsubscribe from publication' }).click();
 		await actions
 			.getByRole('button', { name: 'Subscribe to publication', exact: true, disabled: false })
 			.waitFor();
 		assert.equal(state.deletes[1].collection, SUBSCRIPTION);
+		assert.equal(state.deletes[1].swapRecord, 'bafy3sub2');
 		assert.equal(state.records.filter((key) => key.endsWith(`:list:${RECOMMEND}`)).length, 1);
 		assert.deepEqual(errors, []);
 	} finally {
@@ -1831,7 +1837,8 @@ test('subscribing writes one record to the reader’s account, lasts a reload, a
 		assert.equal(state.deletes.length, 1);
 		assert.equal(state.deletes[0].collection, SUBSCRIPTION);
 		assert.equal(state.deletes[0].repo, alice.did);
-		assert.equal(state.deletes[0].rkey, 'sub1'.replace('sub', '3sub'));
+		assert.equal(state.deletes[0].rkey, '3sub1');
+		assert.equal(state.deletes[0].swapRecord, 'bafy3sub1');
 		assert.deepEqual(state.subscriptions, []);
 		state.failSubscribe = true;
 		await view.getByRole('button', { name: 'Subscribe', exact: true }).click();

@@ -90,6 +90,7 @@ export function atmospherePages(
 			if (!buffer.length) break;
 			const chunk = buffer.splice(0, SLICE_SIZE);
 			const hydrated = await hydrateAtmosphereBatch(chunk, {
+				signal,
 				kinds,
 				seenUris,
 				seenLiveStreamers

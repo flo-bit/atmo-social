@@ -280,6 +280,8 @@ async function open({
 		images: [],
 		writes: [],
 		failNext: null,
+		gallery: { uri: GRAIN_URI, favCount: 2, commentCount: 0 },
+		comments: [],
 		likes: []
 	};
 
@@ -441,8 +443,9 @@ async function open({
 			if (route.request().headers()['atproto-proxy'] !== 'did:web:grain.social#grain_appview')
 				return json(route, { error: 'BadProxy' }, 400);
 			if (url.searchParams.get('uris') === GRAIN_URI)
-				return json(route, { galleries: [{ uri: GRAIN_URI, favCount: 2, commentCount: 0 }] });
-			if (url.searchParams.get('subject') === GRAIN_URI) return json(route, { comments: [] });
+				return json(route, { galleries: [state.gallery] });
+			if (url.searchParams.get('subject') === GRAIN_URI)
+				return json(route, { comments: state.comments });
 			return json(route, { error: 'BadSubject' }, 400);
 		}
 		if (nsid === 'com.atproto.repo.getRecord') {
@@ -571,6 +574,10 @@ async function open({
 				return json(route, { streams: [livestreamView] });
 			if (url.pathname.startsWith('/api/livestream/')) return json(route, livestreamView);
 		}
+		if (nsid === 'com.atproto.repo.deleteRecord') {
+			state.writes.push(route.request().postDataJSON());
+			return json(route, { error: 'UnexpectedDelete' }, 400);
+		}
 		if (nsid === 'com.atproto.repo.putRecord' || nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
 			state.writes.push(input);
@@ -609,6 +616,58 @@ async function open({
 
 	return { browser, page, state, errors };
 }
+
+test('Grain retries the summary without changing a favorite and refreshes a reopened thread', async () => {
+	const { browser, page, state, errors } = await open({ skeleton: [{ record: GRAIN_URI }] });
+	try {
+		state.gallery.viewer = { fav: `at://${alice.did}/social.grain.favorite/existing` };
+		const comment = (text) => ({
+			uri: `at://${friend.did}/social.grain.comment/${text}`,
+			author: friend,
+			text,
+			createdAt: date
+		});
+		state.comments = [comment('Old')];
+		const release = Promise.withResolvers();
+		await page.route(
+			/social\.grain\.gallery\.getGalleries\?/,
+			async (route) => {
+				await release.promise;
+				await route.fulfill({
+					status: 500,
+					json: { error: 'Unavailable' },
+					headers: { 'access-control-allow-origin': '*' }
+				});
+			},
+			{ times: 1 }
+		);
+		await page.goto(`${base}/`);
+		const grain = page.locator('[data-atmosphere-kind="grain"]');
+		await grain.scrollIntoViewIfNeeded();
+		const loading = grain.getByRole('button', { name: 'Loading gallery likes' });
+		await loading.waitFor();
+		assert.ok(await loading.isDisabled());
+		assert.equal(await loading.getAttribute('aria-pressed'), null);
+		release.resolve();
+		await grain.getByRole('button', { name: 'Retry loading gallery likes' }).click();
+		await grain.getByRole('button', { name: 'Like gallery (2)', pressed: true }).waitFor();
+		const comments = grain.getByRole('button', { name: /^Gallery comments/ });
+		await comments.click();
+		const dialog = page.getByRole('dialog', { name: 'Gallery comments' });
+		await dialog.getByText('Old', { exact: true }).waitFor();
+		await page.keyboard.press('Escape');
+		await dialog.waitFor({ state: 'hidden' });
+		state.comments = [comment('New')];
+		await page.clock.setFixedTime(new Date(Date.now() + 31000));
+		await comments.click();
+		await dialog.getByText('New', { exact: true }).waitFor();
+		assert.equal(await dialog.getByText('Old', { exact: true }).count(), 0);
+		assert.deepEqual(state.writes, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
 
 for (const width of [1200, 360]) {
 	test(`Blog and Grain actions stay in For You and share reader state at ${width}px`, async () => {
