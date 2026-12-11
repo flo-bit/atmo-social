@@ -3,6 +3,7 @@
 	import type { AppBskyFeedDefs } from '@atcute/bluesky';
 	import { navigating } from '$app/state';
 	import { resume } from '#lib/state/ui.svelte.js';
+	import { visibleAtmosphereItem } from '#lib/atmosphere/hydrate.js';
 	import type { AtmosphereItem } from '#lib/atmosphere/types.js';
 	import { feedPager, normalizeEntry, rowKey, type FeedItem, type FeedSource } from '#lib/feeds.js';
 	import type { Feedback } from '#lib/feed-feedback.js';
@@ -86,10 +87,9 @@
 		for (const raw of pager.items) {
 			const entry = normalizeEntry(raw);
 			if (entry.kind === 'atmosphere') {
-				const { item } = entry;
-				if (seen.has(item.uri)) continue;
-				const author = profileState(item.author);
-				if (author.muted || author.blocking || author.blockedBy) continue;
+				if (seen.has(entry.item.uri)) continue;
+				const item = visibleAtmosphereItem(entry.item, session.moderation);
+				if (!item) continue;
 				seen.add(item.uri);
 				out.push({ kind: 'atmosphere', key: item.uri, item });
 				continue;
@@ -211,7 +211,10 @@
 <!-- Rows are derived from the pager; the list only drives pagination. -->
 {#each shown as row (row.key)}
 	{#if row.kind === 'atmosphere'}
-		<AtmosphereRow item={row.item} />
+		<!-- A previous Show click must not reveal a new warning. -->
+		{#key row.item.warning}
+			<AtmosphereRow item={row.item} />
+		{/key}
 	{:else if row.parent}
 		<PostItem
 			post={row.parent}
