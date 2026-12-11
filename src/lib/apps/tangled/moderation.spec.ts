@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { parseTangledLink } from '@atmo-dev/kit/tangled-data';
 import { parsePrefs } from '#lib/state/prefs.js';
-import { accountsIn, linkedAccount, tangledForm, withoutPictures } from './moderation.js';
+import {
+	accountsIn,
+	linkedAccount,
+	mayName,
+	sourceOwnerOf,
+	tangledForm,
+	withoutPictures,
+	withoutSourceName
+} from './moderation.js';
 
 const viewer = 'did:plc:viewerviewerviewerviewer';
 const owner = 'did:plc:ownerownerownerownerowne';
@@ -98,11 +106,14 @@ describe('tangledForm', () => {
 		expect(tangledForm([looked(noauth)], signedOut, false)).toBe('link');
 	});
 
-	it('has no pictures when an account’s media or the sharing post’s is covered', () => {
+	it('has no pictures when the sharing post’s media is covered', () => {
 		expect(tangledForm([looked(account(owner))], signedIn, true)).toBe('plain');
+	});
+
+	it('is the link for an account the reader is warned about: a card has no place for that', () => {
 		expect(
 			tangledForm([looked(account(owner, { labels: [label(owner, '!warn')] }))], signedIn, false)
-		).toBe('plain');
+		).toBe('link');
 	});
 });
 
@@ -123,5 +134,46 @@ describe('withoutPictures', () => {
 			topics: ['git']
 		});
 		expect(repo.owner.avatar).toBeDefined();
+	});
+});
+
+describe('a fork’s source', () => {
+	const source = {
+		kind: 'tangled',
+		did: 'did:plc:sourcerepo',
+		name: 'jacquard',
+		owner: { did: writer, handle: 'writer.test' },
+		url: 'https://tangled.org/writer.test/jacquard'
+	};
+	const fork = {
+		did: 'did:plc:fork',
+		name: 'jacquard-fork',
+		owner: { did: owner },
+		url: '',
+		source
+	};
+
+	it('names its owner, and loses that name for an account that may not be shown', () => {
+		expect(sourceOwnerOf(fork as any)).toBe(writer);
+		expect(
+			sourceOwnerOf({ ...fork, source: { kind: 'external', url: 'https://x.test' } } as any)
+		).toBe(undefined);
+		expect(withoutSourceName(fork as any)).toEqual({
+			...fork,
+			source: { kind: 'tangled', did: 'did:plc:sourcerepo' }
+		});
+		expect(withoutSourceName({ ...fork, source: undefined } as any).source).toBeUndefined();
+	});
+
+	it('is named for accounts the reader may see, once known', () => {
+		const ask = (author: unknown) => mayName({ author: author as any, did: writer }, signedIn);
+		expect(ask(account(writer))).toBe(true);
+		expect(ask(undefined)).toBeUndefined();
+		expect(ask(account(writer, { viewer: { blocking: 'at://x/app.bsky.graph.block/1' } }))).toBe(
+			false
+		);
+		expect(ask(account(writer, { viewer: { muted: true } }))).toBe(false);
+		expect(ask(null)).toBe(false);
+		expect(ask(false)).toBe(false);
 	});
 });

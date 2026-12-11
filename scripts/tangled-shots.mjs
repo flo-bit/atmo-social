@@ -267,7 +267,7 @@ try {
 
 			await page.goto(`${base}/profile/${actor}`);
 			await openTangled(page);
-			for (const tab of ['Repos', 'Activity', 'Strings'])
+			for (const tab of ['Repos', 'Activity', 'Snippets'])
 				await tabShot(page, tab, join(dir, `profile-${tab.toLowerCase()}-${size}-${scheme}.png`));
 
 			await page.goto(`${base}/settings/apps`);

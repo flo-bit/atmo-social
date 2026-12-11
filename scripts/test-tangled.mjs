@@ -42,6 +42,12 @@ const broken = person('broken');
 const profileonly = person('profileonly');
 /** Keeps their records on a server of their own. */
 const selfhosted = person('selfhosted');
+/** Labelled by a labeler, which the reader's settings let through: Kit shows nothing of theirs. */
+const labelled = person('labelled');
+/** Labelled with a warning. */
+const warned = person('warned');
+/** Has snippets and no repository. */
+const snippetonly = person('snippetonly');
 const people = [
 	alice,
 	poster,
@@ -54,10 +60,17 @@ const people = [
 	empty,
 	broken,
 	profileonly,
-	selfhosted
+	selfhosted,
+	labelled,
+	warned,
+	snippetonly
 ];
 const label = (who, val) => ({ src: LABELER, uri: who.did, val, cts: date });
-const labels = { [hidden.did]: [label(hidden, '!hide')] };
+const labels = {
+	[hidden.did]: [label(hidden, '!hide')],
+	[labelled.did]: [label(labelled, 'rude')],
+	[warned.did]: [label(warned, '!warn')]
+};
 const viewers = {
 	[blocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` },
 	[muted.did]: { muted: true },
@@ -78,7 +91,8 @@ const profileOf = (id, signedIn) => {
 const collections = (who) => {
 	if (who === profileonly)
 		return ['app.bsky.feed.post', 'org.tangled.actor.profile', 'community.lexicon.calendar.event'];
-	if ([owner, empty, broken, hidden].includes(who))
+	if (who === snippetonly) return ['app.bsky.feed.post', 'org.tangled.snippet.string'];
+	if ([owner, empty, broken, hidden, labelled].includes(who))
 		return ['app.bsky.feed.post', 'org.tangled.repo.declaration', 'sh.tangled.repo'];
 	return ['app.bsky.feed.post'];
 };
@@ -86,13 +100,16 @@ const collections = (who) => {
 // Tangled.
 const repoDid = (who, name) => `${who.did}${name.replace(/\W/g, '')}`;
 const repoUri = (who, name) => `at://${repoDid(who, name)}/org.tangled.repo.manifest/self`;
+/** Forks, by name, and the repository each came from. */
+const forks = { fork: () => [blocked, 'core'], forked: () => [writer, 'jacquard'] };
 const repoItem = (who, name) => ({
 	uri: repoUri(who, name),
 	value: {
 		$type: 'org.tangled.repo.manifest',
 		declaration: { name, owner: who.did },
 		description: `${name}, by ${who.displayName}`,
-		createdAt: date
+		createdAt: date,
+		...(forks[name] ? { source: { did: repoDid(...forks[name]()) } } : {})
 	},
 	knot: KNOT,
 	defaultBranch: 'main'
@@ -107,20 +124,28 @@ const repoView = (who, name) => ({
 	openPullCount: 1,
 	primaryLanguage: 'Rust'
 });
+const view = (who, name) => ({
+	'org.tangled.repo.manifest:.': { 'org.tangled.repo.defs#repoViewBasic': repoView(who, name) }
+});
+/** What Tangled adds to repositories: their own view, and the view of what a fork came from. */
 const enriched = (pairs) =>
 	Object.fromEntries(
-		pairs.map(([who, name]) => [
-			repoUri(who, name),
-			{
-				'org.tangled.repo.manifest:.': {
-					'org.tangled.repo.defs#repoViewBasic': repoView(who, name)
-				}
-			}
+		pairs.flatMap(([who, name]) => [
+			[repoUri(who, name), view(who, name)],
+			...(forks[name] ? [[repoDid(...forks[name]()), view(...forks[name]())]] : [])
 		])
 	);
 /** Every account's repositories, by name. */
 const repos = {
-	[owner.did]: ['core', 'starred', ...Array.from({ length: 23 }, (_, i) => `repo${i + 1}`)],
+	[owner.did]: [
+		'core',
+		'starred',
+		'fork',
+		'forked',
+		...Array.from({ length: 23 }, (_, i) => `repo${i + 1}`)
+	],
+	[labelled.did]: ['core'],
+	[warned.did]: ['core'],
 	[blocked.did]: ['core'],
 	[muted.did]: ['core'],
 	[hidden.did]: ['core'],
@@ -136,6 +161,7 @@ const FILE = 'line one\nline two\nline three\nline four\n';
 const SNIPPET = "console.log('hello from a snippet');\n";
 const snippets = {
 	[owner.did]: ['3kowna'],
+	[snippetonly.did]: ['3konly'],
 	[muted.did]: ['3kmuta'],
 	[selfhosted.did]: ['3kselfa']
 };
@@ -197,6 +223,7 @@ const threads = {
 		link('muted.test/core'),
 		link('strings/muted.test/3kmuta'),
 		link('hidden.test/core'),
+		link('warned.test/core'),
 		link('owner.test/core/issues/3'),
 		link('owner.test/core')
 	],
@@ -207,6 +234,7 @@ const threads = {
 		link('owner.test/core')
 	],
 	covered: [link('owner.test/core')],
+	forks: [link('owner.test/fork'), link('owner.test/forked')],
 	elsewhere: [link('strings/selfhosted.test/3kselfa')]
 };
 const postView = (rkey, index, uri, root, labelled = []) => ({
@@ -587,12 +615,20 @@ test('signed in, Star writes a star to the account’s repository and takes it b
 	}
 });
 
-test('blocked, muted and hidden accounts’ links stay links, and Tangled is asked nothing of them', async () => {
+test('blocked, muted, hidden and warned accounts’ links stay links, and Tangled is asked nothing of them', async () => {
 	const { browser, page, state, errors } = await open({ signedIn: true });
 	try {
 		await page.goto(`${base}/profile/poster.test/post/moderated`);
-		assert.deepEqual(await settled(page, 6), ['link', 'link', 'link', 'link', 'link', 'card']);
-		assert.deepEqual(about(state, blocked, muted, hidden), []);
+		assert.deepEqual(await settled(page, 7), [
+			'link',
+			'link',
+			'link',
+			'link',
+			'link',
+			'link',
+			'card'
+		]);
+		assert.deepEqual(about(state, blocked, muted, hidden, warned), []);
 		// The issue was read, as its repository's owner may be shown; its muted author keeps it a link.
 		assert.equal(await page.getByText('An issue by a muted account').count(), 0);
 		// The ordinary link card stays.
@@ -645,7 +681,29 @@ test('a link Tangled cannot read, or that names nothing, stays a link', async ()
 	}
 });
 
-test('a profile’s Tangled section: repositories page by page, activity and strings', async () => {
+test('a fork names the account it came from only when the reader may see it', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		// In posts: the card stays, without the name of a blocked account's repository.
+		await page.goto(`${base}/profile/poster.test/post/forks`);
+		assert.deepEqual(await settled(page, 2), ['card', 'card']);
+		await frame(page, 0).getByText('Forked from another repository').waitFor();
+		await frame(page, 1).getByText('Forked from writer.test/jacquard').waitFor();
+		assert.equal(await page.getByText('blocked.test/core').count(), 0);
+
+		// On the owner's profile the same.
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByText('Forked from writer.test/jacquard').waitFor();
+		await page.getByText('Forked from another repository').waitFor();
+		assert.equal(await page.getByText('Forked from blocked.test/core').count(), 0);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a profile’s Tangled section: repositories page by page, activity and snippets', async () => {
 	const { browser, page, state, errors } = await open({ hold: true });
 	try {
 		await page.goto(`${base}/profile/owner.test`);
@@ -655,7 +713,7 @@ test('a profile’s Tangled section: repositories page by page, activity and str
 		// The second page comes as the list nears its end.
 		await page.getByText('repo23, by Owner').scrollIntoViewIfNeeded();
 		await page.getByText('repo23, by Owner').waitFor();
-		assert.equal(await page.locator('main li article').count(), 25);
+		assert.equal(await page.locator('main li article').count(), 27);
 		// On one account's own list, its picture is not repeated, and signed out there is no star.
 		assert.equal(await page.locator('main li article img').count(), 0);
 		assert.equal(await page.getByRole('button', { name: /^Star/ }).count(), 0);
@@ -666,7 +724,7 @@ test('a profile’s Tangled section: repositories page by page, activity and str
 		await page.getByText('12 commits').first().waitFor();
 		await page.getByRole('link', { name: 'repo1' }).waitFor();
 
-		await page.getByRole('tab', { name: 'Strings' }).click();
+		await page.getByRole('tab', { name: 'Snippets' }).click();
 		await page.getByText("console.log('hello from a snippet');").waitFor();
 		await page.getByRole('link', { name: /Says hello/ }).waitFor();
 		assert.equal(
@@ -691,8 +749,8 @@ test('the section is only for accounts with repositories or snippets; empty and 
 		await page.getByText('No repositories').waitFor();
 		await page.getByRole('tab', { name: 'Activity' }).click();
 		await page.getByText('No activity in the last six months').waitFor();
-		await page.getByRole('tab', { name: 'Strings' }).click();
-		await page.getByText('No strings').waitFor();
+		await page.getByRole('tab', { name: 'Snippets' }).click();
+		await page.getByText('No snippets').waitFor();
 
 		await page.goto(`${base}/profile/broken.test`);
 		await page.getByRole('radio', { name: 'Tangled' }).click();
@@ -704,7 +762,19 @@ test('the section is only for accounts with repositories or snippets; empty and 
 		await page.goto(`${base}/profile/hidden.test`);
 		await page.getByRole('radio', { name: 'Tangled' }).click();
 		await page.locator('[data-tangled-gate="hidden"]').waitFor();
-		assert.deepEqual(about(state, hidden), []);
+		// Labelled, which the reader lets through but Kit does not: one notice, not empty tabs.
+		await page.goto(`${base}/profile/labelled.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.locator('[data-tangled-gate="labelled"]').waitFor();
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.locator('[data-tangled-gate="labelled"]').waitFor();
+		assert.deepEqual(about(state, hidden, labelled), []);
+
+		// Snippets and no repository: the section opens on Snippets.
+		await page.goto(`${base}/profile/snippetonly.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByRole('tab', { name: 'Snippets', selected: true }).waitFor();
+		await page.getByText("console.log('hello from a snippet');").waitFor();
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

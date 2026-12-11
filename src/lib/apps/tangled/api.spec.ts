@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readStrings } from './api.js';
+import { firstSection, readSnippets } from './api.js';
 
 const did = 'did:plc:257wekqxg4hyapkq6k47igmp';
 const listed = (rkey: string, value: Record<string, unknown>, who = did) => ({
@@ -8,7 +8,7 @@ const listed = (rkey: string, value: Record<string, unknown>, who = did) => ({
 	value: { $type: 'org.tangled.snippet.string', ...value }
 });
 
-describe('readStrings', () => {
+describe('readSnippets', () => {
 	it('reads Tangled’s list of an account’s snippets, in its order', () => {
 		const body = {
 			items: [
@@ -24,7 +24,7 @@ describe('readStrings', () => {
 			],
 			cursor: '000653f8cb5b0a400000c874'
 		};
-		expect(readStrings(body, did, 'flo-bit.dev')).toEqual({
+		expect(readSnippets(body, did, 'flo-bit.dev')).toEqual({
 			items: [
 				{
 					uri: `at://${did}/org.tangled.snippet.string/3mtk3ro2mpm22`,
@@ -47,7 +47,7 @@ describe('readStrings', () => {
 	});
 
 	it('links by DID without a handle, and ends without a cursor', () => {
-		const page = readStrings({ items: [listed('3abc', { snippet: {} })] }, did);
+		const page = readSnippets({ items: [listed('3abc', { snippet: {} })] }, did);
 		expect(page.items[0]).toMatchObject({
 			name: 'snippet',
 			url: `https://tangled.org/strings/${did}/3abc`
@@ -65,8 +65,23 @@ describe('readStrings', () => {
 				listed('3def', { snippet: { name: 'b.ts' } })
 			]
 		};
-		expect(readStrings(body, did).items.map((item) => item.name)).toEqual(['b.ts']);
-		expect(readStrings(null, did)).toEqual({ items: [] });
-		expect(readStrings({ items: 'nope' }, did)).toEqual({ items: [] });
+		expect(readSnippets(body, did).items.map((item) => item.name)).toEqual(['b.ts']);
+		expect(readSnippets(null, did)).toEqual({ items: [] });
+		expect(readSnippets({ items: 'nope' }, did)).toEqual({ items: [] });
+	});
+
+	it('lists a snippet once, however often Tangled does', () => {
+		const twice = listed('3abc', { snippet: { name: 'a.ts' } });
+		const page = readSnippets({ items: [twice, listed('3def', {}), twice] }, did);
+		expect(page.items.map((item) => item.rkey)).toEqual(['3abc', '3def']);
+	});
+});
+
+describe('firstSection', () => {
+	it('opens on Snippets only for an account without repositories', () => {
+		expect(firstSection(['org.tangled.snippet.string'])).toBe('snippets');
+		expect(firstSection(['sh.tangled.string', 'org.tangled.actor.profile'])).toBe('snippets');
+		expect(firstSection(['sh.tangled.repo', 'sh.tangled.string'])).toBeUndefined();
+		expect(firstSection(['org.tangled.repo.declaration'])).toBeUndefined();
 	});
 });

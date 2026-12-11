@@ -81,7 +81,9 @@
 		app ? app.profile!.sections.map(({ id, label }) => ({ value: id, label })) : posts
 	);
 	let key = $derived(app ? `${tabKey}:${app.id}` : tabKey);
-	let tab = $derived(profileTabs.get(key) ?? tabs[0].value);
+	let tab = $derived(
+		profileTabs.get(key) ?? app?.profile!.first?.(collections?.data ?? []) ?? tabs[0].value
+	);
 
 	const filters: Record<string, string> = {
 		posts: 'posts_and_author_threads',

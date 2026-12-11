@@ -29,6 +29,8 @@ export type AtmoApp = {
 		/** Record collections; the app is offered on profiles of accounts that have any. */
 		collections: string[];
 		sections: { id: string; label: string }[];
+		/** The section an account opens on, by its collections, when not the first. */
+		first?: (collections: readonly string[]) => string | undefined;
 		load: () => Promise<{ default: Component<ProfileSectionProps> }>;
 	};
 };

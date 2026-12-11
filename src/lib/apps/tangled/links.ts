@@ -5,7 +5,7 @@ import {
 	type TangledLinkEmbedRef
 } from '@atmo-dev/kit/tangled';
 import { session } from '#lib/state/session.svelte.js';
-import { starWriter } from './write.js';
+import { writerFor } from './write.js';
 
 /**
  * Who is signed in, as the cards read it. Kit hands this object to every card it matches, and
@@ -14,7 +14,7 @@ import { starWriter } from './write.js';
  */
 export const tangledOptions: TangledLinkEmbedOptions = {
 	get write() {
-		return session.did ? starWriter : undefined;
+		return session.did ? writerFor(session.did) : undefined;
 	},
 	get viewer() {
 		return session.did ?? undefined;
@@ -24,28 +24,20 @@ export const tangledOptions: TangledLinkEmbedOptions = {
 /**
  * Kit's Tangled embeds (`tangledLinkEmbeds`): repositories, issues, pull requests, commits,
  * lines of a file and snippets. Each is put inside the app's frame (`TangledLink.svelte`),
- * which applies the reader's moderation and reads what the card shows only then. One `load`
- * per kind, so that each of Kit's components is loaded once, with the first such link.
+ * which applies the reader's moderation and reads what the card shows only then: without Kit's
+ * `data`, nothing is read ahead of it. One `load` per kind, so that Kit keeps each card once.
  */
 export const tangledEmbeds: LinkEmbedDefinition<TangledLinkEmbedRef>[] = tangledLinkEmbeds(
 	tangledOptions
-).map(({ id, label, match, load: card }) => {
-	let loading: ReturnType<LinkEmbedDefinition['load']> | undefined;
-	const load = () =>
-		(loading ??= Promise.all([import('./TangledLink.svelte'), card()]).then(
-			([frame, kit]) => {
-				frame.cards[id] = { Card: kit.default, label };
-				return frame;
-			},
-			// A chunk that did not arrive is asked for again by the next card.
-			(error) => {
-				loading = undefined;
-				throw error;
-			}
-		));
-	// Without Kit's `data`: nothing is read ahead of the frame's moderation.
-	return { id, label, match, load };
-});
+).map((embed) => ({
+	...embed,
+	data: undefined,
+	load: () =>
+		Promise.all([import('./TangledLink.svelte'), embed.load()]).then(([frame, kit]) => {
+			frame.cards[embed.id] = { Card: kit.default, label: embed.label };
+			return frame;
+		})
+}));
 
 const READS = new Set(['tangled-commit', 'tangled-file', 'tangled-snippet']);
 /**

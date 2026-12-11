@@ -11,7 +11,7 @@ const { tangled } = await import('./index.js');
 const { linkEmbeds, optionalApps } = await import('../index.js');
 const { appLinkEmbeds } = await import('#lib/embeds/index.js');
 const { appsWithRecords } = await import('../enabled.js');
-const { starWriter } = await import('./write.js');
+const { writerFor } = await import('./write.js');
 const { loadInChatOnClick } = await import('./links.js');
 
 const viewer = 'did:plc:viewerviewerviewerviewer';
@@ -25,8 +25,11 @@ describe('the Tangled app', () => {
 		expect(tangled.profile?.sections.map((section) => section.id)).toEqual([
 			'repos',
 			'activity',
-			'strings'
+			'snippets'
 		]);
+		// An account with snippets and no repository opens on them.
+		expect(tangled.profile?.first?.(['sh.tangled.string'])).toBe('snippets');
+		expect(tangled.profile?.first?.(['sh.tangled.repo', 'sh.tangled.string'])).toBeUndefined();
 		for (const collection of [
 			'org.tangled.repo.declaration',
 			'sh.tangled.repo',
@@ -94,10 +97,14 @@ describe('the Tangled app', () => {
 		expect(ref.options.viewer).toBeUndefined();
 		session.did = viewer;
 		// The ref a card was given earlier sees it too: nothing has to be made anew.
-		expect(ref.options.write).toBe(starWriter);
+		expect(ref.options.write).toBe(writerFor(viewer));
 		expect(ref.options.viewer).toBe(viewer);
+		// The same writer on every read, and another account's after a switch.
+		expect(ref.options.write).toBe(ref.options.write);
 		session.did = 'did:plc:otherotherotherotherothe';
 		expect(ref.options.viewer).toBe('did:plc:otherotherotherotherothe');
+		expect(ref.options.write).toBe(writerFor('did:plc:otherotherotherotherothe'));
+		expect(ref.options.write).not.toBe(writerFor(viewer));
 		session.did = null;
 		expect(ref.options.write).toBeUndefined();
 	});

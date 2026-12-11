@@ -6,11 +6,14 @@ vi.mock('#lib/state/session.svelte.js', () => ({ session }));
 const actions = vi.hoisted(() => ({ createRecord: vi.fn(), deleteRecord: vi.fn() }));
 vi.mock('#lib/actions.js', () => actions);
 
-const { starWriter } = await import('./write.js');
+const { writerFor } = await import('./write.js');
 
 const viewer = 'did:plc:viewerviewerviewerviewer';
 const repo = 'did:plc:repo2repo2repo2repo2repo';
+const other = 'did:plc:otherotherotherotherothe';
 const star = `at://${viewer}/org.tangled.feed.star/3kstar`;
+/** The writer the cards are given while `viewer` is signed in. */
+const starWriter = writerFor(viewer);
 
 beforeEach(() => {
 	session.did = viewer;
@@ -18,7 +21,7 @@ beforeEach(() => {
 	actions.deleteRecord.mockReset().mockResolvedValue(undefined);
 });
 
-describe('starWriter', () => {
+describe('writerFor', () => {
 	it('stars a repository in the signed-in account’s repository', async () => {
 		await expect(starRepo(starWriter, repo)).resolves.toBe(star);
 		expect(actions.createRecord).toHaveBeenCalledOnce();
@@ -53,10 +56,29 @@ describe('starWriter', () => {
 	});
 
 	it('takes back no other account’s star, also after a switch of account', async () => {
-		session.did = 'did:plc:otherotherotherotherothe';
-		await expect(starWriter.delete(star)).rejects.toThrow('Not allowed');
+		await expect(starWriter.delete(`at://${other}/org.tangled.feed.star/3kstar`)).rejects.toThrow(
+			'Not allowed'
+		);
 		await expect(starWriter.delete('not a uri')).rejects.toThrow('Not allowed');
+		session.did = other;
+		await expect(starWriter.delete(star)).rejects.toThrow('Not allowed');
+		await expect(writerFor(other).delete(star)).rejects.toThrow('Not allowed');
 		expect(actions.deleteRecord).not.toHaveBeenCalled();
+	});
+
+	it('stars nothing in an account switched to while the star was asked for', async () => {
+		// Kit looks the earlier star up first, and only then writes with the writer it was given.
+		const write = writerFor(viewer);
+		session.did = other;
+		await expect(starRepo(write, repo)).rejects.toThrow('Not allowed');
+		expect(actions.createRecord).not.toHaveBeenCalled();
+		// The account switched to has a writer of its own.
+		await expect(starRepo(writerFor(other), repo)).resolves.toBe(star);
+	});
+
+	it('is the same writer for the same account', () => {
+		expect(writerFor(viewer)).toBe(starWriter);
+		expect(writerFor(other)).not.toBe(starWriter);
 	});
 
 	it('rejects when the write fails, so the button takes the star back', async () => {

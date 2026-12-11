@@ -20,11 +20,19 @@
 	import { whenNear } from '#lib/util/near.js';
 	import { authorOf, authorQuery } from '../blog/author.js';
 	import { getExternal } from '../external.js';
-	import { accountsIn, linkedAccount, tangledForm, withoutPictures } from './moderation.js';
+	import {
+		accountsIn,
+		linkedAccount,
+		mayName,
+		sourceOwnerOf,
+		tangledForm,
+		withoutPictures,
+		withoutSourceName
+	} from './moderation.js';
 
 	// Kit's card for a Tangled link in the app's frame: the link as written until the accounts
-	// it shows are known, and for good when one of them is hidden, blocked, muted or cannot be
-	// looked up; without pictures when their media or the sharing post's is covered.
+	// it shows are known, and for good when one of them is hidden, blocked, muted, warned about
+	// or cannot be looked up; without pictures when the sharing post's media is covered.
 	let props: TangledLinkProps = $props();
 	const external = getExternal();
 
@@ -67,21 +75,34 @@
 	let named = $derived(lookup?.data?.did);
 	let others = $derived(found ? accountsIn(found).filter((did) => did !== named) : []);
 	let lookups = $derived(others.map((did) => query(...authorQuery(did))));
+	// A fork names the account it came from: that name is left out, not the card, when the
+	// account may not be shown.
+	let source = $derived(found ? sourceOwnerOf(found) : undefined);
+	let sourceLookup = $derived(source ? query(...authorQuery(source)) : undefined);
+	let nameSource = $derived(
+		sourceLookup && source
+			? mayName({ author: authorOf(sourceLookup), did: source }, session.moderation)
+			: true
+	);
 	let form = $derived(
-		lookup
-			? tangledForm(
-					[
-						{ author: authorOf(lookup) },
-						...lookups.map((other, index) => ({ author: authorOf(other), did: others[index] }))
-					],
-					session.moderation,
-					!!external?.().covered
-				)
-			: 'pending'
+		nameSource === undefined
+			? 'pending'
+			: lookup
+				? tangledForm(
+						[
+							{ author: authorOf(lookup) },
+							...lookups.map((other, index) => ({ author: authorOf(other), did: others[index] }))
+						],
+						session.moderation,
+						!!external?.().covered
+					)
+				: 'pending'
 	);
-	let shown = $derived(
-		found && (form === 'card' ? found : form === 'plain' ? withoutPictures(found) : undefined)
-	);
+	let shown = $derived.by(() => {
+		if (!found || (form !== 'card' && form !== 'plain')) return undefined;
+		const kept = nameSource ? found : withoutSourceName(found);
+		return form === 'plain' ? withoutPictures(kept) : kept;
+	});
 	// For tests: how it shows now.
 	let showing = $derived(
 		shown
