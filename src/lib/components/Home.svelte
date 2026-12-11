@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
-	import { Button, Icon } from '@atmo-dev/kit';
+	import { Button, Icon, IconButton } from '@atmo-dev/kit';
 	import {
 		Blend,
 		ChevronDown,
 		List,
 		ListFilter,
+		RefreshCw,
 		Rss,
 		Settings2,
 		Users
 	} from '@sketchyicons/svelte';
+	import { FOR_YOU_FEED_URI } from '#lib/atmosphere/types.js';
+	import ForYouFilter from './ForYouFilter.svelte';
 	import Menu from '#lib/components/Menu.svelte';
 	import MenuButton from '#lib/components/MenuButton.svelte';
 	import PostFeed from '#lib/components/post/PostFeed.svelte';
@@ -117,22 +120,23 @@
 			});
 	});
 
+	let list = $derived(current && feedPager(current.source));
+	function refresh() {
+		scrollTo({ top: 0 });
+		void list?.refresh();
+	}
+
 	// Choosing Home while already on it reloads the feed being shown.
 	beforeNavigate((navigation) => {
 		if (navigation.type === 'popstate' || !current) return;
 		if (navigation.from?.url.pathname !== '/' || navigation.to?.url.pathname !== '/') return;
-		scrollTo({ top: 0 });
-		void feedPager(current.source).refresh();
+		refresh();
 	});
 </script>
 
 <h1 class="sr-only">Home</h1>
 <!-- Without the feed bar, nothing else keeps the first rows clear of the status bar. -->
-{#if !session.prefsReady || tabs.length < 2}<div
-		class="h-[env(safe-area-inset-top)] {session.prefsReady && session.signedIn
-			? 'max-sm:hidden'
-			: ''}"
-	></div>{/if}
+{#if !session.prefsReady || !current}<div class="h-[env(safe-area-inset-top)]"></div>{/if}
 
 {#if !session.prefsReady}
 	<!-- The account's own feeds are about to arrive; don't flash the defaults. -->
@@ -144,7 +148,7 @@
 		inert={chrome.topHidden}
 		class="sticky top-0 z-30 flex h-[calc(3.5rem+1px+env(safe-area-inset-top))] items-center border-b line page px-2 pt-[env(safe-area-inset-top)] transition-transform duration-200 motion-reduce:transition-none {chrome.topHidden
 			? '-translate-y-full'
-			: ''} {tabs.length > 1 ? '' : 'sm:hidden'}"
+			: ''}"
 	>
 		<MenuButton />
 		<Menu
@@ -174,13 +178,26 @@
 				<Button
 					{...props}
 					variant="ghost"
-					class="gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
+					class="min-w-0 shrink gap-1.5 px-2.5 text-base font-semibold text-base-950 dark:text-base-50"
 				>
-					{current.label}
+					<span class="truncate">{current.label}</span>
 					<Icon img={ChevronDown} size={17} class="muted" />
 				</Button>
 			{/snippet}
 		</Menu>
+		<div class="ml-auto flex shrink-0">
+			{#if session.signedIn && current.value === FOR_YOU_FEED_URI}
+				{#key session.did}<ForYouFilter />{/key}
+			{/if}
+			<IconButton
+				label="Refresh feed"
+				onclick={refresh}
+				disabled={list.loading}
+				aria-busy={list.loading}
+			>
+				<Icon img={RefreshCw} size={18} class={list.loading ? 'motion-safe:animate-spin' : ''} />
+			</IconButton>
+		</div>
 	</div>
 	{#each retained as feed (feed.value)}
 		<div hidden={feed.value !== current.value} data-home-feed={feed.value}>

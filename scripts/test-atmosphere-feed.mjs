@@ -265,6 +265,7 @@ async function open({
 		serviceWorkers: 'block'
 	});
 	const state = {
+		skeleton,
 		skeletonCalls: 0,
 		skeletonRequests: [],
 		profileBatches: [],
@@ -340,7 +341,10 @@ async function open({
 			}
 			// foryou.club that never answers.
 			if (skeletonHang) return;
-			return json(route, typeof skeleton === 'function' ? skeleton(url) : { feed: skeleton });
+			return json(
+				route,
+				typeof state.skeleton === 'function' ? state.skeleton(url) : { feed: state.skeleton }
+			);
 		}
 		if (nsid === 'app.bsky.feed.getFeed') {
 			const start = Number(url.searchParams.get('cursor') ?? 0);
@@ -549,6 +553,76 @@ async function open({
 	return { browser, page, state, errors };
 }
 
+for (const width of [1200, 360]) {
+	test(`Feed controls refresh in place and filter the actual skeleton at ${width}px`, async () => {
+		const { browser, page, state, errors } = await open({ localSettings: { appsOff: ['grain'] } });
+		try {
+			await page.setViewportSize({ width, height: 720 });
+			await page.goto(`${base}/`);
+			const feed = page.locator(`[data-home-feed="${FOR_YOU_URI}"]`);
+			const first = feed.getByText('For You post number 0');
+			await first.waitFor();
+			const button = (name) => page.getByRole('button', { name, exact: true });
+			const filter = button('Filter For You');
+			const picker = page.getByRole('dialog', { name: 'Filter For You' });
+			const blog = picker.getByLabel('Blog posts');
+			await filter.press('Enter');
+			await blog.waitFor();
+			assert.equal(await picker.getByLabel('Photo galleries').count(), 0);
+			const box = await picker.boundingBox();
+			assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 720);
+			await shot(page, `feed-filter-${width}`);
+			await page.keyboard.press('Escape');
+			await picker.waitFor({ state: 'hidden' });
+			await filter.click();
+			await button('None').click();
+			await blog.check();
+			const skeleton = () =>
+				page.waitForRequest((request) =>
+					request.url().includes('club.foryou.feed.getFeedSkeleton')
+				);
+			const subset = skeleton();
+			await button('Apply').click();
+			assert.equal(
+				new URL((await subset).url()).searchParams.get('nsid'),
+				'site.standard.document'
+			);
+			await first.waitFor();
+			await page.reload();
+			await first.waitFor();
+			await filter.click();
+			assert.equal(await blog.isChecked(), true);
+			assert.equal(await picker.getByLabel('Events').isChecked(), false);
+			await button('None').click();
+			const posts = () =>
+				page.waitForRequest(
+					(request) =>
+						new URL(request.url()).searchParams.get('feed') === FOR_YOU_URI &&
+						request.url().includes('app.bsky.feed.getFeed?')
+				);
+			await Promise.all([posts(), button('Apply').click()]);
+			await first.waitFor();
+			assert.equal(await feed.locator('[data-atmosphere-uri]').count(), 0);
+			const calls = state.skeletonCalls;
+			const origin = await page.evaluate(() => performance.timeOrigin);
+			await Promise.all([posts(), button('Refresh feed').click()]);
+			await first.waitFor();
+			assert.equal(await page.evaluate(() => performance.timeOrigin), origin);
+			assert.equal(state.skeletonCalls, calls);
+			await filter.click();
+			await button('All').click();
+			const all = skeleton();
+			await button('Apply').click();
+			const nsids = new URL((await all).url()).searchParams.get('nsid');
+			assert.match(nsids, /community.lexicon.calendar.event/);
+			assert.doesNotMatch(nsids, /social.grain.gallery/);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+}
+
 test('Settings -> Apps toggles Show in For You cleanly without jargon', async () => {
 	const { browser, page, errors } = await open();
 	try {
@@ -714,11 +788,13 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await page.keyboard.press('Enter');
 		await page.waitForURL(new RegExp(`/profile/${writer.handle}/blog/${BLOG_RKEY}`));
 
-		// Returning to Home and doing a warm reload (with cached prefs in IndexedDB) still loads Atmosphere rows.
+		// The original article may already count as seen. Offer an unread one on warm reload.
+		const unread = `at://${writer.did}/site.standard.document/3kfreshhhhhhh`;
+		state.skeleton = [{ record: unread }];
 		await page.goto(`${base}/`);
 		await page.reload();
 		await page.getByText('For You post number 0').waitFor();
-		await page.locator(`article[data-atmosphere-uri="${BLOG_URI}"]`).waitFor({ timeout: 10_000 });
+		await page.locator(`article[data-atmosphere-uri="${unread}"]`).waitFor({ timeout: 10_000 });
 
 		await shot(page, 'foryou-blended');
 		assert.deepEqual(errors, []);
@@ -776,7 +852,13 @@ test('Disabling Show in For You, disabling an app, and Daylight For You behave c
 	try {
 		await daylight.page.goto(`${base}/`);
 		await daylight.page.getByText('For You post number 0').waitFor();
-		await daylight.page.waitForTimeout(400);
+		assert.equal(await daylight.page.getByRole('button', { name: 'Filter For You' }).count(), 0);
+		await Promise.all([
+			daylight.page.waitForRequest(
+				(request) => new URL(request.url()).searchParams.get('feed') === DAYLIGHT_URI
+			),
+			daylight.page.getByRole('button', { name: 'Refresh feed' }).click()
+		]);
 		assert.equal(daylight.state.skeletonCalls, 0);
 		assert.equal(await daylight.page.locator('article[data-atmosphere-uri]').count(), 0);
 		assert.deepEqual(daylight.errors, []);
