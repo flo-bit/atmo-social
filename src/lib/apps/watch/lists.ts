@@ -40,9 +40,26 @@ async function shown(found: Timed[]): Promise<ReviewCardModel[]> {
 /** How many reviews a page takes from its lists, before moderation leaves some out. */
 const PAGE = 20;
 
-type Run = { id: number; merged: Merged<Timed>; pages: Timed[][] };
+/**
+ * A merge and its pages, by number. A page is kept as its read, not its result: a second ask
+ * while it is still loading (Try again after a refresh that failed) waits for the same read,
+ * so one merge never runs two `next()` at once.
+ */
+type Run = { id: number; merged: Merged<Timed>; pages: Map<number, Promise<Timed[]>> };
 /** Merges kept for cursors still in use: the list on screen, and one a refresh may replace. */
 const KEPT = 3;
+
+/** A page of a merge: the read already started for it, or a new one. A read that fails is dropped. */
+function pageOf(run: Run, page: number, size: number): Promise<Timed[]> {
+	let read = run.pages.get(page);
+	if (!read) {
+		const started = run.merged.next(size);
+		started.catch(() => run.pages.get(page) === started && run.pages.delete(page));
+		run.pages.set(page, started);
+		read = started;
+	}
+	return read;
+}
 
 /**
  * A list read through `Merged`, as a Pager. The cursor names the merge and the page
@@ -68,14 +85,14 @@ export function mergedPager(
 				// A merge no longer kept: that list has ended.
 				if (!run || !Number.isInteger(wanted)) return { items: [] };
 				page = wanted;
-			} else run = { id: ++ids, merged: await build(), pages: [] };
-			const found = (run.pages[page] ??= await run.merged.next(size));
+			} else run = { id: ++ids, merged: await build(), pages: new Map() };
+			const found = await pageOf(run, page, size);
 			const items = unique(await show(found), (review) => review.uri);
 			if (!runs.has(run.id)) {
 				runs.set(run.id, run);
 				for (const id of runs.keys()) if (runs.size > KEPT) runs.delete(id);
 			}
-			const more = page + 1 < run.pages.length || !run.merged.done;
+			const more = run.pages.has(page + 1) || !run.merged.done;
 			return { items, cursor: more ? `${run.id}:${page + 1}` : undefined };
 		},
 		(review) => review.uri

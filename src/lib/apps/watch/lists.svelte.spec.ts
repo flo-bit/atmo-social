@@ -19,7 +19,8 @@ vi.mock('../blog/author.js', () => ({
 	}
 }));
 
-const { fewPerPerson, friendsReviews } = await import('./lists.js');
+const { fewPerPerson, friendsReviews, mergedPager } = await import('./lists.js');
+const { Merged } = await import('./api.js');
 
 // Reviews r1 (newest) … r60, and later r0, newer than all of them.
 let newest = 1;
@@ -102,6 +103,51 @@ describe("friends' reviews", () => {
 		lookups.fail = false;
 		await pager.more();
 		expect(names(pager.items)).toEqual(range(1, 40));
+	});
+});
+
+describe('a list read through Merged', () => {
+	it('lets Try again wait for a page still loading, rather than read it a second time', async () => {
+		// One lane of reviews r1 (newest) … r100, 10 a request; requests can be held back.
+		type Item = { review: { uri: string }; at: number };
+		let gate: Promise<void> | undefined;
+		const lane = async (cursor?: string) => {
+			if (gate) await gate;
+			const from = Number(cursor ?? 1);
+			const items = Array.from({ length: 10 }, (_, k) => from + k)
+				.filter((n) => n <= 100)
+				.map((n): Item => ({ review: { uri: `r${n}` }, at: 1_000 - n }));
+			return { items, cursor: from + 10 <= 100 ? String(from + 10) : undefined };
+		};
+		let buildFails = false;
+		const build = async () => {
+			if (buildFails) throw new Error('refresh failed');
+			return new Merged([lane], (item: Item) => item.at);
+		};
+		const pager = mergedPager(build as never, async (found) => found.map((e) => e.review) as never);
+		await pager.more();
+		expect(names(pager.items)).toEqual(range(1, 20));
+
+		// The next page is under way and slow.
+		let open!: () => void;
+		gate = new Promise((resolve) => (open = resolve));
+		const scrolling = pager.more();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// A pull to refresh fails at once, and Try again asks for the same page meanwhile.
+		buildFails = true;
+		await pager.refresh();
+		expect(pager.error).toBe('refresh failed');
+		buildFails = false;
+		const retry = pager.more();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		gate = undefined;
+		open();
+		await Promise.all([scrolling, retry]);
+		// Bounded, so that a list that stops going on fails here rather than hanging.
+		for (let n = 0; n < 10 && !pager.done; n++) await pager.more();
+
+		expect(names(pager.items)).toEqual(range(1, 100));
 	});
 });
 
