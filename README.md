@@ -5,7 +5,8 @@ A social client for the Atmosphere, built with Svelte 5 and
 
 It runs in the browser and talks to Bluesky's AppView and chat service directly. Besides
 posts, chat and notifications, it shows other Atmosphere apps inline: events, blogs,
-Streamplace, Grain galleries, films and shows from atmo.watch, and mini-apps.
+Streamplace, Grain galleries, films and shows from atmo.watch, code from Tangled, and
+mini-apps.
 
 ```sh
 pnpm install
