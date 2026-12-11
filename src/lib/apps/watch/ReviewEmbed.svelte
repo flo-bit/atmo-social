@@ -8,6 +8,8 @@
 	import { getExternal } from '../external.js';
 	import { indexedReview } from './embed.js';
 	import { kitEmbed } from './index.js';
+	import { links } from './links.js';
+	import WatchReview from './WatchReview.svelte';
 	import { actorOf, listable } from './moderation.js';
 
 	// Kit's review card, given the review to show. Nothing is asked for until it comes near the
@@ -16,7 +18,7 @@
 	// moment that changes (a block, a mute), it is the link card too.
 	let props: LinkEmbedProps<ReviewLinkEmbedRef, ReviewCardModel> = $props();
 	const external = getExternal();
-	const card = kitEmbed.load();
+	let card = $derived(kitEmbed.load());
 
 	let seen = $state(false);
 	let covered = $derived(!!external?.().covered);
@@ -49,7 +51,14 @@
 </script>
 
 <div data-watch-review {@attach whenNear(() => (seen = true))}>
-	{#if data}
+	{#if data && session.did && data.text.trim()}
+		<WatchReview
+			review={data}
+			compact
+			links={{ ...links, review: () => props.ref.href }}
+			class="max-w-md rounded-lg border line p-2"
+		/>
+	{:else if data}
 		{#await card}
 			{@render props.fallback()}
 		{:then { default: Card }}

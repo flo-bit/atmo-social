@@ -159,6 +159,7 @@ export async function open({
 	mobile = false,
 	scheme = 'light',
 	index,
+	likes,
 	posts = {},
 	feeds = {},
 	appsOff
@@ -208,6 +209,12 @@ export async function open({
 				})),
 				...(from + 100 < follows.length ? { cursor: String(from + 100) } : {})
 			});
+		}
+		if (likes && nsid.startsWith('com.atproto.repo.')) {
+			const data =
+				request.method() === 'POST' ? request.postDataJSON() : Object.fromEntries(params);
+			if (data.collection === 'social.popfeed.feed.like')
+				return json(route, ...(await likes(nsid, data)));
 		}
 		if (nsid === 'com.atproto.repo.listRecords') return json(route, { records: [] });
 		if (nsid === 'com.atproto.repo.describeRepo')
