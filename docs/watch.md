@@ -4,7 +4,7 @@ Films and shows logged, rated and reviewed on [atmo.watch](https://atmo.watch), 
 records (`social.popfeed.feed.review`, `.list`, `.listItem`). The app is `src/lib/apps/watch/`;
 the cards and helpers are Kit's (`@atmo-dev/kit/watch`, `@atmo-dev/kit/watch-data`).
 
-Everything is read in the browser from atmo.watch's public index
+Public reviews and lists are read in the browser from atmo.watch's public index
 (`https://atmo.watch/xrpc/<method>`, `api.ts`). The index also holds Popfeed's music, book and
 game records, and seasons and episodes; only `movie` and `tv_show` are kept. A title with
 neither a name nor a poster is left out, and so is a review without a title: some of Popfeed's
@@ -77,10 +77,24 @@ says "Network error".
   - A review card looks its author up first, as Blog's cards do (`authorQuery`), so a blocked or
     muted author's review is never asked for, and the link stays a link. A block or mute made
     while the card is on screen turns it back into the link at once.
-- **Changes** happen on atmo.watch: nothing is written from here. Cards lead there (titles,
-  reviews), the reader's own favourites have an Edit link to their atmo.watch profile, and their
-  own empty lists a link to atmo.watch. Reviews show how many likes they have, with nothing to
-  press.
+- **Review likes** (`WatchReview.svelte`, `likes.svelte.ts`): pass an already moderated
+  `ReviewCardModel` as `review` to `WatchReview` on any surface. It supplies Kit's `ReviewCard`
+  with `viewerDid` and `ReviewLikes`; Kit handles optimistic counts, pressed state, rollback,
+  errors and spoiler covers. Signed-in written review embeds use the compact card, with the
+  comments link leading to the original review. Signed out, likes are read-only.
+  - The first written review loads the viewer's `social.popfeed.feed.like` records from their
+    own PDS once per account session (100 per request, ten requests at most). A failed or
+    truncated read, or ambiguous records for a subject, never authorizes a write. No viewer
+    DID or list of viewed reviews goes to atmo.watch for likes.
+  - As in atmo.watch, a like is keyed by a TID and names `subjectUri`, `subjectType: 'review'`
+    and `createdAt`. Copies of a card share writes and successful changes. A retry reuses its
+    TID. Unlike checks the viewer, collection and subject, then uses the record's CID as
+    `swapRecord` so a changed record cannot be removed. No additional OAuth scope is requested.
+    Other clients' changes require a reload; concurrent writes from other sessions can still
+    race. Public counts follow index ingestion and can lag.
+- **Ratings and watchlists** stay on atmo.watch via title links. Kit 0.42.0 provides readers
+  and list helpers, not the log record builders or the list creation and deduplication commands
+  that atmo.watch uses. The reader's own favourites and empty lists also link there.
 
 **What is requested, and from whom.**
 

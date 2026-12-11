@@ -53,6 +53,13 @@ test('signed out, the page lists recent reviews of films and shows by accounts t
 			await page.getByRole('link', { name: 'Movies & TV' }).first().getAttribute('href'),
 			'/watch'
 		);
+		assert.equal(
+			await rows(page)
+				.getByRole('button', { name: /like this review/i })
+				.count(),
+			0
+		);
+		assert.ok(!state.calls.some((call) => call.params.collection === 'social.popfeed.feed.like'));
 		// Nothing of friends without an account.
 		assert.equal(await page.getByText('New from friends').count(), 0);
 		assert.ok(!state.index.some((call) => call.method === 'watch.atmo.review.listActivity'));
@@ -68,6 +75,60 @@ test('signed out, the page lists recent reviews of films and shows by accounts t
 		);
 		assert.deepEqual(errors, []);
 	} finally {
+		await browser.close();
+	}
+});
+
+test('review likes are optimistic, retry the same record after failure and remove only that record', async () => {
+	const requests = [];
+	const hold = Promise.withResolvers();
+	const { browser, page, errors } = await open({
+		likes: async (method, input) => {
+			requests.push({ method, input });
+			if (method.endsWith('listRecords')) return [{ records: [] }];
+			if (requests.length === 2) {
+				await hold.promise;
+				return [{ error: 'Unavailable' }, 503];
+			}
+			return [{ uri: `at://${alice.did}/${input.collection}/${input.rkey}`, cid: 'bafytest' }];
+		}
+	});
+	try {
+		await page.goto(`${base}/watch`);
+		const first = rows(page).first();
+		const like = first.getByRole('button', { name: 'Like this review, 3 likes', exact: true });
+		const unlike = first.getByRole('button', { name: 'Unlike this review, 4 likes' });
+		await like.press('Enter');
+		await unlike.waitFor();
+		assert.equal(await unlike.getAttribute('aria-pressed'), 'true');
+		assert.ok(await unlike.isDisabled());
+		hold.resolve();
+		await first
+			.getByRole('status')
+			.filter({ hasText: /Could not update/ })
+			.waitFor();
+		await like.click();
+		await unlike.click();
+		await like.waitFor();
+		assert.deepEqual(
+			requests.map(({ method }) => method.split('.').at(-1)),
+			['listRecords', 'createRecord', 'createRecord', 'deleteRecord']
+		);
+		const { repo, collection, rkey, record } = requests[2].input;
+		assert.equal(repo, alice.did);
+		assert.equal(collection, 'social.popfeed.feed.like');
+		assert.match(rkey, /^[2-7a-z]{13}$/);
+		assert.equal(requests[1].input.rkey, rkey);
+		assert.deepEqual(record, {
+			$type: collection,
+			subjectType: 'review',
+			subjectUri: `at://${critic.did}/social.popfeed.feed.review/c0`,
+			createdAt: new Date(record.createdAt).toISOString()
+		});
+		assert.deepEqual(requests[3].input, { repo, collection, rkey, swapRecord: 'bafytest' });
+		assert.deepEqual(errors, []);
+	} finally {
+		hold.resolve();
 		await browser.close();
 	}
 });
@@ -161,6 +222,10 @@ test('a profile has the favourite four, and Watched, Reviews and Watchlist, page
 
 		await page.getByRole('tab', { name: 'Reviews' }).click();
 		await page.getByText('Slow, patient and worth every minute.').waitFor();
+		await rows(page)
+			.first()
+			.getByRole('button', { name: /^Like this review/ })
+			.waitFor();
 		assert.equal(await rows(page).count(), 3, 'three written reviews of films and shows');
 		assert.ok(!(await texts(page)).includes('A book, not a film.'));
 
@@ -263,10 +328,11 @@ test('a review link in a post is a review card; by a blocked account it stays a 
 		assert.ok((await card.innerText()).includes('The Long Field'));
 		assert.ok((await card.innerText()).includes('Slow, patient'));
 		assert.equal(
-			await card.getByRole('link').first().getAttribute('href'),
+			await card.getByRole('link', { name: /comments on this review/ }).getAttribute('href'),
 			`https://atmo.watch/profile/${critic.handle}/review/c0`
 		);
 
+		await card.getByRole('button', { name: /^Like this review/ }).waitFor();
 		await page.goto(`${base}/profile/${friend.handle}/post/popfeed`);
 		await page
 			.locator('[data-watch-review] article')
