@@ -20,12 +20,13 @@ vi.mock('#lib/state/account-change.js', () => ({ onAccountChange: vi.fn() }));
 vi.mock('#lib/state/toast.svelte.js', () => ({ toast: vi.fn() }));
 vi.mock('#lib/api.js', async (original) => ({
 	...(await original<typeof import('#lib/api.js')>()),
-	get: vi.fn()
+	get: vi.fn(),
+	post: vi.fn()
 }));
-vi.mock('#lib/actions.js', () => ({ createRecord: vi.fn(), deleteRecord: vi.fn() }));
+vi.mock('#lib/actions.js', () => ({ createRecord: vi.fn() }));
 
-import { createRecord, deleteRecord } from '#lib/actions.js';
-import { get } from '#lib/api.js';
+import { createRecord } from '#lib/actions.js';
+import { ApiError, get, post } from '#lib/api.js';
 import { toast } from '#lib/state/toast.svelte.js';
 import {
 	RECOMMEND_COLLECTION,
@@ -54,16 +55,17 @@ beforeEach(() => {
 	state.did = `did:plc:me${account++}`;
 	state.loginOpen = false;
 	vi.mocked(createRecord).mockResolvedValue({
-		uri: `at://${state.did}/${SUBSCRIPTION_COLLECTION}/3new`
+		uri: `at://${state.did}/${SUBSCRIPTION_COLLECTION}/3new`,
+		cid: 'created-subscription'
 	} as never);
-	vi.mocked(deleteRecord).mockResolvedValue(undefined);
+	vi.mocked(post).mockResolvedValue(undefined as never);
 	serve();
 });
 
 describe('recommendations', () => {
 	const document = 'at://did:plc:writer/site.standard.document/3doc';
 	const uri = (key: string) => `at://${state.did}/${RECOMMEND_COLLECTION}/${key}`;
-	const entry = (key: string) => ({ uri: uri(key), value: { document } });
+	const entry = (key: string) => ({ uri: uri(key), cid: `cid-${key}`, value: { document } });
 
 	it('shares reads and optimistically creates one recommendation, then undoes it', async () => {
 		await Promise.all([recommendations.load(), recommendations.load()]);
@@ -72,7 +74,10 @@ describe('recommendations', () => {
 			'com.atproto.repo.listRecords',
 			expect.objectContaining({ repo: state.did, collection: RECOMMEND_COLLECTION })
 		);
-		vi.mocked(createRecord).mockResolvedValueOnce({ uri: uri('new') } as never);
+		vi.mocked(createRecord).mockResolvedValueOnce({
+			uri: uri('new'),
+			cid: 'created-recommendation'
+		} as never);
 		const saving = recommendations.set(document, true);
 		expect(recommendations.has(document)).toBe(true);
 		await Promise.all([saving, recommendations.set(document, true)]);
@@ -82,7 +87,12 @@ describe('recommendations', () => {
 			createdAt: expect.any(String)
 		});
 		await recommendations.set(document, false);
-		expect(deleteRecord).toHaveBeenCalledWith(uri('new'));
+		expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
+			repo: state.did,
+			collection: RECOMMEND_COLLECTION,
+			rkey: 'new',
+			swapRecord: 'created-recommendation'
+		});
 	});
 
 	it('rolls back a lost reply and reads before retrying instead of duplicating', async () => {
@@ -132,8 +142,126 @@ describe('recommendations', () => {
 		state.did = 'did:plc:other';
 		await recommendations.load();
 		await deleting;
-		expect(deleteRecord).toHaveBeenCalledTimes(1);
+		expect(post).toHaveBeenCalledTimes(1);
 		expect(recommendations.has(document)).toBe(false);
+	});
+});
+
+describe.each([
+	{
+		graph: subscriptions,
+		field: 'publication',
+		collection: SUBSCRIPTION_COLLECTION,
+		subject: publication
+	},
+	{
+		graph: recommendations,
+		field: 'document',
+		collection: RECOMMEND_COLLECTION,
+		subject: 'at://did:plc:writer/site.standard.document/3doc'
+	}
+])('$field conditional undo', ({ graph, field, collection, subject }) => {
+	const moved = `${subject}2`;
+	const record = (key: string, cid?: string, target = subject) => ({
+		uri: `at://${state.did}/${collection}/${key}`,
+		cid,
+		value: { [field]: target }
+	});
+	const params = (rkey: string) => ({ repo: state.did, collection, rkey });
+
+	it('re-lists after a partial conflict and retries only surviving matches with fresh CIDs', async () => {
+		vi.mocked(get).mockResolvedValueOnce({
+			records: [record('first', 'one'), record('changed', 'two'), record('last', 'three')]
+		} as never);
+		await graph.load();
+		vi.mocked(post)
+			.mockResolvedValueOnce(undefined as never)
+			.mockRejectedValueOnce(new ApiError('InvalidSwap', 'Changed', 400));
+		vi.mocked(get).mockResolvedValueOnce({
+			records: [record('changed', 'replacement', moved), record('last', 'updated')]
+		} as never);
+		await graph.set(subject, false);
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(graph.has(subject)).toBe(true);
+		expect(graph.has(moved)).toBe(true);
+		expect(toast).toHaveBeenCalled();
+		await graph.set(subject, false);
+		expect(graph.has(subject)).toBe(false);
+		expect(graph.has(moved)).toBe(true);
+		expect(vi.mocked(post).mock.calls).toEqual([
+			['com.atproto.repo.deleteRecord', { ...params('first'), swapRecord: 'one' }],
+			['com.atproto.repo.deleteRecord', { ...params('changed'), swapRecord: 'two' }],
+			['com.atproto.repo.deleteRecord', { ...params('last'), swapRecord: 'updated' }]
+		]);
+	});
+
+	it('reads a missing CID and deletes only the verified version', async () => {
+		vi.mocked(get)
+			.mockResolvedValueOnce({ records: [record('key')] } as never)
+			.mockResolvedValueOnce(record('key', 'verified') as never);
+		await graph.set(subject, false);
+		expect(get).toHaveBeenLastCalledWith('com.atproto.repo.getRecord', params('key'));
+		expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
+			...params('key'),
+			swapRecord: 'verified'
+		});
+	});
+
+	it('never falls back to an unconditional delete if verification lacks a CID', async () => {
+		vi.mocked(get)
+			.mockResolvedValueOnce({ records: [record('key')] } as never)
+			.mockResolvedValueOnce(record('key') as never);
+		await graph.set(subject, false);
+		expect(post).not.toHaveBeenCalled();
+		expect(graph.has(subject)).toBe(true);
+		expect(toast).toHaveBeenCalled();
+	});
+
+	it('waits for other writes to settle before refreshing a conflict', async () => {
+		const pending = Promise.withResolvers<void>();
+		vi.mocked(get).mockResolvedValueOnce({
+			records: [record('key', 'old'), record('second', 'a', moved)]
+		} as never);
+		await graph.load();
+		vi.mocked(post)
+			.mockReturnValueOnce(pending.promise as never)
+			.mockRejectedValueOnce(new ApiError('InvalidSwap', 'Changed', 400));
+		const saving = graph.set(moved, false);
+		await graph.set(subject, false);
+		expect(get).toHaveBeenCalledTimes(1);
+		vi.mocked(get).mockResolvedValueOnce({ records: [record('key', 'replaced', moved)] } as never);
+		pending.resolve();
+		await saving;
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(graph.has(subject)).toBe(false);
+		expect(graph.has(moved)).toBe(true);
+	});
+
+	it('never deletes when verification reveals a different subject', async () => {
+		const replacement = record('key', 'new', moved);
+		vi.mocked(get)
+			.mockResolvedValueOnce({ records: [record('key')] } as never)
+			.mockResolvedValueOnce(replacement as never)
+			.mockResolvedValueOnce({ records: [replacement] } as never);
+		await graph.set(subject, false);
+		expect(post).not.toHaveBeenCalled();
+		expect(graph.has(subject)).toBe(false);
+		expect(graph.has(moved)).toBe(true);
+	});
+
+	it('fails closed until a failed conflict refresh can be retried', async () => {
+		vi.mocked(get)
+			.mockResolvedValueOnce({ records: [record('key', 'old')] } as never)
+			.mockRejectedValueOnce(new Error('Offline'));
+		vi.mocked(post).mockRejectedValueOnce(new ApiError('InvalidSwap', 'Changed', 400));
+		await graph.set(subject, false);
+		expect(graph.loaded).toBe(false);
+		expect(graph.error).toBe('Offline');
+		vi.mocked(get).mockResolvedValueOnce({ records: [record('key', 'new', moved)] } as never);
+		await graph.set(subject, false);
+		expect(post).toHaveBeenCalledTimes(1);
+		expect(graph.has(subject)).toBe(false);
+		expect(graph.has(moved)).toBe(true);
 	});
 });
 
@@ -150,8 +278,14 @@ describe('bySubject', () => {
 			state.did!
 		);
 		expect([...found]).toEqual([
-			[publication, ['a', 'c']],
-			[other, ['b']]
+			[
+				publication,
+				[
+					{ rkey: 'a', cid: 'bafy' },
+					{ rkey: 'c', cid: 'bafy' }
+				]
+			],
+			[other, [{ rkey: 'b', cid: 'bafy' }]]
 		]);
 	});
 });
@@ -237,10 +371,12 @@ describe('subscriptions', () => {
 		serve(listed('a', publication), listed('b', other), listed('c', publication));
 		await subscriptions.load();
 		await subscriptions.set(publication, false);
-		expect(vi.mocked(deleteRecord).mock.calls.map(([uri]) => uri)).toEqual([
-			`at://${state.did}/${SUBSCRIPTION_COLLECTION}/a`,
-			`at://${state.did}/${SUBSCRIPTION_COLLECTION}/c`
-		]);
+		expect(vi.mocked(post).mock.calls).toEqual(
+			['a', 'c'].map((rkey) => [
+				'com.atproto.repo.deleteRecord',
+				{ repo: state.did, collection: SUBSCRIPTION_COLLECTION, rkey, swapRecord: 'bafy' }
+			])
+		);
 		expect(subscriptions.has(publication)).toBe(false);
 		expect(subscriptions.has(other)).toBe(true);
 	});
@@ -249,7 +385,12 @@ describe('subscriptions', () => {
 		await subscriptions.load();
 		await subscriptions.set(publication, true);
 		await subscriptions.set(publication, false);
-		expect(deleteRecord).toHaveBeenCalledWith(`at://${state.did}/${SUBSCRIPTION_COLLECTION}/3new`);
+		expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
+			repo: state.did,
+			collection: SUBSCRIPTION_COLLECTION,
+			rkey: '3new',
+			swapRecord: 'created-subscription'
+		});
 	});
 
 	it('takes a failed subscribe back, with a notice', async () => {
@@ -263,8 +404,8 @@ describe('subscriptions', () => {
 	it('keeps what a failed unsubscribe did not remove', async () => {
 		serve(listed('a', publication), listed('c', publication));
 		await subscriptions.load();
-		vi.mocked(deleteRecord)
-			.mockResolvedValueOnce(undefined)
+		vi.mocked(post)
+			.mockResolvedValueOnce(undefined as never)
 			.mockRejectedValueOnce(new Error('Down'));
 		await subscriptions.set(publication, false);
 		expect(subscriptions.has(publication)).toBe(true);
@@ -272,7 +413,7 @@ describe('subscriptions', () => {
 		// Read again after the uncertain write. Only the remaining key is retried.
 		serve(listed('c', publication));
 		await subscriptions.set(publication, false);
-		expect(vi.mocked(deleteRecord).mock.calls.at(-1)?.[0]).toMatch(/\/c$/);
+		expect(vi.mocked(post).mock.calls.at(-1)?.[1]).toMatchObject({ rkey: 'c', swapRecord: 'bafy' });
 		expect(subscriptions.has(publication)).toBe(false);
 	});
 
