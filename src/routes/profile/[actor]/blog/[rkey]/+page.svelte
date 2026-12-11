@@ -6,6 +6,7 @@
 	import { appLinkEmbeds } from '#lib/embeds/index.js';
 	import { coverSize, loadBody, loadPost } from '#lib/apps/blog/api.js';
 	import { authorOf, authorQuery } from '#lib/apps/blog/author.js';
+	import BlogActions from '#lib/apps/blog/BlogActions.svelte';
 	import Comments from '#lib/apps/blog/Comments.svelte';
 	import { commentsPost } from '#lib/apps/blog/comments.js';
 	import { COVER_SIZES, blobImage, firstImage, imageUrl } from '#lib/apps/blog/images.js';
@@ -18,7 +19,7 @@
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { postHref, profileHref } from '#lib/util/uri.js';
+	import { profileHref } from '#lib/util/uri.js';
 
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
@@ -187,9 +188,7 @@
 			>
 				Read on {site} ↗
 			</Button>
-			{#if post.bskyPost && !commented}
-				<Button variant="ghost" href={postHref({ uri: post.bskyPost })}>Comments</Button>
-			{/if}
+			<BlogActions {post} inlineComments={commented} />
 		</div>
 		{#if commented && announcement}
 			{#key announcement.uri}<Comments post={announcement} />{/key}

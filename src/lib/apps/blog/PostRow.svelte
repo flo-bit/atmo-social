@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatArticleDate } from '@atmo-dev/kit/articles-data';
+	import BlogActions from './BlogActions.svelte';
 	import { imageUrl } from './images.js';
 	import { hostOf, publicationHref, readerHref } from './links.js';
 	import { opensHere, type BlogPost, type Inline } from './records.js';
@@ -70,6 +71,9 @@
 				<span class="min-w-0 truncate">{hostOf(post.url)} ↗</span>
 			{/if}
 		</span>
+		{#if !warning}
+			<span class="mt-1 -mb-2 -ml-2 flex"><BlogActions {post} /></span>
+		{/if}
 	</span>
 	{#if post.cover && !covered && !warning}
 		<img
