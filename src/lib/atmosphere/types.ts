@@ -40,6 +40,8 @@ export type AtmosphereBase = {
 export type AtmosphereBlogItem = AtmosphereBase & {
 	kind: 'blog';
 	post: BlogPost;
+	/** Retain the record's tags for muted-word changes after hydration. */
+	tags?: string[];
 	inline: Inline;
 };
 

@@ -54,7 +54,7 @@ vi.mock('@atmo-dev/kit/streamplace-data', () => ({
 }));
 vi.mock('#lib/state/session.svelte.js', () => ({ session: mockSession }));
 
-import { hydrateAtmosphereBatch } from './hydrate.js';
+import { hydrateAtmosphereBatch, visibleAtmosphereItem } from './hydrate.js';
 
 const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
 const VIEWER = 'did:plc:viewerviewerviewerviewer';
@@ -353,6 +353,140 @@ describe('hydrateAtmosphereBatch', () => {
 		expect(mockGetRepo).toHaveBeenCalledExactlyOnceWith(ALICE, 'hello', {
 			signal: expect.any(AbortSignal)
 		});
+	});
+
+	it('rechecks cached and restored cards against current words, label settings and account overrides', async () => {
+		const allowed = modOptions([
+			{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
+			{
+				$type: 'app.bsky.actor.defs#contentLabelPref',
+				label: 'porn',
+				visibility: 'ignore',
+				labelerDid: LABELER
+			},
+			{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'ignore' }
+		]);
+		mockSession.moderation = allowed;
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([[ALICE, makeProfile(ALICE, { labels: [makeLabel(ALICE, 'porn')] })]])
+		);
+		mockLoadAccount.mockResolvedValueOnce(account);
+		mockGetRepo.mockResolvedValueOnce({ ...repo, language: 'Rust', topics: ['compiler'] });
+		const uri = reviewUri('cached');
+		const read = vi.fn(async (url: string) =>
+			url.toString().startsWith(account.pds)
+				? Response.json(declaration)
+				: Response.json({
+						uri,
+						did: ALICE,
+						value: {
+							creativeWorkType: 'tv_show',
+							identifiers: { tmdbId: '3' },
+							title: 'Sunrise',
+							text: 'Fascinating'
+						}
+					})
+		);
+		vi.stubGlobal('fetch', read);
+		const items = await hydrate(uri, repoUri);
+		expect(items.map((item) => item.kind)).toEqual(['review', 'repo']);
+		for (const snapshot of [items, structuredClone(items)]) {
+			for (const [index, words] of [
+				['sunrise', 'fascinating'],
+				['hello', 'friendly', 'rust', 'compiler']
+			].entries()) {
+				const item = snapshot[index];
+				for (const word of words) {
+					const muted = mutedWordOptions(word);
+					expect(
+						visibleAtmosphereItem(item, {
+							...allowed,
+							prefs: { ...allowed.prefs, keywordFilters: muted.prefs.keywordFilters }
+						})
+					).toBeNull();
+				}
+				expect(visibleAtmosphereItem(item, adultWarnOptions())).toBeNull();
+				expect(visibleAtmosphereItem(item, modOptions())).toBeNull();
+				expect(visibleAtmosphereItem(item, allowed)).toBe(item);
+				patchProfile(ALICE, { muted: true });
+				expect(visibleAtmosphereItem(item, allowed)).toBeNull();
+				clearShadows();
+			}
+		}
+		expect(read).toHaveBeenCalledTimes(2);
+		expect(mockAuthorsOf).toHaveBeenCalledTimes(1);
+	});
+
+	it('drops a late recommendation if its text was muted while awaiting the record', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadAccount.mockResolvedValueOnce(account);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json(declaration))
+		);
+		mockGetRepo.mockImplementationOnce(async () => {
+			mockSession.moderation = mutedWordOptions('friendly');
+			return repo;
+		});
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(mockGetRepo).toHaveBeenCalledTimes(1);
+	});
+
+	it('rechecks article tags, event and gallery labels, stream titles and going friends without refetching', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([
+				[ALICE, makeProfile(ALICE)],
+				[BOB, makeProfile(BOB, { viewer: { following: 'at://did:plc:a/app.bsky.graph.follow/f' } })]
+			])
+		);
+		mockLoadPost.mockResolvedValueOnce({
+			...makeLoadedPost(ALICE, 'article'),
+			value: { tags: ['specialtag'] }
+		});
+		mockGetEvent.mockResolvedValueOnce({
+			...makeEvent(ALICE, 'event', { labels: { values: [{ val: 'porn' }] } }),
+			rsvps: { going: [{ did: BOB }] }
+		});
+		mockLoadGallery.mockResolvedValueOnce(makeGallery(ALICE, 'gallery', { labels: ['porn'] }));
+		mockGetLiveStreamsCached.mockResolvedValueOnce([makeLiveStream(ALICE, 'live')]);
+		const cachedItems = await hydrateAtmosphereBatch(
+			[
+				{ record: `at://${ALICE}/site.standard.document/article` },
+				{ record: `at://${ALICE}/community.lexicon.calendar.event/event` },
+				{ record: `at://${ALICE}/social.grain.gallery/gallery` },
+				{ record: `at://${ALICE}/place.stream.livestream/live` }
+			],
+			{ kinds: ['blog', 'event', 'grain', 'livestream'], moderation: adultWarnOptions() }
+		);
+		expect(cachedItems.map((item) => item.kind)).toEqual(['blog', 'event', 'grain', 'livestream']);
+		const [article, event, gallery, stream] = structuredClone(cachedItems);
+		expect(visibleAtmosphereItem(article, mutedWordOptions('specialtag'))).toBeNull();
+		const nonFriends = modOptions([
+			{
+				$type: 'app.bsky.actor.defs#mutedWordsPref',
+				items: [{ value: 'coding', targets: ['content'], actorTarget: 'exclude-following' }]
+			}
+		]);
+		expect(visibleAtmosphereItem(stream, nonFriends)).toBeNull();
+		patchProfile(ALICE, { following: `at://${VIEWER}/app.bsky.graph.follow/f` });
+		expect(visibleAtmosphereItem(stream, nonFriends)).toBe(stream);
+		expect(visibleAtmosphereItem(stream, mutedWordOptions('coding'))).toBeNull();
+		for (const item of [event, gallery]) {
+			expect(visibleAtmosphereItem(item, modOptions())).toBeNull();
+			const allowed = modOptions([
+				{ $type: 'app.bsky.actor.defs#adultContentPref', enabled: true },
+				{ $type: 'app.bsky.actor.defs#contentLabelPref', label: 'porn', visibility: 'ignore' }
+			]);
+			const clear = visibleAtmosphereItem(item, allowed)!;
+			expect(clear.covered).toBe(false);
+			expect(visibleAtmosphereItem(clear, adultWarnOptions())).toMatchObject({
+				covered: true,
+				warning: 'Adult content'
+			});
+		}
+		expect(event).toMatchObject({ goingFriends: [{ did: BOB }] });
+		patchProfile(BOB, { muted: true });
+		expect(visibleAtmosphereItem(event, adultWarnOptions())).toMatchObject({ goingFriends: [] });
 	});
 
 	it('never contacts watch or Tangled for muted accounts, malformed keys or unknown collections', async () => {

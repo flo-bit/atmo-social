@@ -3,7 +3,7 @@ import { isDid, isRecordKey } from '@atcute/lexicons/syntax';
 import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
 import { getLiveStreamsCached, type LivestreamView } from '@atmo-dev/kit/streamplace-data';
 import { loadPost } from '#lib/apps/blog/api.js';
-import { blogVerdict, declaredVerdict } from '#lib/apps/blog/moderation.js';
+import { declaredVerdict } from '#lib/apps/blog/moderation.js';
 import { isBridged, selfLabels, unlisted } from '#lib/apps/blog/records.js';
 import { eventPast, getEvent, type EventResponse } from '#lib/apps/events/api.js';
 import { loadGallery } from '#lib/apps/grain/api.js';
@@ -15,6 +15,7 @@ import { actorOf, listable } from '#lib/apps/watch/moderation.js';
 import { leftOut, profileUi } from '#lib/moderation.js';
 import { prefetch } from '#lib/state/query.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
+import { profileState } from '#lib/state/shadow.svelte.js';
 import { inParallel } from '#lib/util/parallel.js';
 import { parseAtUri } from '#lib/util/uri.js';
 import type { ForYouSkeletonEntry } from './foryou.js';
@@ -46,8 +47,9 @@ const labelValues = (labels: unknown): string[] =>
 function moderateAccount(
 	raw: AtmosphereAuthor | undefined,
 	expectedDid: string,
-	moderation: ModerationOptions
-): { profile: AtmosphereAuthor; accountWarning?: string; accountCovered: boolean } | null {
+	moderation: ModerationOptions,
+	kind?: AtmosphereKind
+): { profile: AtmosphereAuthor; accountWarning?: string } | null {
 	if (!raw || raw.did !== expectedDid) return null;
 	const profile = current(raw);
 	if (profile.viewer?.muted || profile.viewer?.blocking || profile.viewer?.blockedBy) return null;
@@ -64,11 +66,14 @@ function moderateAccount(
 	if (accountLabels.some((val) => ACCOUNT_UNLISTED.has(val))) return null;
 	if (!moderation.viewerDid && accountLabels.includes('!no-unauthenticated')) return null;
 
-	return {
-		profile,
-		accountWarning: verdict.cover,
-		accountCovered: !!verdict.cover
-	};
+	// Kit's review and repository cards have no warning gate of their own.
+	if (kind === 'review' && !listable(profile, moderation)) return null;
+	if (
+		kind === 'repo' &&
+		tangledForm([{ author: profile, did: expectedDid }], moderation, false) !== 'card'
+	)
+		return null;
+	return { profile, accountWarning: verdict.cover };
 }
 
 async function resolveGoingFriends(
@@ -125,7 +130,6 @@ type ParsedCandidate = {
 type ModeratedCandidate = ParsedCandidate & {
 	profile: AtmosphereAuthor;
 	accountWarning?: string;
-	accountCovered: boolean;
 };
 
 function isMutedByWords(
@@ -138,11 +142,16 @@ function isMutedByWords(
 ): boolean {
 	if (!text && !tags?.length) return false;
 	const stamp = createdAt ?? '1970-01-01T00:00:00.000Z';
+	// Words with the “except people I follow” setting use the current relationship.
+	const following = profileState(author).following ?? undefined;
 	return leftOut(
 		{
 			uri,
 			cid: '',
-			author,
+			author:
+				following === author.viewer?.following
+					? author
+					: { ...author, viewer: { ...author.viewer, following } },
 			record: {
 				$type: 'app.bsky.feed.post',
 				text,
@@ -154,6 +163,73 @@ function isMutedByWords(
 		},
 		options
 	);
+}
+
+/** Re-evaluate the stored record, not its old verdict. No reads: this also runs for
+ * restored rows and for items arriving after a preference change. */
+export function visibleAtmosphereItem(
+	item: AtmosphereItem,
+	moderation: ModerationOptions
+): AtmosphereItem | null {
+	const account = moderateAccount(item.author, item.author.did, moderation, item.kind);
+	if (!account) return null;
+	const visible = moderateContent(item, account, moderation);
+	if (visible?.kind !== 'event' || !visible.goingFriends?.length) return visible;
+	const goingFriends = visible.goingFriends.filter(
+		(friend) => profileState(friend).following && moderateAccount(friend, friend.did, moderation)
+	);
+	return goingFriends.length === visible.goingFriends.length
+		? visible
+		: { ...visible, goingFriends };
+}
+
+function moderateContent(
+	item: AtmosphereItem,
+	{ profile, accountWarning }: Pick<ModeratedCandidate, 'profile' | 'accountWarning'>,
+	moderation: ModerationOptions
+): AtmosphereItem | null {
+	let text: string;
+	let tags: string[] | undefined;
+	let labels: string[] = [];
+	switch (item.kind) {
+		case 'review':
+			text = `${item.review.media.title}\n${item.review.text}`;
+			break;
+		case 'repo':
+			tags = item.repo.topics;
+			text = [item.repo.name, item.repo.description, item.repo.language, ...(tags ?? [])].join(
+				'\n'
+			);
+			break;
+		case 'blog':
+			labels = item.post.labels;
+			if (unlisted(labels)) return null;
+			tags = item.tags;
+			text = [item.post.title, item.post.description, ...(tags ?? [])].filter(Boolean).join('\n');
+			break;
+		case 'event': {
+			const value = item.event.value;
+			labels = selfLabels(value);
+			text = [value.name, value.description].filter((part) => typeof part === 'string').join('\n');
+			break;
+		}
+		case 'grain': {
+			const gallery = item.gallery;
+			labels = gallery.labels?.length ? gallery.labels : gallery.warning ? ['!warn'] : [];
+			text = [gallery.title, gallery.description, gallery.place].filter(Boolean).join('\n');
+			break;
+		}
+		case 'livestream':
+			text = typeof item.stream.record?.title === 'string' ? item.stream.record.title : '';
+			break;
+	}
+	const declared = declaredVerdict(profile.did, labels, moderation);
+	if (declared.hidden || isMutedByWords(item.uri, profile, text, item.createdAt, moderation, tags))
+		return null;
+	const warning = accountWarning ?? declared.warning;
+	return item.warning === warning && item.covered === !!warning
+		? item
+		: { ...item, warning, covered: !!warning };
 }
 
 export type HydrateOptions = {
@@ -218,7 +294,12 @@ export async function hydrateAtmosphereBatch(
 
 	const moderated: ModeratedCandidate[] = [];
 	for (const candidate of candidates) {
-		const checked = moderateAccount(authors.get(candidate.did), candidate.did, moderation);
+		const checked = moderateAccount(
+			authors.get(candidate.did),
+			candidate.did,
+			moderation,
+			candidate.kind
+		);
 		if (!checked) continue;
 
 		// Skip bridged accounts before contacting their PDS for blogs.
@@ -264,7 +345,11 @@ export async function hydrateAtmosphereBatch(
 				)
 	);
 	if (session.did !== viewer) return [];
-	return hydrated.filter((item): item is AtmosphereItem => item !== null);
+	const latest = options.moderation ?? session.moderation;
+	const items = hydrated.filter((item): item is AtmosphereItem => item !== null);
+	return latest === moderation
+		? items
+		: items.flatMap((item) => visibleAtmosphereItem(item, latest) ?? []);
 }
 
 async function hydrateCandidate(
@@ -277,12 +362,13 @@ async function hydrateCandidate(
 		authors: ReadonlyMap<string, AtmosphereAuthor>;
 	}
 ): Promise<AtmosphereItem | null> {
-	const { uri, did, rkey, kind, feedContext, profile, accountWarning, accountCovered } = candidate;
+	const { uri, did, rkey, kind, feedContext, profile } = candidate;
 	const { moderation, itemTimeout, now, liveByDid, authors } = context;
+	const base = { uri, rkey, author: profile, feedContext, covered: false };
+	const finish = (item: AtmosphereItem) => moderateContent(item, candidate, moderation);
 
 	switch (kind) {
 		case 'review': {
-			if (!listable(profile, moderation)) return null;
 			const review = await withTimeout(indexedReview(did, rkey), itemTimeout);
 			if (
 				!review ||
@@ -291,71 +377,36 @@ async function hydrateCandidate(
 				(!review.text.trim() && !review.rating)
 			)
 				return null;
-			if (
-				isMutedByWords(
-					uri,
-					profile,
-					`${review.media.title}\n${review.text}`,
-					review.createdAt,
-					moderation
-				)
-			)
-				return null;
-			return {
+			return finish({
+				...base,
 				kind,
-				uri,
-				rkey,
-				author: profile,
 				createdAt: review.createdAt,
-				feedContext,
-				covered: false,
 				review: { ...review, author: actorOf(profile, moderation) }
-			};
+			});
 		}
 		case 'repo': {
-			if (tangledForm([{ author: profile, did }], moderation, false) !== 'card') return null;
 			const repo = await withTimeout(
 				recommendedRepo(did, rkey, AbortSignal.timeout(itemTimeout)),
 				itemTimeout
 			);
 			if (!repo) return null;
-			const text = [repo.name, repo.description, repo.language, ...(repo.topics ?? [])].join('\n');
-			if (isMutedByWords(uri, profile, text, repo.createdAt, moderation, repo.topics)) return null;
-			return {
-				kind,
-				uri,
-				rkey,
-				author: profile,
-				createdAt: repo.createdAt,
-				feedContext,
-				covered: false,
-				repo
-			};
+			return finish({ ...base, kind, createdAt: repo.createdAt, repo });
 		}
 		case 'blog': {
 			const loaded = await withTimeout(loadPost(did, rkey, true), itemTimeout);
 			if (!loaded || loaded.post.did !== did) return null;
-			const verdict = blogVerdict(profile, moderation, loaded.post.labels, did);
-			if (verdict.state !== 'shown' || verdict.muted || unlisted(loaded.post.labels)) return null;
 			const rawTags = (loaded.value as { tags?: unknown } | null)?.tags;
 			const tags = Array.isArray(rawTags)
 				? rawTags.filter((tag): tag is string => typeof tag === 'string' && tag.length > 0)
 				: [];
-			const text = [loaded.post.title, loaded.post.description, ...tags].filter(Boolean).join('\n');
-			if (isMutedByWords(uri, profile, text, loaded.post.publishedAt, moderation, tags))
-				return null;
-			return {
-				kind: 'blog',
-				uri,
-				rkey,
-				author: profile,
+			return finish({
+				...base,
+				kind,
 				createdAt: loaded.post.publishedAt,
-				...(feedContext ? { feedContext } : {}),
-				...(verdict.warning ? { warning: verdict.warning } : {}),
-				covered: verdict.covered,
+				tags,
 				post: loaded.post,
 				inline: loaded.inline
-			};
+			});
 		}
 
 		case 'event': {
@@ -371,16 +422,11 @@ async function hydrateCandidate(
 				return null;
 			if (eventPast(value as FlatEventRecord, now())) return null;
 
-			const declared = declaredVerdict(did, selfLabels(value), moderation);
-			if (declared.hidden) return null;
-
-			const text = [value.name, value.description]
-				.filter((part): part is string => typeof part === 'string' && part.length > 0)
-				.join('\n');
 			const createdAt =
 				(typeof value.createdAt === 'string' ? value.createdAt : undefined) ??
 				(typeof value.startsAt === 'string' ? value.startsAt : undefined);
-			if (isMutedByWords(uri, profile, text, createdAt, moderation)) return null;
+			const item = finish({ ...base, kind, createdAt, event });
+			if (item?.kind !== 'event') return null;
 
 			const handleKey = `embed:event:${profile.handle || did}/${rkey}`;
 			const didKey = `embed:event:${did}/${rkey}`;
@@ -389,20 +435,7 @@ async function hydrateCandidate(
 
 			const goingFriends = await resolveGoingFriends(event, did, authors, moderation, itemTimeout);
 
-			const warning = accountWarning ?? declared.warning;
-			const covered = accountCovered || !!declared.warning;
-			return {
-				kind: 'event',
-				uri,
-				rkey,
-				author: profile,
-				...(createdAt ? { createdAt } : {}),
-				...(feedContext ? { feedContext } : {}),
-				...(warning ? { warning } : {}),
-				covered,
-				event,
-				...(goingFriends.length ? { goingFriends } : {})
-			};
+			return goingFriends.length ? { ...item, goingFriends } : item;
 		}
 
 		case 'grain': {
@@ -411,48 +444,23 @@ async function hydrateCandidate(
 				itemTimeout
 			);
 			if (!gallery || !gallery.photos.length) return null;
-			const labels = gallery.labels?.length ? gallery.labels : gallery.warning ? ['!warn'] : [];
-			const declared = declaredVerdict(did, labels, moderation);
-			if (declared.hidden) return null;
-
-			const text = [gallery.title, gallery.description, gallery.place].filter(Boolean).join('\n');
-			if (isMutedByWords(uri, profile, text, gallery.createdAt, moderation)) return null;
-
-			const warning = accountWarning ?? declared.warning;
-			const covered = accountCovered || !!declared.warning;
-			return {
-				kind: 'grain',
-				uri,
-				rkey,
-				author: profile,
-				...(gallery.createdAt ? { createdAt: gallery.createdAt } : {}),
-				...(feedContext ? { feedContext } : {}),
-				...(warning ? { warning } : {}),
-				covered,
-				gallery
-			};
+			return finish({ ...base, kind, createdAt: gallery.createdAt, gallery });
 		}
 
 		case 'livestream': {
 			const live = liveByDid.get(did);
 			if (!live) return null;
 			const liveUri = live.uri || uri;
-			const title = typeof live.record?.title === 'string' ? live.record.title : '';
 			const createdAt =
 				typeof live.record?.createdAt === 'string' ? live.record.createdAt : undefined;
-			if (isMutedByWords(liveUri, profile, title, createdAt, moderation)) return null;
-
-			return {
-				kind: 'livestream',
+			return finish({
+				...base,
+				kind,
 				uri: liveUri,
 				rkey: parseAtUri(live.uri)?.rkey ?? rkey,
-				author: profile,
-				...(createdAt ? { createdAt } : {}),
-				...(feedContext ? { feedContext } : {}),
-				...(accountWarning ? { warning: accountWarning } : {}),
-				covered: accountCovered,
+				createdAt,
 				stream: live
-			};
+			});
 		}
 	}
 }
