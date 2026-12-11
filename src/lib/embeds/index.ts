@@ -1,5 +1,11 @@
-import { klipyLinkEmbed, youtubeLinkEmbed, type LinkEmbedDefinition } from '@atmo-dev/kit';
+import {
+	klipyLinkEmbed,
+	youtubeLinkEmbed,
+	type LinkEmbedDefinition,
+	type LinkEmbedOptions
+} from '@atmo-dev/kit';
 import { linkEmbeds } from '#lib/apps/index.js';
+import { loadInChatOnClick } from '#lib/apps/tangled/links.js';
 import { tileCardEmbed, tileLine } from '#lib/apps/tiles/line.js';
 import { localHref } from '#lib/util/uri.js';
 
@@ -59,3 +65,12 @@ export const descriptionLinkEmbeds: readonly LinkEmbedDefinition[] = [
 	tileCardEmbed,
 	...appLinkEmbeds.filter((embed) => embed !== tileLine)
 ];
+
+/**
+ * In a stream's chat, where anyone can post a link (`LinkEmbedScope.svelte` sets these for it):
+ * Tangled's commits, files and snippets wait for a click.
+ */
+export const chatLinkEmbedOptions: LinkEmbedOptions = {
+	embeds: appLinkEmbeds,
+	clickToLoad: loadInChatOnClick
+};

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { RichText, blueskyLinkPreview, setLinkEmbeds } from '@atmo-dev/kit';
-	import { loadInChatOnClick } from '#lib/apps/tangled/links.js';
+	import { RichText, blueskyLinkPreview } from '@atmo-dev/kit';
 	import { chatTileEmbed } from '#lib/apps/tiles/line.js';
-	import { appLinkEmbeds, descriptionLinkEmbeds } from '#lib/embeds/index.js';
+	import { appLinkEmbeds, chatLinkEmbedOptions, descriptionLinkEmbeds } from '#lib/embeds/index.js';
+	import LinkEmbedScope from '#lib/embeds/LinkEmbedScope.svelte';
 	import {
 		Channel,
 		StreamChat,
@@ -59,7 +59,6 @@
 		streamLinkEmbed({ href: channelHref }),
 		...appLinkEmbeds.filter((embed) => !['streamplace', 'tile'].includes(embed.id))
 	];
-	setLinkEmbeds({ embeds: appLinkEmbeds, clickToLoad: loadInChatOnClick });
 
 	let previews = $state(true);
 	let times = $state(false);
@@ -190,15 +189,17 @@
 			? ''
 			: 'max-sm:pb-[env(safe-area-inset-bottom)]'}"
 	>
-		<StreamChat
-			{channel}
-			{viewer}
-			onsignin={() => session.require()}
-			linkPreview={blueskyLinkPreview}
-			channelUrl={channelHref}
-			{embeds}
-			bind:previews
-			bind:times
-		/>
+		<LinkEmbedScope options={chatLinkEmbedOptions}>
+			<StreamChat
+				{channel}
+				{viewer}
+				onsignin={() => session.require()}
+				linkPreview={blueskyLinkPreview}
+				channelUrl={channelHref}
+				{embeds}
+				bind:previews
+				bind:times
+			/>
+		</LinkEmbedScope>
 	</div>
 </div>
