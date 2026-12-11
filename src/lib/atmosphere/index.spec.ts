@@ -103,6 +103,37 @@ describe('atmospherePages', () => {
 		});
 	});
 
+	it('does not hydrate buffered items after cancellation during an extra skeleton read', async () => {
+		const controller = new AbortController();
+		const feed = [1, 2, 3].map((n) => ({ record: makeBlogItem(n).uri }));
+		seen.add(feed[0].record);
+		seen.add(feed[1].record);
+		mockFetchSkeleton
+			.mockResolvedValueOnce({ feed, cursor: 'more' })
+			.mockImplementationOnce(async () => {
+				controller.abort();
+				throw controller.signal.reason;
+			});
+		const load = atmospherePages({ provider: 'foryou' }, controller.signal);
+		expect(await load(undefined)).toEqual({ items: [] });
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(2);
+		expect(mockHydrateBatch).not.toHaveBeenCalled();
+	});
+
+	it('stops after the current hydration slice when a mix is cancelled', async () => {
+		const controller = new AbortController();
+		const feed = Array.from({ length: 20 }, (_, n) => ({ record: makeBlogItem(n).uri }));
+		mockFetchSkeleton.mockResolvedValueOnce({ feed, cursor: 'more' });
+		mockHydrateBatch.mockImplementationOnce(async () => {
+			controller.abort();
+			return [makeBlogItem(1)];
+		});
+		const load = atmospherePages({ provider: 'foryou' }, controller.signal);
+		expect(await load(undefined)).toEqual({ items: [] });
+		expect(mockHydrateBatch).toHaveBeenCalledTimes(1);
+		expect(mockFetchSkeleton).toHaveBeenCalledTimes(1);
+	});
+
 	it('hydrates up to 2 slices per page when the first slice yields fewer than 5 items', async () => {
 		const entries = Array.from({ length: 20 }, (_, i) => ({
 			record: `at://did:plc:a/site.standard.document/doc${i}`

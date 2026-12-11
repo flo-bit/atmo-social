@@ -21,7 +21,8 @@ const MAX_SLICES = 2;
 const EXTRA_READS = 2;
 
 export function atmospherePages(
-	source: AtmosphereSource
+	source: AtmosphereSource,
+	signal?: AbortSignal
 ): (cursor: string | undefined) => Promise<Page<AtmosphereItem>> {
 	let buffer: ForYouSkeletonEntry[] = [];
 	let upstreamCursor: string | undefined;
@@ -30,9 +31,10 @@ export function atmospherePages(
 	const seenLiveStreamers = new Set<string>();
 	let step = 0;
 	const key = atmosphereSourceKey(source);
-	const stale = () => !signedIn() || key !== atmosphereSourceKey(source);
+	const stale = () => signal?.aborted || !signedIn() || key !== atmosphereSourceKey(source);
 
 	return async (cursor: string | undefined): Promise<Page<AtmosphereItem>> => {
+		if (signal?.aborted) return { items: [] };
 		await waitForAuth();
 		const kinds = enabledAtmosphereKinds(source.kinds);
 		if (!signedIn() || !kinds.length) {
@@ -62,6 +64,7 @@ export function atmospherePages(
 						const page = await fetchForYouSkeleton({
 							kinds,
 							limit: SKELETON_LIMIT,
+							signal,
 							cursor: upstreamCursor
 						});
 						if (stale()) return { items: [] };
@@ -76,6 +79,7 @@ export function atmospherePages(
 						if (unseen.length * 2 >= page.feed.length) break;
 					}
 				} catch {
+					if (stale()) return { items: [] };
 					// Fail open so blended feeds fall back seamlessly to Bluesky posts.
 					upstreamDone = true;
 					upstreamCursor = undefined;

@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
 	allKinds: ['blog', 'event', 'grain', 'livestream', 'review', 'repo'] as AtmosphereKind[],
 	enabledKinds: [] as AtmosphereKind[],
 	atmospherePages: vi.fn(),
+	fetchSkeleton: vi.fn(),
+	hydrateBatch: vi.fn(),
 	persist: vi.fn(),
 	persisted: vi.fn<(key: string) => { data: unknown; at: number } | undefined>(),
 	forget: vi.fn(),
@@ -33,6 +35,8 @@ vi.mock('./api.js', () => ({
 		}
 	},
 	get: mocks.get,
+	signedIn: () => mocks.session.signedIn,
+	waitForAuth: async () => {},
 	errorMessage: (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
 }));
 vi.mock('./state/ui.svelte.js', () => ({ settings: mocks.settings }));
@@ -46,18 +50,20 @@ vi.mock('./state/persist.js', () => ({
 	persistedEntries: () => mocks.stored.entries()
 }));
 vi.mock('./atmosphere/seen.js', () => ({ isSeen: (uri: string) => mocks.seen.has(uri) }));
+vi.mock('./atmosphere/hydrate.js', () => ({ hydrateAtmosphereBatch: mocks.hydrateBatch }));
 vi.mock('./atmosphere/foryou.js', () => ({
-	ALL_ATMOSPHERE_KINDS: mocks.allKinds
-}));
-vi.mock('./atmosphere/index.js', () => ({
-	FOR_YOU_FEED_URI: FOR_YOU,
+	ALL_ATMOSPHERE_KINDS: mocks.allKinds,
+	fetchForYouSkeleton: mocks.fetchSkeleton,
 	enabledAtmosphereKinds: (kinds?: readonly AtmosphereKind[]) =>
 		kinds ? kinds.filter((k) => mocks.enabledKinds.includes(k)) : [...mocks.enabledKinds],
 	atmosphereSourceKey: (source: AtmosphereSource) =>
 		`atmo:${source.provider}:${mocks.session.did ?? 'anon'}:${(source.kinds
 			? source.kinds.filter((k) => mocks.enabledKinds.includes(k))
 			: mocks.enabledKinds
-		).join(',')}`,
+		).join(',')}`
+}));
+vi.mock('./atmosphere/index.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./atmosphere/index.js')>()),
 	atmospherePages: mocks.atmospherePages
 }));
 
@@ -124,6 +130,8 @@ beforeEach(() => {
 	dropPagers();
 	mocks.get.mockReset();
 	mocks.atmospherePages.mockReset();
+	mocks.fetchSkeleton.mockReset();
+	mocks.hydrateBatch.mockReset();
 	mocks.persist.mockReset();
 	mocks.persisted.mockReset();
 	mocks.persisted.mockImplementation((key: string) => mocks.stored.get(key));
@@ -148,7 +156,10 @@ describe('companionSourcesFor and sourceKey', () => {
 		mocks.get.mockResolvedValue({ feed: [makePost(1)] });
 		mocks.atmospherePages.mockReturnValue(async () => ({ items: [] }));
 		await feedPager(source).more();
-		expect(mocks.atmospherePages).toHaveBeenCalledWith({ provider: 'foryou', kinds: ['blog'] });
+		expect(mocks.atmospherePages).toHaveBeenCalledWith(
+			{ provider: 'foryou', kinds: ['blog'] },
+			expect.any(AbortSignal)
+		);
 		mocks.session.did = 'did:plc:bob';
 		expect(selectedKinds()).toBeUndefined();
 		saveKinds([]);
@@ -158,6 +169,38 @@ describe('companionSourcesFor and sourceKey', () => {
 		expect(selectedKinds()).toEqual(['blog', 'event']);
 		expect(sourceKey(source)).toContain('alice:blog,event:1');
 	});
+
+	it.each(['None', 'refresh', 'account switch'])(
+		'stops a pending skeleton on %s before it can start detail reads',
+		async (change) => {
+			const { atmospherePages } =
+				await vi.importActual<typeof import('./atmosphere/index.js')>('./atmosphere/index.js');
+			mocks.atmospherePages.mockImplementation(atmospherePages);
+			mocks.get.mockResolvedValue({ feed: [makePost(1)] });
+			let resolve!: (value: unknown) => void;
+			mocks.fetchSkeleton
+				.mockReturnValueOnce(new Promise((done) => (resolve = done)))
+				.mockResolvedValue({ feed: [] });
+			const list = feedPager(FOR_YOU_SOURCE);
+			const pending = list.more();
+			await vi.waitFor(() => expect(mocks.fetchSkeleton).toHaveBeenCalledTimes(1));
+			const { signal } = mocks.fetchSkeleton.mock.calls[0][0];
+			expect(signal.aborted).toBe(false);
+			if (change === 'None') {
+				saveKinds([]);
+				feedPager(FOR_YOU_SOURCE);
+			} else if (change === 'refresh') {
+				await list.refresh();
+				expect(mocks.fetchSkeleton.mock.calls[1][0].signal.aborted).toBe(false);
+			} else dropPagers();
+			expect(signal.aborted).toBe(true);
+			// Even a transport that ignores cancellation must not start more work.
+			resolve({ feed: [{ record: makeAtmo(1).uri }], cursor: 'next' });
+			await pending;
+			expect(mocks.hydrateBatch).not.toHaveBeenCalled();
+			expect(mocks.fetchSkeleton).toHaveBeenCalledTimes(change === 'refresh' ? 2 : 1);
+		}
+	);
 
 	it('discards late snapshots and starts fresh when returning to a selection', async () => {
 		const source = { type: 'feed', uri: FOR_YOU } as const;
@@ -373,6 +416,7 @@ describe('a slow companion', () => {
 		expect(list.error).toBeNull();
 		expect(list.items).toHaveLength(30);
 		expect(atmoCount(list.items)).toBe(0);
+		expect(mocks.atmospherePages.mock.calls[0][1].aborted).toBe(false);
 
 		// The late answer is kept for the same cursor and blended into the next page, which
 		// does not wait again meanwhile.

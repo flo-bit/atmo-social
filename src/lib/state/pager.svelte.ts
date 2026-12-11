@@ -3,6 +3,8 @@ import { persist, persisted } from './persist.js';
 
 export type Page<T> = { items: T[]; cursor?: string };
 type Options<T> = {
+	/** Stop any background work owned by the discarded list. */
+	onInvalidate?: () => void;
 	/** Identity of an item; duplicates across pages are dropped. */
 	key?: (item: T) => string;
 	/** Identity used only to tell whether a refreshed first page differs. Defaults to `key`. */
@@ -183,6 +185,7 @@ export class Pager<T> {
 	invalidate() {
 		this.#unchecked = false;
 		this.#generation++;
+		this.#options.onInvalidate?.();
 	}
 
 	/** Local edits after a mutation, e.g. removing a deleted item. */

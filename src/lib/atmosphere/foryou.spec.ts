@@ -186,6 +186,43 @@ describe('foryou client and kind filtering', () => {
 		expect(sent[3]).toBe(before);
 	});
 
+	it('skips cancelled waiters without delaying the next live request', async () => {
+		vi.useFakeTimers();
+		mockGet.mockResolvedValue({ feed: [] });
+		await fetchForYouSkeleton({ kinds: ['blog'] });
+		const obsolete = new AbortController();
+		const queued = fetchForYouSkeleton({ kinds: ['event'], signal: obsolete.signal });
+		const rejected = expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+		const wanted = fetchForYouSkeleton({ kinds: ['grain'] });
+		await vi.advanceTimersByTimeAsync(MIN_GAP - 1);
+		obsolete.abort();
+		await rejected;
+		expect(mockGet).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mockGet).toHaveBeenCalledTimes(2);
+		expect(mockGet.mock.calls[1][1].nsid).toBe(ATMOSPHERE_COLLECTIONS.grain);
+		await wanted;
+	});
+
+	it('aborts the actual request and skips calls cancelled before auth settles', async () => {
+		const controller = new AbortController();
+		const signal = controller.signal;
+		mockGet.mockImplementationOnce(
+			(_nsid, _params, options) =>
+				new Promise((_, reject) => {
+					options.signal.addEventListener('abort', () => reject(options.signal.reason));
+				})
+		);
+		const call = fetchForYouSkeleton({ kinds: ['blog'], signal });
+		await vi.waitFor(() => expect(mockGet).toHaveBeenCalledOnce());
+		controller.abort();
+		await expect(call).rejects.toMatchObject({ name: 'AbortError' });
+		await expect(fetchForYouSkeleton({ kinds: ['blog'], signal })).rejects.toMatchObject({
+			name: 'AbortError'
+		});
+		expect(mockGet).toHaveBeenCalledOnce();
+	});
+
 	it('gives up on a request that hangs', async () => {
 		vi.useFakeTimers();
 		mockGet.mockImplementation(

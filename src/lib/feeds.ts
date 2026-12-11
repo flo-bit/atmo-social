@@ -287,13 +287,15 @@ export function withDeadline<T>(
 function blendedPages(
 	source: Exclude<FeedSource, { type: 'local' | 'library' }>,
 	companions: CompanionFeed[]
-): (cursor: string | undefined) => Promise<Page<TimelineEntry>> {
+) {
 	// Everything a mix knows lives with it, so a page still loading for an old mix cannot
 	// touch the one that replaced it.
-	type Mix = { blender: Blender<TimelineEntry>; turn: number };
+	type Mix = { blender: Blender<TimelineEntry>; turn: number; controller: AbortController };
 	let mix: Mix | undefined;
+	const cancel = () => mix?.controller.abort();
 
-	const createMix = (): Mix => ({
+	const createMix = (controller: AbortController): Mix => ({
+		controller,
 		turn: 0,
 		blender: new Blender<TimelineEntry>(
 			[
@@ -303,7 +305,7 @@ function blendedPages(
 					fetch: async (cursor) => toEntries(await fetchPage(source, cursor))
 				},
 				...companions.map((companion) => {
-					const fetchCompanion = withDeadline(atmospherePages(companion.source));
+					const fetchCompanion = withDeadline(atmospherePages(companion.source, controller.signal));
 					return {
 						weight: companion.weight,
 						fetch: async (cursor: string | undefined) => {
@@ -321,12 +323,18 @@ function blendedPages(
 		)
 	});
 
-	return async (cursor: string | undefined): Promise<Page<TimelineEntry>> => {
-		const current = !cursor || !mix ? (mix = createMix()) : mix;
+	const fetch = async (cursor: string | undefined): Promise<Page<TimelineEntry>> => {
+		// A deadline only pauses this companion. A new first page replaces the mix entirely.
+		if (!cursor || !mix) {
+			cancel();
+			mix = createMix(new AbortController());
+		}
+		const current = mix;
 		const page = await current.blender.page();
 		const items = page.items.map((entry) => entry.item);
 		return { items, cursor: page.done || !items.length ? undefined : String(++current.turn) };
 	};
+	return { fetch, cancel };
 }
 
 /**
@@ -387,7 +395,9 @@ export function feedPager(source: FeedSource): Pager<TimelineEntry> {
 			forgetVariants(baseKey(source), key);
 			// The mix lives in memory, so its first page is kept without a cursor: after a
 			// reload it is shown at once, and reading on starts a fresh mix.
-			const list = new Pager(blendedPages(source, companions), {
+			const { fetch, cancel } = blendedPages(source, companions);
+			const list = new Pager(fetch, {
+				onInvalidate: cancel,
 				key: entryKey,
 				id: entryKey,
 				persist: key,
