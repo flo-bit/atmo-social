@@ -36,7 +36,12 @@ const warned = person('warned');
 const muted = person('muted');
 const friend = person('friend');
 const stranger = person('stranger');
+const developer = person('developer', { did: 'did:plc:abcdefghijklmnopqrstuvwx' });
+const repoDid = 'did:plc:zyxwvutsrqponmlkjihgfedc';
+const repoUri = `at://${developer.did}/sh.tangled.repo/3repo`;
+const reviewUri = `at://${writer.did}/social.popfeed.feed.review/3movie`;
 const people = [
+	developer,
 	alice,
 	poster,
 	writer,
@@ -241,18 +246,20 @@ const DEFAULT_PREFS = [
 	}
 ];
 
+const defaultSkeleton = [
+	{ record: BLOG_URI },
+	{ record: EVENT_URI },
+	{ record: GRAIN_URI },
+	{ record: STREAM_URI },
+	{ record: WARNED_BLOG_URI },
+	{ record: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
+];
+
 async function open({
 	signedIn = true,
 	homeTab = FOR_YOU_URI,
 	prefs = DEFAULT_PREFS,
-	skeleton = [
-		{ record: BLOG_URI },
-		{ record: EVENT_URI },
-		{ record: GRAIN_URI },
-		{ record: STREAM_URI },
-		{ record: WARNED_BLOG_URI },
-		{ record: `at://${muted.did}/site.standard.document/${BLOG_RKEY}` }
-	],
+	skeleton = defaultSkeleton,
 	skeletonStatus = 200,
 	skeletonHang = false,
 	feedPages = 1,
@@ -316,7 +323,7 @@ async function open({
 			return json(route, {
 				did: who.did,
 				handle: who.handle,
-				pds: 'https://pds.fixture.invalid'
+				pds: who === developer ? 'https://fixture.host.bsky.network' : 'https://pds.fixture.invalid'
 			});
 		}
 		if (nsid === 'club.foryou.feed.getFeedSkeleton') {
@@ -390,12 +397,49 @@ async function open({
 			const who = find(url.searchParams.get('handle'));
 			return json(route, { did: who?.did ?? poster.did });
 		}
+		if (nsid === 'watch.atmo.review.getRecord' && url.searchParams.get('uri') === reviewUri) {
+			return json(route, {
+				uri: reviewUri,
+				did: writer.did,
+				value: {
+					creativeWorkType: 'movie',
+					title: 'A Film',
+					identifiers: { tmdbId: 123 },
+					text: 'The big twist',
+					containsSpoilers: true,
+					createdAt: date,
+					rating: 8
+				}
+			});
+		}
+		if (nsid === 'org.tangled.query.enrichResponse') {
+			const { xrpc, params } = route.request().postDataJSON();
+			if (
+				xrpc === 'org.tangled.repo.getRepoByName' &&
+				params.owner === developer.did &&
+				params.name === 'hello'
+			) {
+				return json(route, {
+					output: {
+						uri: `at://${repoDid}/org.tangled.repo.manifest/self`,
+						value: {
+							declaration: { name: 'hello', owner: developer.did },
+							description: 'A test repository',
+							createdAt: date
+						}
+					}
+				});
+			}
+		}
+		if (nsid === 'org.tangled.feed.getStar') return json(route, { error: 'RecordNotFound' }, 404);
 		if (nsid === 'com.atproto.repo.getRecord') {
 			const repo = url.searchParams.get('repo');
 			if (repo) state.pdsLookups.push(repo);
 			const who = find(repo);
 			const collection = url.searchParams.get('collection');
 			const rkey = url.searchParams.get('rkey');
+			if (collection === 'sh.tangled.repo' && who === developer && rkey === '3repo')
+				return json(route, { uri: repoUri, value: { $type: collection, name: 'hello', repoDid } });
 			if (collection === 'site.standard.document' && who) {
 				return json(route, {
 					uri: `at://${who.did}/${collection}/${rkey}`,
@@ -585,7 +629,8 @@ test('Settings -> Apps toggles Show in For You cleanly without jargon', async ()
 });
 
 test('For You blends blog, event, Grain gallery, and live stream rows with J/K nav and warnings', async () => {
-	const { browser, page, state, errors } = await open();
+	let feed = defaultSkeleton;
+	const { browser, page, state, errors } = await open({ skeleton: () => ({ feed }) });
 	try {
 		await page.goto(`${base}/`);
 		await page.getByText('For You post number 0').waitFor();
@@ -604,7 +649,7 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		assert.equal(state.skeletonRequests[0].proxy, 'did:web:foryou.club#fy_club');
 		assert.equal(
 			state.skeletonRequests[0].nsid,
-			'site.standard.document,community.lexicon.calendar.event,social.grain.gallery,place.stream.livestream'
+			'site.standard.document,community.lexicon.calendar.event,social.grain.gallery,place.stream.livestream,social.popfeed.feed.review,sh.tangled.repo'
 		);
 
 		// Verify author moderation batching ran via app.bsky.actor.getProfiles before any PDS lookup.
@@ -677,6 +722,16 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		assert.match(await streamRow.innerText(), /42 watching/);
 		assert.match(await activity(streamRow), /Streamer\s+is live/);
 
+		for (const row of [blogRow, eventRow, grainRow, streamRow]) {
+			assert.equal(
+				await row
+					.locator('[data-atmosphere-actions]')
+					.getByRole('button', { name: 'Share' })
+					.count(),
+				1
+			);
+		}
+
 		// Muted author's Atmosphere item is excluded.
 		assert.equal(await page.locator(`article[data-atmosphere-uri*="${muted.did}"]`).count(), 0);
 
@@ -716,11 +771,54 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 
 		// Returning to Home and doing a warm reload (with cached prefs in IndexedDB) still loads Atmosphere rows.
 		await page.goto(`${base}/`);
+		// The original article may now count as seen. Give the warm reload an unseen record.
+		const fresh = `${BLOG_URI}2`;
+		feed = [{ record: fresh }];
 		await page.reload();
 		await page.getByText('For You post number 0').waitFor();
-		await page.locator(`article[data-atmosphere-uri="${BLOG_URI}"]`).waitFor({ timeout: 10_000 });
+		await page.locator(`article[data-atmosphere-uri="${fresh}"]`).waitFor({ timeout: 10_000 });
 
 		await shot(page, 'foryou-blended');
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('Native review and repo rows reveal spoilers, share and star without opening the row', async () => {
+	const { browser, page, state, errors } = await open({
+		skeleton: [{ record: reviewUri }, { record: repoUri }, { record: repoUri }]
+	});
+	try {
+		await page.addInitScript(() =>
+			Object.defineProperty(navigator, 'clipboard', {
+				value: {
+					writeText: async (text) => {
+						window.copied = text;
+					}
+				}
+			})
+		);
+		await page.goto(`${base}/`);
+		const review = page.locator('[data-atmosphere-kind="review"]');
+		const repo = page.locator('[data-atmosphere-kind="repo"]');
+		await review.getByRole('button', { name: 'Show review' }).click({ timeout: 15000 });
+		await review.getByText('The big twist').waitFor();
+		await review.getByRole('button', { name: 'Share', exact: true }).click();
+		assert.equal(
+			await page.evaluate(() => window.copied),
+			`https://atmo.watch/profile/${writer.did}/review/3movie`
+		);
+		await repo.scrollIntoViewIfNeeded({ timeout: 10000 });
+		await repo.getByRole('button', { name: 'Star', pressed: false }).click({ timeout: 10000 });
+		await repo.getByRole('button', { name: 'Star', pressed: true }).waitFor({ timeout: 5000 });
+		assert.ok(state.writes.some((write) => write.collection === 'org.tangled.feed.star'));
+		await repo.getByRole('button', { name: 'Share', exact: true }).click();
+		assert.match(
+			await page.evaluate(() => window.copied),
+			/^https:\/\/tangled\.org\/[^/]+\/hello$/
+		);
+		assert.equal(await repo.count(), 1);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -751,7 +849,7 @@ test('Disabling Show in For You, disabling an app, and Daylight For You behave c
 		});
 		assert.equal(
 			noGrain.state.skeletonRequests[0]?.nsid,
-			'site.standard.document,community.lexicon.calendar.event,place.stream.livestream'
+			'site.standard.document,community.lexicon.calendar.event,place.stream.livestream,social.popfeed.feed.review,sh.tangled.repo'
 		);
 		assert.equal(
 			await noGrain.page.locator(`article[data-atmosphere-uri="${GRAIN_URI}"]`).count(),

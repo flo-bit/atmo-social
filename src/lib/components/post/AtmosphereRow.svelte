@@ -2,7 +2,17 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Icon } from '@atmo-dev/kit';
 	import { blobImage, formatCount } from '@atmo-dev/kit/streamplace-data';
-	import { BookOpen, CalendarDays, Images as ImagesIcon, Play } from '@sketchyicons/svelte';
+	import { watchLinks } from '@atmo-dev/kit/watch-data';
+	import {
+		BookOpen,
+		CalendarDays,
+		Clapperboard,
+		CodeXml,
+		Images as ImagesIcon,
+		Play,
+		Share
+	} from '@sketchyicons/svelte';
+	import { share } from '#lib/actions.js';
 	import { imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf, publicationHref, readerHref } from '#lib/apps/blog/links.js';
 	import { opensHere } from '#lib/apps/blog/records.js';
@@ -11,6 +21,10 @@
 	import EventEmbed from '#lib/apps/events/EventEmbed.svelte';
 	import { channelHref } from '#lib/apps/streamplace/links.js';
 	import { claimPlayback } from '#lib/apps/streamplace/playback.js';
+	import { writerFor } from '#lib/apps/tangled/write.js';
+	import { links } from '#lib/apps/watch/links.js';
+	import { session } from '#lib/state/session.svelte.js';
+	import { whenNear } from '#lib/util/near.js';
 	import { whenSeen } from '#lib/atmosphere/seen.js';
 	import type { AtmosphereItem } from '#lib/atmosphere/types.js';
 	import { retainRowLayout } from '#lib/feed-layout.js';
@@ -31,6 +45,9 @@
 		border?: boolean;
 	} = $props();
 
+	let near = $state(false);
+	let viewer = $derived(near ? (session.did ?? undefined) : undefined);
+	let write = $derived(viewer ? writerFor(viewer) : undefined);
 	let revealed = $state(false);
 	let playing = $state(false);
 	let volume = $state(1);
@@ -41,6 +58,8 @@
 	let lead = $derived(goingFriends[0] ?? item.author);
 	let verb = $derived.by(() => {
 		switch (item.kind) {
+			case 'repo':
+				return 'shared a repository';
 			case 'blog':
 				return item.post.publicationName ? 'wrote in' : 'wrote';
 			case 'event':
@@ -77,6 +96,11 @@
 					href: blogHere ? readerHref(actor, item.post.rkey) : item.post.url,
 					external: !blogHere
 				};
+			case 'review':
+				// Hydration checks both the exact review URI and its record key.
+				return { href: watchLinks().review(item.review)!, external: true };
+			case 'repo':
+				return { href: item.repo.url, external: true };
 			case 'event':
 				return { href: eventHref(actor, item.rkey), external: false };
 			case 'grain':
@@ -87,6 +111,10 @@
 	});
 	let provenance = $derived.by((): { label: string; href: string; external: boolean } => {
 		switch (item.kind) {
+			case 'review':
+				return { label: 'Movies & TV', href: '/watch', external: false };
+			case 'repo':
+				return { label: 'Tangled ↗', href: item.repo.url, external: true };
 			case 'blog':
 				return { label: 'Article', href: '/blog', external: false };
 			case 'event':
@@ -227,7 +255,13 @@
 				></span>
 			{:else}
 				<Icon
-					img={item.kind === 'blog' ? BookOpen : item.kind === 'event' ? CalendarDays : ImagesIcon}
+					img={item.kind === 'blog'
+						? BookOpen
+						: item.kind === 'event'
+							? CalendarDays
+							: item.kind === 'repo'
+								? CodeXml
+								: ImagesIcon}
 					size={13}
 				/>
 			{/if}
@@ -257,7 +291,7 @@
 	onclick={open}
 	onkeydown={key}
 >
-	{@render header()}
+	{#if item.kind !== 'review'}{@render header()}{/if}
 
 	{#if warnText}
 		<div
@@ -303,6 +337,28 @@
 					class="aspect-[4/3] w-24 shrink-0 rounded-ui recess object-cover sm:w-28"
 				/>
 			{/if}
+		</div>
+	{:else if !gated && item.kind === 'review'}
+		{@const review = item.review}
+		{#await import('@atmo-dev/kit/watch')}
+			{review.media.title}
+		{:then { ReviewCard }}
+			<ReviewCard {review} {links} compact class="p-0 sm:p-0" />
+		{:catch}
+			<a href={primaryLink.href} target="_blank" rel="noopener noreferrer">{review.media.title}</a>
+		{/await}
+	{:else if !gated && item.kind === 'repo'}
+		{@const repo = item.repo}
+		<div class="mt-2" {@attach whenNear(() => (near = true))}>
+			{#await import('@atmo-dev/kit/tangled')}
+				{repo.name}
+			{:then { TangledRepoCard }}
+				{#key viewer}
+					<TangledRepoCard {repo} owner={false} {viewer} {write} />
+				{/key}
+			{:catch}
+				<a href={repo.url} target="_blank" rel="noopener noreferrer">{repo.name}</a>
+			{/await}
 		</div>
 	{:else if !gated && item.kind === 'event'}
 		{@const eventRef = seedEvent(actor, item.rkey, item.event)}
@@ -378,4 +434,23 @@
 			{streamTitle}
 		</a>
 	{/if}
+	<footer data-no-nav data-atmosphere-actions class="mt-1.5 flex items-center gap-5">
+		{#if item.kind === 'review'}
+			<a
+				href="/watch"
+				data-atmosphere-provenance
+				class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
+			>
+				<Icon img={Clapperboard} size={13} />{provenance.label}
+			</a>
+		{/if}
+		<button
+			type="button"
+			class="-m-1.5 ml-auto flex min-h-9 cursor-pointer items-center rounded-full p-1.5 muted transition-transform duration-75 hover:text-base-950 focus-visible:outline-2 focus-visible:outline-accent-700 active:scale-90 motion-reduce:transition-none dark:hover:text-base-50 dark:focus-visible:outline-accent-300"
+			aria-label="Share"
+			onclick={() => share(primaryLink.href)}
+		>
+			<Icon img={Share} size={17} />
+		</button>
+	</footer>
 </article>

@@ -1,5 +1,7 @@
 import type { AppBskyActorDefs } from '@atcute/bluesky';
 import type { LivestreamView } from '@atmo-dev/kit/streamplace-data';
+import type { TangledRepo } from '@atmo-dev/kit/tangled-data';
+import type { ReviewCardModel } from '@atmo-dev/kit/watch-data';
 import type { BlogPost, Inline } from '#lib/apps/blog/records.js';
 import type { EventResponse } from '#lib/apps/events/api.js';
 import type { GrainGallery } from '#lib/apps/grain/api.js';
@@ -13,7 +15,10 @@ export const ATMOSPHERE_COLLECTIONS = {
 	blog: 'site.standard.document',
 	event: 'community.lexicon.calendar.event',
 	grain: 'social.grain.gallery',
-	livestream: 'place.stream.livestream'
+	livestream: 'place.stream.livestream',
+	// https://foryou.club/atmosphere/lexicons lists the legacy repo NSID, not snippets.
+	review: 'social.popfeed.feed.review',
+	repo: 'sh.tangled.repo'
 } as const;
 
 export type AtmosphereKind = keyof typeof ATMOSPHERE_COLLECTIONS;
@@ -56,7 +61,12 @@ export type AtmosphereLivestreamItem = AtmosphereBase & {
 };
 
 export type AtmosphereItem =
-	AtmosphereBlogItem | AtmosphereEventItem | AtmosphereGrainItem | AtmosphereLivestreamItem;
+	| AtmosphereBlogItem
+	| AtmosphereEventItem
+	| AtmosphereGrainItem
+	| AtmosphereLivestreamItem
+	| (AtmosphereBase & { kind: 'review'; review: ReviewCardModel })
+	| (AtmosphereBase & { kind: 'repo'; repo: TangledRepo });
 
 export type AtmosphereSource = {
 	provider: 'foryou';

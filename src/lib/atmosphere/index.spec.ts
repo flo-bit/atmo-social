@@ -4,6 +4,7 @@ import type { AtmosphereItem } from './types.js';
 const {
 	mockSignedIn,
 	mockWaitForAuth,
+	mockSourceKey,
 	mockEnabledKinds,
 	mockFetchSkeleton,
 	mockHydrateBatch,
@@ -11,6 +12,7 @@ const {
 } = vi.hoisted(() => ({
 	mockSignedIn: vi.fn(() => true),
 	mockWaitForAuth: vi.fn(() => Promise.resolve()),
+	mockSourceKey: vi.fn(() => 'atmo:foryou:all'),
 	mockEnabledKinds: vi.fn(() => ['blog', 'event', 'grain', 'livestream']),
 	mockFetchSkeleton: vi.fn(),
 	mockHydrateBatch: vi.fn(),
@@ -19,7 +21,7 @@ const {
 
 vi.mock('#lib/api.js', () => ({ signedIn: mockSignedIn, waitForAuth: mockWaitForAuth }));
 vi.mock('./foryou.js', () => ({
-	atmosphereSourceKey: () => 'atmo:foryou:all',
+	atmosphereSourceKey: mockSourceKey,
 	enabledAtmosphereKinds: mockEnabledKinds,
 	fetchForYouSkeleton: mockFetchSkeleton
 }));
@@ -45,9 +47,20 @@ describe('atmospherePages', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockSignedIn.mockReturnValue(true);
+		mockSourceKey.mockReturnValue('atmo:foryou:all');
 		mockWaitForAuth.mockResolvedValue(undefined);
 		mockEnabledKinds.mockReturnValue(['blog', 'event', 'grain', 'livestream']);
 		seen.clear();
+	});
+
+	it('does not hydrate a pending skeleton when the account or enabled kinds change', async () => {
+		const load = atmospherePages({ provider: 'foryou' });
+		mockFetchSkeleton.mockImplementationOnce(async () => {
+			mockSourceKey.mockReturnValue('atmo:foryou:other');
+			return { feed: [{ record: makeBlogItem(1).uri }] };
+		});
+		expect(await load(undefined)).toEqual({ items: [] });
+		expect(mockHydrateBatch).not.toHaveBeenCalled();
 	});
 
 	it('buffers one skeleton fetch across multiple hydrated slices and resets on undefined cursor', async () => {

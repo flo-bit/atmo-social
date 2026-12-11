@@ -1,4 +1,5 @@
 import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import { isDid, isRecordKey } from '@atcute/lexicons/syntax';
 import type { FlatEventRecord } from '@atmo-dev/kit/events-data';
 import { getLiveStreamsCached, type LivestreamView } from '@atmo-dev/kit/streamplace-data';
 import { loadPost } from '#lib/apps/blog/api.js';
@@ -8,12 +9,16 @@ import { eventPast, getEvent, type EventResponse } from '#lib/apps/events/api.js
 import { loadGallery } from '#lib/apps/grain/api.js';
 import { authorsOf, current } from '#lib/apps/streamplace/api.js';
 import { streamVerdict, withTimeout } from '#lib/apps/streamplace/moderation.js';
+import { tangledForm } from '#lib/apps/tangled/moderation.js';
+import { indexedReview } from '#lib/apps/watch/embed.js';
+import { actorOf, listable } from '#lib/apps/watch/moderation.js';
 import { leftOut, profileUi } from '#lib/moderation.js';
 import { prefetch } from '#lib/state/query.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { inParallel } from '#lib/util/parallel.js';
 import { parseAtUri } from '#lib/util/uri.js';
 import type { ForYouSkeletonEntry } from './foryou.js';
+import { recommendedRepo } from './repo.js';
 import {
 	ATMOSPHERE_COLLECTIONS,
 	type AtmosphereAuthor,
@@ -170,6 +175,7 @@ export async function hydrateAtmosphereBatch(
 	entries: readonly ForYouSkeletonEntry[],
 	options: HydrateOptions
 ): Promise<AtmosphereItem[]> {
+	const viewer = session.did;
 	const allowed = new Set(options.kinds);
 	const seenUris = options.seenUris ?? new Set<string>();
 	const seenLiveStreamers = options.seenLiveStreamers ?? new Set<string>();
@@ -185,6 +191,11 @@ export async function hydrateAtmosphereBatch(
 		if (!parsed || !parsed.repo.startsWith('did:') || !parsed.rkey) continue;
 		const kind = KIND_BY_COLLECTION.get(parsed.collection);
 		if (!kind || !allowed.has(kind)) continue;
+		if (
+			(kind === 'review' || kind === 'repo') &&
+			(!isDid(parsed.repo) || !isRecordKey(parsed.rkey))
+		)
+			continue;
 		if (seenUris.has(entry.record)) continue;
 		seenUris.add(entry.record);
 		candidates.push({
@@ -246,10 +257,13 @@ export async function hydrateAtmosphereBatch(
 
 	// 4. Bounded per-item hydration.
 	const hydrated = await inParallel(toHydrate, CONCURRENCY, (candidate) =>
-		hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid, authors }).catch(
-			() => null
-		)
+		session.did !== viewer
+			? Promise.resolve(null)
+			: hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid, authors }).catch(
+					() => null
+				)
 	);
+	if (session.did !== viewer) return [];
 	return hydrated.filter((item): item is AtmosphereItem => item !== null);
 }
 
@@ -267,6 +281,57 @@ async function hydrateCandidate(
 	const { moderation, itemTimeout, now, liveByDid, authors } = context;
 
 	switch (kind) {
+		case 'review': {
+			if (!listable(profile, moderation)) return null;
+			const review = await withTimeout(indexedReview(did, rkey), itemTimeout);
+			if (
+				!review ||
+				review.uri !== uri ||
+				review.author.did !== did ||
+				(!review.text.trim() && !review.rating)
+			)
+				return null;
+			if (
+				isMutedByWords(
+					uri,
+					profile,
+					`${review.media.title}\n${review.text}`,
+					review.createdAt,
+					moderation
+				)
+			)
+				return null;
+			return {
+				kind,
+				uri,
+				rkey,
+				author: profile,
+				createdAt: review.createdAt,
+				feedContext,
+				covered: false,
+				review: { ...review, author: actorOf(profile, moderation) }
+			};
+		}
+		case 'repo': {
+			if (tangledForm([{ author: profile, did }], moderation, false) !== 'card') return null;
+			const repo = await withTimeout(
+				recommendedRepo(did, rkey, AbortSignal.timeout(itemTimeout)),
+				itemTimeout
+			);
+			if (!repo) return null;
+			const text = [repo.name, repo.description, repo.language, ...(repo.topics ?? [])].join('\n');
+			if (isMutedByWords(uri, profile, text, repo.createdAt, moderation, repo.topics)) return null;
+			return {
+				kind,
+				uri,
+				rkey,
+				author: profile,
+				createdAt: repo.createdAt,
+				feedContext,
+				covered: false,
+				repo
+			};
+		}
 		case 'blog': {
 			const loaded = await withTimeout(loadPost(did, rkey, true), itemTimeout);
 			if (!loaded || loaded.post.did !== did) return null;
