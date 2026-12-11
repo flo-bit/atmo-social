@@ -29,6 +29,8 @@ export function atmospherePages(
 	const seenUris = new Set<string>();
 	const seenLiveStreamers = new Set<string>();
 	let step = 0;
+	const key = atmosphereSourceKey(source);
+	const stale = () => !signedIn() || key !== atmosphereSourceKey(source);
 
 	return async (cursor: string | undefined): Promise<Page<AtmosphereItem>> => {
 		await waitForAuth();
@@ -46,6 +48,7 @@ export function atmospherePages(
 			step = 0;
 		}
 
+		if (stale()) return { items: [] };
 		const items: AtmosphereItem[] = [];
 		let reads = 0;
 		for (let slice = 0; slice < MAX_SLICES && items.length < TARGET_ITEMS; slice++) {
@@ -61,6 +64,7 @@ export function atmospherePages(
 							limit: SKELETON_LIMIT,
 							cursor: upstreamCursor
 						});
+						if (stale()) return { items: [] };
 						const unseen = page.feed.filter((entry) => !isSeen(entry.record));
 						buffer.push(...unseen);
 						if (!page.cursor || page.cursor === upstreamCursor || !page.feed.length) {
@@ -86,6 +90,7 @@ export function atmospherePages(
 				seenUris,
 				seenLiveStreamers
 			});
+			if (stale()) return { items: [] };
 			items.push(...hydrated);
 		}
 

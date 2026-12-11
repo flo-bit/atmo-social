@@ -12,6 +12,8 @@ import { clearShadows, patchProfile } from '#lib/state/shadow.svelte.js';
 const {
 	mockAuthorsOf,
 	mockLoadPost,
+	mockLoadAccount,
+	mockGetRepo,
 	mockGetEvent,
 	mockLoadGallery,
 	mockGetLiveStreamsCached,
@@ -19,6 +21,8 @@ const {
 } = vi.hoisted(() => ({
 	mockAuthorsOf: vi.fn(),
 	mockLoadPost: vi.fn(),
+	mockLoadAccount: vi.fn(),
+	mockGetRepo: vi.fn(),
 	mockGetEvent: vi.fn(),
 	mockLoadGallery: vi.fn(),
 	mockGetLiveStreamsCached: vi.fn(),
@@ -35,7 +39,11 @@ vi.mock('#lib/apps/streamplace/api.js', async (importOriginal) => {
 		authorsOf: mockAuthorsOf
 	};
 });
-vi.mock('#lib/apps/blog/api.js', () => ({ loadPost: mockLoadPost }));
+vi.mock('#lib/apps/blog/api.js', () => ({ loadPost: mockLoadPost, loadAccount: mockLoadAccount }));
+vi.mock('@atmo-dev/kit/tangled-data', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@atmo-dev/kit/tangled-data')>()),
+	getRepo: mockGetRepo
+}));
 vi.mock('#lib/apps/events/api.js', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/apps/events/api.js')>()),
 	getEvent: mockGetEvent
@@ -188,6 +196,7 @@ describe('hydrateAtmosphereBatch', () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllGlobals();
 		clearShadows();
 		dropQueries();
 	});
@@ -284,6 +293,136 @@ describe('hydrateAtmosphereBatch', () => {
 
 		expect(items).toEqual([]);
 		expect(mockLoadPost).not.toHaveBeenCalled();
+	});
+
+	const reviewUri = (key: string) => `at://${ALICE}/social.popfeed.feed.review/${key}`;
+	const repoUri = `at://${ALICE}/sh.tangled.repo/3repo`;
+	const repo = {
+		name: 'hello',
+		owner: { did: ALICE },
+		did: BOB,
+		description: 'friendly',
+		source: { kind: 'tangled', did: CAROL, owner: { did: CAROL }, name: 'parent' }
+	};
+	const declaration = {
+		uri: repoUri,
+		value: { $type: 'sh.tangled.repo', name: repo.name, repoDid: BOB }
+	};
+	const account = { did: ALICE, pds: 'https://test.host.bsky.network' };
+	const hydrate = (...records: string[]) =>
+		hydrateAtmosphereBatch(
+			records.map((record) => ({ record })),
+			{ kinds: ['repo', 'review'] }
+		);
+
+	it('hydrates only returned films, shows and repos, in order, preserving spoilers and hiding fork parents', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadAccount.mockResolvedValueOnce(account);
+		mockGetRepo.mockResolvedValueOnce(repo);
+		const read = vi.fn(async (url: string) => {
+			const target = new URL(url);
+			if (target.origin === account.pds) return Response.json(declaration);
+			const uri = target.searchParams.get('uri')!;
+			const key = uri.split('/').at(-1);
+			const value = {
+				creativeWorkType: key,
+				identifiers: { tmdbId: '4' },
+				title: 'The Title',
+				text: 'Ending',
+				containsSpoilers: true
+			};
+			return Response.json({ uri, did: ALICE, value });
+		});
+		vi.stubGlobal('fetch', read);
+		const items = await hydrate(
+			reviewUri('movie'),
+			repoUri,
+			reviewUri('movie'),
+			repoUri,
+			reviewUri('book'),
+			reviewUri('tv_show'),
+			`at://${ALICE}/sh.tangled.string/3code`
+		);
+		expect(items.map((item) => item.kind)).toEqual(['review', 'repo', 'review']);
+		expect(items[0]).toMatchObject({
+			review: { author: { did: ALICE, handle: 'alice.example' }, containsSpoilers: true }
+		});
+		expect(items[1]).toMatchObject({ repo: { name: 'hello' } });
+		expect(items[1]).not.toHaveProperty('repo.source.name');
+		expect(read).toHaveBeenCalledTimes(4);
+		expect(mockGetRepo).toHaveBeenCalledExactlyOnceWith(ALICE, 'hello', {
+			signal: expect.any(AbortSignal)
+		});
+	});
+
+	it('never contacts watch or Tangled for muted accounts, malformed keys or unknown collections', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(
+			new Map([[ALICE, makeProfile(ALICE, { viewer: { muted: true } })]])
+		);
+		const read = vi.fn();
+		vi.stubGlobal('fetch', read);
+		expect(
+			await hydrate(
+				repoUri,
+				reviewUri('hidden'),
+				reviewUri('..'),
+				`at://${ALICE}/org.tangled.repo.declaration/x`
+			)
+		).toEqual([]);
+		expect(mockAuthorsOf).toHaveBeenCalledWith([ALICE, ALICE]);
+		expect(read).not.toHaveBeenCalled();
+		expect(mockLoadAccount).not.toHaveBeenCalled();
+	});
+
+	it('skips unsafe servers, wrong records, mismatched manifests and failed reads', async () => {
+		mockAuthorsOf.mockResolvedValue(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadAccount
+			.mockResolvedValueOnce({ ...account, pds: 'https://test.host.bsky.network.evil.example' })
+			.mockResolvedValue(account);
+		const read = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ ...declaration, uri: 'wrong' }))
+			.mockResolvedValueOnce(Response.json(declaration))
+			.mockRejectedValue(new Error('offline'));
+		vi.stubGlobal('fetch', read);
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(read).not.toHaveBeenCalled();
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(mockGetRepo).not.toHaveBeenCalled();
+		mockGetRepo.mockResolvedValueOnce({ ...repo, did: CAROL });
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(await hydrate(repoUri, reviewUri('offline'))).toEqual([]);
+	});
+
+	it('applies muted words to recommendations and drops results after switching accounts', async () => {
+		mockAuthorsOf.mockResolvedValue(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadAccount.mockResolvedValue(account);
+		mockGetRepo.mockResolvedValue(repo);
+		mockSession.moderation = mutedWordOptions('friendly');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				url.toString().startsWith(account.pds)
+					? Response.json(declaration)
+					: Response.json({
+							uri: reviewUri('muted'),
+							did: ALICE,
+							value: {
+								creativeWorkType: 'movie',
+								identifiers: { tmdbId: '3' },
+								title: 'Title',
+								text: 'friendly'
+							}
+						})
+			)
+		);
+		expect(await hydrate(repoUri, reviewUri('muted'))).toEqual([]);
+		mockSession.moderation = modOptions();
+		mockGetRepo.mockImplementationOnce(async () => {
+			mockSession.did = BOB;
+			return repo;
+		});
+		expect(await hydrate(repoUri)).toEqual([]);
 	});
 
 	it('hydrates blogs while skipping bridged handles, unlisted post labels, and muted words', async () => {

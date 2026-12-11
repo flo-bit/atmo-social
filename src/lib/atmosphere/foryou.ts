@@ -4,6 +4,8 @@ import { blog } from '#lib/apps/blog/index.js';
 import { events } from '#lib/apps/events/index.js';
 import { grain } from '#lib/apps/grain/index.js';
 import { streamplace } from '#lib/apps/streamplace/index.js';
+import { tangled } from '#lib/apps/tangled/index.js';
+import { watch } from '#lib/apps/watch/index.js';
 import { session } from '#lib/state/session.svelte.js';
 import {
 	ATMOSPHERE_COLLECTIONS,
@@ -16,14 +18,18 @@ export const ALL_ATMOSPHERE_KINDS: readonly AtmosphereKind[] = [
 	'blog',
 	'event',
 	'grain',
-	'livestream'
+	'livestream',
+	'review',
+	'repo'
 ];
 
 const APP_BY_KIND = {
 	blog,
 	event: events,
 	grain,
-	livestream: streamplace
+	livestream: streamplace,
+	review: watch,
+	repo: tangled
 } as const;
 
 export function enabledAtmosphereKinds(kinds?: readonly AtmosphereKind[]): AtmosphereKind[] {
@@ -99,8 +105,10 @@ export async function fetchForYouSkeleton({
 		return { feed: [], cursor: undefined };
 	}
 	const nsids = [...new Set(kinds.map((kind) => ATMOSPHERE_COLLECTIONS[kind]))];
+	const viewer = requestAccount();
 	await turn(signal);
-	if (!signedIn() || Date.now() < rateLimitedUntil) return { feed: [], cursor: undefined };
+	if (!signedIn() || requestAccount() !== viewer || Date.now() < rateLimitedUntil)
+		return { feed: [], cursor: undefined };
 	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT);
 	let res: { feed?: unknown; cursor?: unknown } | undefined;
 	try {

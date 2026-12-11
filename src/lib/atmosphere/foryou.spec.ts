@@ -52,9 +52,16 @@ describe('foryou client and kind filtering', () => {
 	});
 
 	it('filters enabledAtmosphereKinds by settings.appsOff and optional subset', () => {
-		expect(enabledAtmosphereKinds()).toEqual(['blog', 'event', 'grain', 'livestream']);
+		expect(enabledAtmosphereKinds()).toEqual([
+			'blog',
+			'event',
+			'grain',
+			'livestream',
+			'review',
+			'repo'
+		]);
 
-		mockSettings.appsOff = ['grain', 'streamplace'];
+		mockSettings.appsOff = ['grain', 'streamplace', 'watch', 'tangled'];
 		expect(enabledAtmosphereKinds()).toEqual(['blog', 'event']);
 		expect(enabledAtmosphereKinds(['event', 'grain', 'event'])).toEqual(['event']);
 		expect(enabledAtmosphereKinds([])).toEqual([]);
@@ -62,19 +69,19 @@ describe('foryou client and kind filtering', () => {
 
 	it('changes atmosphereSourceKey when enabled apps, subset, or account changes', () => {
 		const base = atmosphereSourceKey({ provider: 'foryou' });
-		expect(base).toBe('atmo:foryou:blog,event,grain,livestream:did:plc:viewer');
+		expect(base).toBe('atmo:foryou:blog,event,grain,livestream,review,repo:did:plc:viewer');
 
 		mockSettings.appsOff = ['blog'];
 		const noBlog = atmosphereSourceKey({ provider: 'foryou' });
 		expect(noBlog).not.toBe(base);
-		expect(noBlog).toBe('atmo:foryou:event,grain,livestream:did:plc:viewer');
+		expect(noBlog).toBe('atmo:foryou:event,grain,livestream,review,repo:did:plc:viewer');
 
 		const subset = atmosphereSourceKey({ provider: 'foryou', kinds: ['grain', 'event'] });
 		expect(subset).toBe('atmo:foryou:event,grain:did:plc:viewer');
 
 		mockSession.did = 'did:plc:other';
 		const switched = atmosphereSourceKey({ provider: 'foryou' });
-		expect(switched).toBe('atmo:foryou:event,grain,livestream:did:plc:other');
+		expect(switched).toBe('atmo:foryou:event,grain,livestream,review,repo:did:plc:other');
 	});
 
 	it('returns empty without calling the network when signed out or kinds is empty', async () => {
@@ -124,6 +131,12 @@ describe('foryou client and kind filtering', () => {
 			],
 			cursor: 'cursor-2'
 		});
+	});
+
+	it('only requests the documented Popfeed and legacy Tangled collections', async () => {
+		mockGet.mockResolvedValueOnce({ feed: [] });
+		await fetchForYouSkeleton({ kinds: ['review', 'repo'] });
+		expect(mockGet.mock.calls[0][1].nsid).toBe('social.popfeed.feed.review,sh.tangled.repo');
 	});
 
 	it('records a cooldown on 429 and skips requests until it expires', async () => {
