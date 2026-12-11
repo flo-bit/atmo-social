@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	settings: { atmosphereInForYou: true, appsOff: [] as string[] },
 	session: { signedIn: true, did: 'did:plc:alice' as string | null },
-	enabledKinds: ['blog', 'event', 'grain', 'livestream'] as AtmosphereKind[],
+	allKinds: ['blog', 'event', 'grain', 'livestream', 'review', 'repo'] as AtmosphereKind[],
+	enabledKinds: [] as AtmosphereKind[],
 	atmospherePages: vi.fn(),
 	persist: vi.fn(),
 	persisted: vi.fn<(key: string) => { data: unknown; at: number } | undefined>(),
@@ -46,7 +47,7 @@ vi.mock('./state/persist.js', () => ({
 }));
 vi.mock('./atmosphere/seen.js', () => ({ isSeen: (uri: string) => mocks.seen.has(uri) }));
 vi.mock('./atmosphere/foryou.js', () => ({
-	ALL_ATMOSPHERE_KINDS: ['blog', 'event', 'grain', 'livestream']
+	ALL_ATMOSPHERE_KINDS: mocks.allKinds
 }));
 vi.mock('./atmosphere/index.js', () => ({
 	FOR_YOU_FEED_URI: FOR_YOU,
@@ -134,7 +135,7 @@ beforeEach(() => {
 	mocks.settings.appsOff = [];
 	mocks.session.signedIn = true;
 	mocks.session.did = 'did:plc:alice';
-	mocks.enabledKinds = ['blog', 'event', 'grain', 'livestream'];
+	mocks.enabledKinds = [...mocks.allKinds];
 	saveKinds(mocks.enabledKinds);
 });
 
@@ -179,7 +180,9 @@ describe('companionSourcesFor and sourceKey', () => {
 		expect(companionSourcesFor(forYou)).toEqual([
 			{ source: { provider: 'foryou', kinds: mocks.enabledKinds }, weight: 1 }
 		]);
-		expect(sourceKey(forYou)).toContain('atmo:foryou:did:plc:alice:blog,event,grain,livestream:1');
+		expect(sourceKey(forYou)).toContain(
+			'atmo:foryou:did:plc:alice:blog,event,grain,livestream,review,repo:1'
+		);
 
 		const others: FeedSource[] = [
 			{ type: 'following' },

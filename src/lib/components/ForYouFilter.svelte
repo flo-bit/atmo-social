@@ -6,14 +6,13 @@
 	import type { AtmosphereKind } from '#lib/atmosphere/types.js';
 	import { settings } from '#lib/state/ui.svelte.js';
 
-	const labels: Record<string, string> = {
+	const labels: Record<AtmosphereKind, string> = {
 		blog: 'Blog posts',
 		event: 'Events',
 		grain: 'Photo galleries',
 		livestream: 'Live streams',
 		review: 'Movie and TV reviews',
-		repo: 'Repositories',
-		snippet: 'Code snippets'
+		repo: 'Repositories'
 	};
 	let open = $state(false);
 	let available = $derived(settings.atmosphereInForYou ? enabledAtmosphereKinds() : []);
@@ -68,7 +67,7 @@
 					onchange={(e) =>
 						(draft = e.currentTarget.checked ? [...draft, kind] : draft.filter((k) => k !== kind))}
 				/>
-				{labels[kind] ?? kind}
+				{labels[kind]}
 			</label>
 		{/each}
 		<Button class="mt-2 w-full" onclick={apply}>Apply</Button>

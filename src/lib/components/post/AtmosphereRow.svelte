@@ -13,12 +13,14 @@
 		Share
 	} from '@sketchyicons/svelte';
 	import { share } from '#lib/actions.js';
+	import BlogActions from '#lib/apps/blog/BlogActions.svelte';
 	import { imageUrl } from '#lib/apps/blog/images.js';
 	import { hostOf, publicationHref, readerHref } from '#lib/apps/blog/links.js';
 	import { opensHere } from '#lib/apps/blog/records.js';
 	import { blogSettings } from '#lib/apps/blog/settings.svelte.js';
 	import { eventHref, type EventResponse } from '#lib/apps/events/api.js';
 	import EventEmbed from '#lib/apps/events/EventEmbed.svelte';
+	import GrainActions from '#lib/apps/grain/GrainActions.svelte';
 	import { channelHref } from '#lib/apps/streamplace/links.js';
 	import { claimPlayback } from '#lib/apps/streamplace/playback.js';
 	import { writerFor } from '#lib/apps/tangled/write.js';
@@ -435,7 +437,15 @@
 		</a>
 	{/if}
 	<footer data-no-nav data-atmosphere-actions class="mt-1.5 flex items-center gap-5">
-		{#if item.kind === 'review'}
+		{#if !gated && item.kind === 'blog'}
+			<BlogActions post={item.post} />
+		{:else if !gated && item.kind === 'grain'}
+			<div class="w-40 max-w-full">
+				{#key session.did}
+					<GrainActions gallery={item.gallery} />
+				{/key}
+			</div>
+		{:else if item.kind === 'review'}
 			<a
 				href="/watch"
 				data-atmosphere-provenance

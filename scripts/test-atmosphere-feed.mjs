@@ -279,6 +279,7 @@ async function open({
 		pdsLookups: [],
 		images: [],
 		writes: [],
+		failNext: null,
 		likes: []
 	};
 
@@ -436,6 +437,14 @@ async function open({
 			}
 		}
 		if (nsid === 'org.tangled.feed.getStar') return json(route, { error: 'RecordNotFound' }, 404);
+		if (nsid === 'social.grain.gallery.getGalleries' || nsid === 'social.grain.comment.getThread') {
+			if (route.request().headers()['atproto-proxy'] !== 'did:web:grain.social#grain_appview')
+				return json(route, { error: 'BadProxy' }, 400);
+			if (url.searchParams.get('uris') === GRAIN_URI)
+				return json(route, { galleries: [{ uri: GRAIN_URI, favCount: 2, commentCount: 0 }] });
+			if (url.searchParams.get('subject') === GRAIN_URI) return json(route, { comments: [] });
+			return json(route, { error: 'BadSubject' }, 400);
+		}
 		if (nsid === 'com.atproto.repo.getRecord') {
 			const repo = url.searchParams.get('repo');
 			if (repo) state.pdsLookups.push(repo);
@@ -565,6 +574,10 @@ async function open({
 		if (nsid === 'com.atproto.repo.putRecord' || nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
 			state.writes.push(input);
+			if (state.failNext === input.collection) {
+				state.failNext = null;
+				return json(route, { error: 'InvalidRequest', message: 'Fixture write rejected' }, 400);
+			}
 			if (input.collection === 'app.bsky.feed.like') state.likes.push(input);
 			return json(route, {
 				uri: `at://${alice.did}/${input.collection}/${input.rkey ?? '3new'}`,
@@ -598,6 +611,80 @@ async function open({
 }
 
 for (const width of [1200, 360]) {
+	test(`Blog and Grain actions stay in For You and share reader state at ${width}px`, async () => {
+		const { browser, page, state, errors } = await open({
+			skeleton: [{ record: BLOG_URI }, { record: GRAIN_URI }]
+		});
+		try {
+			page.setDefaultTimeout(10000);
+			await page.setViewportSize({ width, height: 780 });
+			await page.goto(`${base}/`);
+			const actions = (kind) =>
+				page.locator(`[data-atmosphere-kind="${kind}"] [data-atmosphere-actions]`);
+			const blog = actions('blog');
+			const grain = actions('grain');
+			const ready = (row, name) => row.getByRole('button', { name, exact: true, disabled: false });
+			for (const row of [blog, grain]) {
+				await row.scrollIntoViewIfNeeded();
+				const boxes = await row
+					.getByRole('button')
+					.evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().toJSON()));
+				assert.equal(boxes.length, 3);
+				assert.ok(
+					boxes.every(
+						(b, i) => b.left >= 0 && b.right <= width && (!i || boxes[i - 1].right <= b.left)
+					)
+				);
+			}
+			state.failNext = 'social.grain.favorite';
+			await ready(grain, 'Like gallery (2)').click();
+			await page.getByText('Couldn’t update your like. Try again.').waitFor();
+			await ready(grain, 'Like gallery (2)').press('Enter');
+			await ready(grain, 'Like gallery (3)').waitFor();
+			assert.equal(state.writes.at(-1).record.subject, GRAIN_URI);
+			assert.equal(state.writes.at(-1).rkey, state.writes.at(-2).rkey);
+			await shot(page, `feed-grain-${width}`);
+			await ready(grain, 'Gallery comments (0)').click();
+			const dialog = page.getByRole('dialog', { name: 'Gallery comments' });
+			const draft = dialog.getByLabel('Public comment');
+			await draft.fill('Beautiful photos');
+			state.failNext = 'social.grain.comment';
+			await ready(dialog, 'Post').click();
+			await dialog.getByRole('alert').waitFor();
+			assert.equal(await draft.inputValue(), 'Beautiful photos');
+			await ready(dialog, 'Post').click();
+			await dialog.getByText('Beautiful photos', { exact: true }).waitFor();
+			assert.equal(state.writes.at(-1).record.subject, GRAIN_URI);
+			assert.equal(state.writes.at(-1).record.text, 'Beautiful photos');
+			await page.keyboard.press('Escape');
+			await ready(grain, 'Gallery comments (1)').waitFor();
+			state.failNext = 'site.standard.graph.recommend';
+			await ready(blog, 'Recommend').click();
+			await page.getByText('Fixture write rejected').waitFor();
+			await ready(blog, 'Recommend').press('Enter');
+			await ready(blog, 'Undo recommendation').waitFor();
+			assert.equal(state.writes.at(-1).record.document, BLOG_URI);
+			await ready(blog, 'Subscribe to publication').click();
+			await ready(blog, 'Unsubscribe from publication').waitFor();
+			assert.equal(
+				state.writes.at(-1).record.publication,
+				`at://${writer.did}/site.standard.publication/3pub`
+			);
+			assert.ok(state.writes.every((w) => w.repo === alice.did));
+			assert.equal(page.url(), `${base}/`);
+			assert.equal(page.context().pages().length, 1);
+			assert.equal(await page.getByRole('dialog').count(), 0);
+			await shot(page, `feed-blog-${width}`);
+			await page.getByRole('link', { name: 'Writer writes about Atmosphere' }).click();
+			await page.waitForURL(`**/profile/${writer.handle}/blog/${BLOG_RKEY}`);
+			await ready(page, 'Undo recommendation').waitFor();
+			await ready(page, 'Unsubscribe from publication').waitFor();
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+
 	test(`Feed controls refresh in place and filter the actual skeleton at ${width}px`, async () => {
 		const { browser, page, state, errors } = await open({ localSettings: { appsOff: ['grain'] } });
 		try {
@@ -613,6 +700,9 @@ for (const width of [1200, 360]) {
 			await filter.press('Enter');
 			await blog.waitFor();
 			assert.equal(await picker.getByLabel('Photo galleries').count(), 0);
+			assert.equal(await picker.getByLabel('Movie and TV reviews').isChecked(), true);
+			assert.equal(await picker.getByLabel('Repositories').isChecked(), true);
+			assert.equal(await picker.getByLabel(/snippet/i).count(), 0);
 			const box = await picker.boundingBox();
 			assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 720);
 			await shot(page, `feed-filter-${width}`);
@@ -658,8 +748,10 @@ for (const width of [1200, 360]) {
 			const all = skeleton();
 			await button('Apply').click();
 			const nsids = new URL((await all).url()).searchParams.get('nsid');
-			assert.match(nsids, /community.lexicon.calendar.event/);
-			assert.doesNotMatch(nsids, /social.grain.gallery/);
+			assert.equal(
+				nsids,
+				'site.standard.document,community.lexicon.calendar.event,place.stream.livestream,social.popfeed.feed.review,sh.tangled.repo'
+			);
 			assert.deepEqual(errors, []);
 		} finally {
 			await browser.close();
@@ -677,7 +769,10 @@ test('Settings -> Apps toggles Show in For You cleanly without jargon', async ()
 
 		const copy = await page.locator('main').innerText();
 		assert.doesNotMatch(copy, /at\s*protocol|atproto/i);
-		assert.match(copy, /blog posts, events, photo galleries and live streams/i);
+		assert.match(
+			copy,
+			/blog posts, events, photo galleries, live streams, reviews and repositories/i
+		);
 
 		await toggle.uncheck();
 		const savedOff = await page.evaluate(() =>
@@ -817,7 +912,9 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 			false,
 			'warned author images must not load before Show'
 		);
+		assert.equal(await warnedRow.locator('[data-blog-actions]').count(), 0);
 		await warnedRow.getByRole('button', { name: 'Show' }).click();
+		await warnedRow.locator('[data-blog-actions]').waitFor();
 		await warnedRow.getByText('Warned writes about Atmosphere').waitFor();
 
 		// J/K steps across posts and Atmosphere rows; L on an Atmosphere row does not like anything.

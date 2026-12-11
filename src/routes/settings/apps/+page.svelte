@@ -10,7 +10,7 @@
 
 <SettingToggle
 	label="Show in For You"
-	description="Include blog posts, events, photo galleries and live streams in For You."
+	description="Include blog posts, events, photo galleries, live streams, reviews and repositories in For You."
 	checked={settings.atmosphereInForYou}
 	onchange={(atmosphereInForYou) => saveSettings({ atmosphereInForYou })}
 />
