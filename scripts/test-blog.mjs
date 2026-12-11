@@ -12,6 +12,7 @@ const shot = (page, name) =>
 		? page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png` })
 		: undefined;
 const LABELER = 'did:plc:ar7c4by46qjdydhdevvrndac';
+const RECOMMEND = 'site.standard.graph.recommend';
 const SUBSCRIPTION = 'site.standard.graph.subscription';
 const date = '2026-11-18T12:00:00.000Z';
 const person = (name, extra = {}) => ({
@@ -546,6 +547,7 @@ async function open({
 		/** Threads asked for, by the post's key; replies written; whether a thread read fails. */
 		/** The reader's subscription records, newest first; deletes; cursors of a long document list. */
 		subscriptions: [],
+		recommendations: [],
 		deletes: [],
 		cursors: [],
 		failSubscribe: false,
@@ -649,6 +651,10 @@ async function open({
 				cid: 'bafy',
 				value
 			});
+			if (collection === RECOMMEND)
+				return json(route, {
+					records: state.recommendations.map((entry) => record(entry.rkey, entry.value))
+				});
 			if (collection === SUBSCRIPTION) {
 				state.records.push('subscriptions');
 				return json(route, {
@@ -786,7 +792,9 @@ async function open({
 		if (nsid === 'com.atproto.repo.deleteRecord') {
 			const input = route.request().postDataJSON();
 			state.deletes.push({ host: url.hostname, ...input });
-			state.subscriptions = state.subscriptions.filter((entry) => entry.rkey !== input.rkey);
+			if (input.collection === RECOMMEND)
+				state.recommendations = state.recommendations.filter((entry) => entry.rkey !== input.rkey);
+			else state.subscriptions = state.subscriptions.filter((entry) => entry.rkey !== input.rkey);
 			return json(route, {});
 		}
 		if (nsid === 'app.bsky.feed.getFeedGenerator')
@@ -794,6 +802,12 @@ async function open({
 		if (nsid === 'app.bsky.unspecced.getPostThreadV2') return json(route, { thread: [] });
 		if (nsid === 'com.atproto.repo.createRecord') {
 			const input = route.request().postDataJSON();
+			if (input.collection === RECOMMEND) {
+				state.writes.push({ host: url.hostname, ...input });
+				const rkey = `3rec${state.writes.length}`;
+				state.recommendations.push({ rkey, value: input.record });
+				return json(route, { uri: `at://${alice.did}/${RECOMMEND}/${rkey}`, cid: 'bafy' });
+			}
 			if (input.collection === SUBSCRIPTION) {
 				state.writes.push({ host: url.hostname, ...input });
 				if (state.failSubscribe)
@@ -1723,6 +1737,46 @@ test('a publication page shows nothing of a hidden, taken-down or unknown author
 			errors.filter((error) => !/500|Internal Server Error|taken down/.test(error)),
 			[]
 		);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('blog actions share recommendations and subscriptions between rows and reader', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true, mobile: true });
+	try {
+		await page.goto(`${base}/profile/clean.test/publication/3pub`);
+		const actions = page.locator('[data-blog-actions]');
+		await actions.getByRole('button', { name: 'Recommend', exact: true }).click();
+		await actions.getByRole('button', { name: 'Undo recommendation', disabled: false }).waitFor();
+		assert.equal(state.writes.length, 1);
+		const write = state.writes[0];
+		assert.equal(write.host, 'alice.pds.fixture.invalid');
+		assert.equal(write.repo, alice.did);
+		assert.equal(write.collection, RECOMMEND);
+		assert.deepEqual(write.record, {
+			$type: RECOMMEND,
+			document: `at://${clean.did}/site.standard.document/${RKEY}`,
+			createdAt: new Date(write.record.createdAt).toISOString()
+		});
+		await actions.getByRole('button', { name: 'Subscribe to publication' }).click();
+		await page.getByRole('button', { name: 'Subscribed', exact: true, disabled: false }).waitFor();
+		assert.ok(page.url().endsWith('/publication/3pub'));
+		await page.getByText('Clean writes', { exact: true }).click();
+		await page.waitForURL(reader(clean));
+		await actions.getByRole('button', { name: 'Undo recommendation' }).click();
+		await actions
+			.getByRole('button', { name: 'Recommend', exact: true, disabled: false })
+			.waitFor();
+		assert.equal(state.deletes[0].rkey, '3rec1');
+		assert.equal(state.deletes[0].collection, RECOMMEND);
+		await actions.getByRole('button', { name: 'Unsubscribe from publication' }).click();
+		await actions
+			.getByRole('button', { name: 'Subscribe to publication', exact: true, disabled: false })
+			.waitFor();
+		assert.equal(state.deletes[1].collection, SUBSCRIPTION);
+		assert.equal(state.records.filter((key) => key.endsWith(`:list:${RECOMMEND}`)).length, 1);
+		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
 	}

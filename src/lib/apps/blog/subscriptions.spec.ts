@@ -28,6 +28,8 @@ import { createRecord, deleteRecord } from '#lib/actions.js';
 import { get } from '#lib/api.js';
 import { toast } from '#lib/state/toast.svelte.js';
 import {
+	RECOMMEND_COLLECTION,
+	recommendations,
 	SUBSCRIPTION_COLLECTION,
 	bySubject,
 	publicationUri,
@@ -38,7 +40,7 @@ import {
 const publication = publicationUri('did:plc:writer', '3pub');
 const other = publicationUri('did:plc:writer', '3other');
 const listed = (rkey: string, subject: unknown) => ({
-	uri: `at://did:plc:me/${SUBSCRIPTION_COLLECTION}/${rkey}`,
+	uri: `at://${state.did}/${SUBSCRIPTION_COLLECTION}/${rkey}`,
 	cid: 'bafy',
 	value: { $type: SUBSCRIPTION_COLLECTION, publication: subject, createdAt: '2026-12-01T00:00:00Z' }
 });
@@ -52,22 +54,101 @@ beforeEach(() => {
 	state.did = `did:plc:me${account++}`;
 	state.loginOpen = false;
 	vi.mocked(createRecord).mockResolvedValue({
-		uri: `at://me/${SUBSCRIPTION_COLLECTION}/3new`
+		uri: `at://${state.did}/${SUBSCRIPTION_COLLECTION}/3new`
 	} as never);
 	vi.mocked(deleteRecord).mockResolvedValue(undefined);
 	serve();
 });
 
+describe('recommendations', () => {
+	const document = 'at://did:plc:writer/site.standard.document/3doc';
+	const uri = (key: string) => `at://${state.did}/${RECOMMEND_COLLECTION}/${key}`;
+	const entry = (key: string) => ({ uri: uri(key), value: { document } });
+
+	it('shares reads and optimistically creates one recommendation, then undoes it', async () => {
+		await Promise.all([recommendations.load(), recommendations.load()]);
+		expect(get).toHaveBeenCalledTimes(1);
+		expect(get).toHaveBeenCalledWith(
+			'com.atproto.repo.listRecords',
+			expect.objectContaining({ repo: state.did, collection: RECOMMEND_COLLECTION })
+		);
+		vi.mocked(createRecord).mockResolvedValueOnce({ uri: uri('new') } as never);
+		const saving = recommendations.set(document, true);
+		expect(recommendations.has(document)).toBe(true);
+		await Promise.all([saving, recommendations.set(document, true)]);
+		expect(createRecord).toHaveBeenCalledTimes(1);
+		expect(createRecord).toHaveBeenCalledWith(RECOMMEND_COLLECTION, {
+			document,
+			createdAt: expect.any(String)
+		});
+		await recommendations.set(document, false);
+		expect(deleteRecord).toHaveBeenCalledWith(uri('new'));
+	});
+
+	it('rolls back a lost reply and reads before retrying instead of duplicating', async () => {
+		vi.mocked(createRecord).mockRejectedValueOnce(new Error('Down'));
+		await recommendations.set(document, true);
+		expect(recommendations.has(document)).toBe(false);
+		expect(toast).toHaveBeenCalledWith('Down');
+		vi.mocked(get).mockResolvedValueOnce({ records: [entry('saved')] } as never);
+		await recommendations.set(document, true);
+		expect(recommendations.has(document)).toBe(true);
+		expect(createRecord).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses partial lists, foreign records and malformed targets', async () => {
+		for (const key of ['', '..', 'a/b', 'a?b'])
+			await subscriptions.set(publicationUri('did:plc:writer', key), true);
+		await subscriptions.set(publicationUri('invalid', 'key'), true);
+		await recommendations.set(publication, true);
+		expect(get).not.toHaveBeenCalled();
+		vi.mocked(get).mockResolvedValue({ records: [], cursor: 'again' } as never);
+		await recommendations.set(document, true);
+		expect(get).toHaveBeenCalledTimes(10);
+		vi.mocked(get).mockResolvedValueOnce({
+			records: [{ uri: `at://did:plc:other/${RECOMMEND_COLLECTION}/a`, value: { document } }]
+		} as never);
+		await recommendations.set(document, true);
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(recommendations.loaded).toBe(false);
+	});
+
+	it('ignores a stale read even when the same account signs back in', async () => {
+		const pending = Promise.withResolvers<unknown>();
+		vi.mocked(get).mockReturnValueOnce(pending.promise as never);
+		const old = recommendations.set(document, true);
+		recommendations.clear();
+		await recommendations.load();
+		pending.resolve({ records: [entry('old')] });
+		await old;
+		expect(recommendations.has(document)).toBe(false);
+		expect(createRecord).not.toHaveBeenCalled();
+	});
+
+	it('stops a duplicate cleanup on account change', async () => {
+		vi.mocked(get).mockResolvedValueOnce({ records: [entry('first'), entry('second')] } as never);
+		await recommendations.load();
+		const deleting = recommendations.set(document, false);
+		state.did = 'did:plc:other';
+		await recommendations.load();
+		await deleting;
+		expect(deleteRecord).toHaveBeenCalledTimes(1);
+		expect(recommendations.has(document)).toBe(false);
+	});
+});
+
 describe('bySubject', () => {
 	it('groups records by the publication they name and leaves out the rest', () => {
-		const found = bySubject([
-			listed('a', publication),
-			listed('b', other),
-			listed('c', publication),
-			listed('d', 'at://did:plc:writer/site.standard.document/3doc'),
-			listed('e', 42),
-			{ uri: 'nonsense', value: { publication } }
-		]);
+		const found = bySubject(
+			[
+				listed('a', publication),
+				listed('b', other),
+				listed('c', publication),
+				listed('d', 'at://did:plc:writer/site.standard.document/3doc'),
+				listed('e', 42)
+			],
+			state.did!
+		);
 		expect([...found]).toEqual([
 			[publication, ['a', 'c']],
 			[other, ['b']]
@@ -128,7 +209,7 @@ describe('subscriptions', () => {
 		expect(new Date(record.createdAt as string).toISOString()).toBe(record.createdAt);
 		// The server chooses the key, as for atmo.blog's.
 		expect(rkey).toBeUndefined();
-		answer({ uri: `at://me/${SUBSCRIPTION_COLLECTION}/3new` });
+		answer({ uri: `at://${state.did}/${SUBSCRIPTION_COLLECTION}/3new` });
 		await saving;
 		expect(subscriptions.has(publication)).toBe(true);
 	});
@@ -188,7 +269,8 @@ describe('subscriptions', () => {
 		await subscriptions.set(publication, false);
 		expect(subscriptions.has(publication)).toBe(true);
 		expect(toast).toHaveBeenCalledWith('Down');
-		// The one that is left goes with the next try.
+		// Read again after the uncertain write. Only the remaining key is retried.
+		serve(listed('c', publication));
 		await subscriptions.set(publication, false);
 		expect(vi.mocked(deleteRecord).mock.calls.at(-1)?.[0]).toMatch(/\/c$/);
 		expect(subscriptions.has(publication)).toBe(false);

@@ -59,10 +59,19 @@ app is `src/lib/apps/blog/`.
   it is not called empty before the collection has been read to its end. The page is under the same moderation as the reader, and nothing is read from the
   author's server before it is known. A publication's own colours are not used: the page
   keeps the app's.
+- **Post actions** (`BlogActions.svelte`): the reader and post rows share Recommend and Subscribe.
+  Comments links to the author's announcement when present, unless replies are already inline.
+  Recommend creates `site.standard.graph.recommend` with `document` (the document's AT-URI)
+  and `createdAt` (ISO timestamp). Both graph records use server-assigned TIDs, as specified by
+  `standard.site` in `at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema`.
+  The existing `transition:generic` grant covers public repository creates and deletes; no
+  extra sign-in permissions are requested. Each collection is read once per session, up to
+  ten pages of 100. Incomplete reads prevent writes. A failed write is rolled back, and the
+  next attempt reads again to avoid creating a duplicate if only the response was lost.
 - **Subscribing** (`subscriptions.svelte.ts`, `SubscribeButton.svelte`): a
   `site.standard.graph.subscription` record in the reader's own account, written exactly as
   atmo.blog writes it (`{ $type, publication, createdAt }`, a key the server chooses), under
-  the sign-in's `transition:generic`. Whether the reader subscribes is read from their own
+  the same grant. Whether the reader subscribes is read from their own
   records, that one collection, once per account; atmo.blog asks its index, which this app
   has no access to as the reader. The button changes at once and goes back, with a notice,
   if saving fails; it writes nothing before those records are known and one record however
@@ -114,9 +123,10 @@ the Bluesky app view (the author's moderation) and, on `/blog`, atmo.blog or mic
 Opening a post in the reader also loads its pictures: uploaded ones from Bluesky's image CDN,
 and any picture the post links to from whatever host the author chose, without a referrer.
 Those hosts learn the reader's address and that the picture was shown; pictures outside the
-CDN have no size limit and no reserved space. Nothing is written.
+CDN have no size limit and no reserved space. Reading writes nothing. Recommendations and
+subscriptions are public records in the reader's account.
 
-Not included: recommending, cards for links to a publication, and a publication's colours.
+Not included: cards for links to a publication and a publication's colours.
 
 `pnpm test:blog` runs the app in a browser against `pnpm dev` with every request mocked: the
 moderation gates of the reader, the profile section, cards and `/blog`, a busy and a failed
