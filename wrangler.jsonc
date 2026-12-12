@@ -6,12 +6,12 @@
 	"routes": [{ "pattern": "atmo.social", "custom_domain": true }],
 	"workers_dev": false,
 	"preview_urls": false,
-	// Only for /api/* (the mini-app card endpoint); every other path is a static file.
+	// API endpoints and crawler previews; ordinary profile visits pass through to ASSETS.
 	"main": "src/worker/index.ts",
 	"assets": {
 		"directory": "./build",
 		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
-		"run_worker_first": ["/api/*"]
+		"run_worker_first": ["/api/*", "/profile/*"]
 	}
 }

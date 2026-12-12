@@ -1,9 +1,10 @@
 # Deployment
 
 The build is a static single-page app. Serve `build/` from the site root with `index.html`
-as the fallback for unknown paths, and `/api/*` from the Worker in `src/worker/` (two routes,
-`/api/tile-card` and `/api/image`, which need no bindings or secrets). Without it the app works,
-mini-apps named in articles, chat and descriptions stay links, and 3D photos fail with a note. `pnpm dev` answers the same routes.
+as the fallback for unknown paths. The Worker in `src/worker/` serves `/api/tile-card`,
+`/api/image` and [shared link previews](./previews.md). Without it the app works, mini-apps
+named in articles, chat and descriptions stay links, 3D photos fail with a note, and links
+get the generic site card. `pnpm dev` only emulates the tile and image endpoints.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
 the prerendered `/oauth-client-metadata.json`:
@@ -26,7 +27,8 @@ and `transition:chat.bsky` scopes.
 
 Production is the Cloudflare Worker `atmo-social` (see `wrangler.jsonc`) on the
 `atmo.social` custom domain: the build's files, and the Worker's script (`src/worker/index.ts`)
-only for `/api/*` (`run_worker_first`). Card answers are kept in Cloudflare's cache. Workers
+first for `/api/*` and `/profile/*` (`run_worker_first`). Only tile cards and the image
+proxy use Cloudflare's Cache API; preview HTML and status JSON are not stored. Workers
 Builds deploys every push to `master` with:
 
 | Setting       | Value                                        |
