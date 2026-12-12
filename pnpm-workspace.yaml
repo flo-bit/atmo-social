@@ -8,6 +8,6 @@ allowBuilds:
   '@vgpu/adapter-node': false
   protobufjs: false
   webgpu: false
-# Kit 0.46.0 provides the preview adapters and renderer. Remove after 2026-12-13 04:00 UTC.
+# Kit 0.46.1 preserves avatar transparency. Remove after 2026-12-13 14:00 UTC.
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.46.0'
+  - '@atmo-dev/kit@0.46.1'
