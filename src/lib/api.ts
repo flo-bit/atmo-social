@@ -116,7 +116,14 @@ const failure = (res: {
 		res.status === 429 ? (parseRetryAfter(res.headers) ?? 30_000) : undefined
 	);
 
-type Options = { signal?: AbortSignal; proxy?: `${string}#${string}` };
+type Options = { signal?: AbortSignal; proxy?: `${string}#${string}`; account?: string };
+
+/** A viewer-bound operation must not start on another session while waiting for auth. */
+function checkAccount(requested: number, account?: string) {
+	if (account === undefined) return;
+	sameAccount(requested);
+	if (account !== owner) throw new ApiError('AccountChanged', 'The account changed', 409);
+}
 
 export async function get<K extends keyof XRPCQueries & string>(
 	nsid: K,
@@ -125,7 +132,9 @@ export async function get<K extends keyof XRPCQueries & string>(
 ): Promise<QueryOutput<K>> {
 	// Drop undefined values so optional parameters can be passed through unconditionally.
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+	const requested = epoch;
 	await authPending;
+	checkAccount(requested, options.account);
 	const started = epoch;
 	const client = pick(nsid, options.proxy) as Client<any, any>;
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
@@ -140,7 +149,9 @@ export async function post<K extends keyof XRPCProcedures & string>(
 	input?: Record<string, unknown> | Blob,
 	options: Options & { params?: Record<string, unknown> } = {}
 ): Promise<ProcedureOutput<K>> {
+	const requested = epoch;
 	await authPending;
+	checkAccount(requested, options.account);
 	const started = epoch;
 	const client = pick(nsid, options.proxy) as Client<any, any>;
 	const res = await client.post(nsid, {

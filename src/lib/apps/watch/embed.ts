@@ -1,6 +1,5 @@
 import {
 	REVIEW_COLLECTION,
-	reviewFromRecord,
 	type ReviewCardModel,
 	type ReviewRecordInput,
 	type ReviewRef
@@ -10,6 +9,7 @@ import { session } from '#lib/state/session.svelte.js';
 import { current, loadAuthor } from '../blog/author.js';
 import { IndexError, selfLabelled, xrpc } from './api.js';
 import { actorOf, listable } from './moderation.js';
+import { reviewForCard } from './records.js';
 
 // A review linked in a post, for Kit's review card. Its author is looked up first, for the
 // reader: a review by someone the reader blocked, muted or should not be shown is never asked
@@ -40,7 +40,7 @@ async function fromIndex(did: string, rkey: string): Promise<ReviewCardModel | n
 	const value = record.value;
 	if (record.uri !== uri || record.did !== did || typeof value !== 'object' || !value) return null;
 	if (selfLabelled(value)) return null;
-	const review = reviewFromRecord({
+	const review = reviewForCard({
 		uri,
 		did,
 		value: value as ReviewRecordInput['value'],

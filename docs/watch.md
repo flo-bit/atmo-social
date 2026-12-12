@@ -92,9 +92,27 @@ says "Network error".
     `swapRecord` so a changed record cannot be removed. No additional OAuth scope is requested.
     Other clients' changes require a reload; concurrent writes from other sessions can still
     race. Public counts follow index ingestion and can lag.
-- **Ratings and watchlists** stay on atmo.watch via title links. Kit 0.42.0 provides readers
-  and list helpers, not the log record builders or the list creation and deduplication commands
-  that atmo.watch uses. The reader's own favourites and empty lists also link there.
+- **Ratings and watchlists** (`WatchActions.svelte`, `library.ts`): signed-in review cards
+  offer half-star ratings and watchlist membership under the poster. Both are **public**.
+  Rating also logs the watch. Clear removes the latest rating, not the watch or review text;
+  an older rating can become current. The reader's own favourites still link to atmo.watch.
+  - On demand, the browser reads the viewer's full lists, items and reviews from their PDS.
+    Reads are shared per account and repository commit. Incomplete pagination (over 100 pages
+    per collection), malformed records or a changing commit stop the action. No new scopes.
+  - `records.ts` checks Popfeed fields without stripping extensions. The viewer's target
+    supplies existing metadata. New entries use the displayed review's title and genres and
+    optionally a validated release date and TMDB poster URL, never another person's blob.
+    This is user-supplied data, not a separate TMDB lookup. Missing genres without an owned
+    source prevent creation. No TMDB credentials or new services are involved.
+  - Kit's `planRating`, `planWatchlist` and record builders decide what to change. List creation,
+    replacements and cleanup go into **one** `com.atproto.repo.applyWrites` transaction, not
+    separate writes. `swapCommit` guards the whole snapshot including membership, absence and
+    every record CID. There is no separate list creation for `resolveWatchlist` to reconcile.
+    A conflict stops the write. An unconfirmed result requires reloading the library, never
+    automatic replay. The public index and profile grids can lag behind successful changes.
+  - Development requires the Kit watch-data write plans and conversion fixes (local build
+    `262804f`; see [development](./development.md) for `kit:local`). Update the registry
+    dependency to a release containing them before shipping.
 
 **What is requested, and from whom.**
 

@@ -7,7 +7,6 @@ import {
 	mediaKey,
 	pickFavoritesList,
 	recordPoster,
-	reviewFromRecord,
 	supportedCreativeWorkType,
 	yearOf,
 	type MediaSummary,
@@ -16,6 +15,7 @@ import {
 	type SupportedCreativeWorkType
 } from '@atmo-dev/kit/watch-data';
 import { inParallel } from '#lib/util/parallel.js';
+import { reviewForCard } from './records.js';
 
 // Films and shows are read from atmo.watch's public index. It holds Popfeed's records of every
 // kind (music, books, games too); only films and shows are kept here. Its answers are taken as
@@ -188,7 +188,7 @@ export function writtenReview(record: Json): Timed | undefined {
 	const did = text(record.did);
 	if (!did || !recordOf(record.uri, did, REVIEW_COLLECTION)) return undefined;
 	if (!isObject(record.value) || selfLabelled(record.value)) return undefined;
-	const review = reviewFromRecord({
+	const review = reviewForCard({
 		uri: record.uri as string,
 		did,
 		value: record.value as ReviewRecordInput['value'],
