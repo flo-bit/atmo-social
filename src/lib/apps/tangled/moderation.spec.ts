@@ -137,6 +137,19 @@ describe('tangledForm', () => {
 		const form = (labels: unknown) =>
 			tangledForm([looked(account(owner, { labels }))], signedIn, false);
 		expect(form([label(owner, 'custom')])).toBe('link');
+		const unrelated = interpretLabelValueDefinition({
+			identifier: 'unrelated',
+			severity: 'inform',
+			blurs: 'none',
+			locales: []
+		});
+		const mappings: Record<string, typeof unrelated>[] = [{}, { unrelated }];
+		for (const mapping of mappings) {
+			const author = account(owner, { labels: [label(owner, 'custom')] });
+			expect(
+				tangledForm([looked(author)], { ...signedIn, labelDefs: { [LABELER]: mapping } }, false)
+			).toBe('link');
+		}
 		expect(form([{ val: 'developer' }])).toBe('link');
 		expect(form([label(writer, 'bot')])).toBe('link');
 		expect(form([{ ...label(owner, 'bot'), src: owner }])).toBe('card');

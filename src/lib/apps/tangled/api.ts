@@ -7,7 +7,7 @@ import {
 	tangledUrl,
 	type TangledRepo
 } from '@atmo-dev/kit/tangled-data';
-import { Pager, pager } from '#lib/state/pager.svelte.js';
+import { Pager } from '#lib/state/pager.svelte.js';
 import { current, loadAuthors } from '../blog/author.js';
 import { mayName } from './moderation.js';
 import { tangledFetch } from './reader.js';
@@ -47,44 +47,38 @@ const REPOS = 20;
  * An account's public repositories, newest first. The accounts their forks came from are looked
  * up with each page, for the reader's blocks and mutes; a page whose lookup failed is an error.
  */
-export const repoList = (did: string) =>
-	pager(
-		`tangled:repos:${did}`,
-		() =>
-			new Pager<ListedRepo>(
-				async (cursor) => {
-					const { repos, cursor: next } = await getRepos(
-						did,
-						{ limit: REPOS, cursor },
-						{ timeout: 10_000, fetch: tangledFetch() }
-					).catch(unanswered);
-					const sourceOf = (repo: TangledRepo) =>
-						repo.source?.kind === 'tangled' ? repo.source.owner?.did : undefined;
-					const dids = repos.flatMap((repo) => sourceOf(repo) ?? []);
-					const found = dids.length
-						? await loadAuthors(dids)
-						: new Map<string, AppBskyActorDefs.ProfileViewDetailed>();
-					return {
-						items: repos
-							.filter((repo) => repo.owner.did === did)
-							.map((repo) => {
-								const source = sourceOf(repo);
-								return source ? { repo, source: found.get(source) ?? null } : { repo };
-							}),
-						cursor: next
-					};
-				},
-				(item) => item.repo.did
-			)
+export const repoList = (did: string, fetch = tangledFetch()) =>
+	new Pager<ListedRepo>(
+		async (cursor) => {
+			const { repos, cursor: next } = await getRepos(
+				did,
+				{ limit: REPOS, cursor },
+				{ timeout: 10_000, fetch }
+			).catch(unanswered);
+			const sourceOf = (repo: TangledRepo) =>
+				repo.source?.kind === 'tangled' ? repo.source.owner?.did : undefined;
+			const dids = repos.flatMap((repo) => sourceOf(repo) ?? []);
+			const found = dids.length
+				? await loadAuthors(dids)
+				: new Map<string, AppBskyActorDefs.ProfileViewDetailed>();
+			return {
+				items: repos
+					.filter((repo) => repo.owner.did === did)
+					.map((repo) => {
+						const source = sourceOf(repo);
+						return source ? { repo, source: found.get(source) ?? null } : { repo };
+					}),
+				cursor: next
+			};
+		},
+		(item) => item.repo.did
 	);
 
 /** Kit checks the actor, but activity can also name other repository owners. */
-export async function activityOf(did: string) {
-	const { months } = await getActivity(
-		did,
-		{ months: 6 },
-		{ timeout: 20_000, fetch: tangledFetch() }
-	).catch(unanswered);
+export async function activityOf(did: string, fetch: typeof globalThis.fetch) {
+	const { months } = await getActivity(did, { months: 6 }, { timeout: 20_000, fetch }).catch(
+		unanswered
+	);
 	const others = months
 		.flatMap((month) =>
 			[...month.commitRepos, ...month.repos, ...month.issues, ...month.pulls].map(
@@ -167,23 +161,19 @@ export function readSnippets(
 
 const SNIPPETS = 10;
 /** An account's snippets, newest first; their text is read as each comes near the screen. */
-export const snippetList = (did: string, handle?: string) =>
-	pager(
-		`tangled:snippets:${did}`,
-		() =>
-			new Pager<ListedSnippet>(
-				async (cursor) => {
-					const url = new URL(`${TANGLED_API}/xrpc/org.tangled.string.listStrings`);
-					url.search = new URLSearchParams({
-						subject: did,
-						limit: String(SNIPPETS),
-						...(cursor ? { cursor } : {})
-					}).toString();
-					const body = await fetch(url, { signal: AbortSignal.timeout(10_000) })
-						.then((response) => (response.ok ? response.json() : unanswered()))
-						.catch(unanswered);
-					return readSnippets(body, did, handle);
-				},
-				(item) => item.uri
-			)
+export const snippetList = (did: string, handle?: string, fetch = tangledFetch()) =>
+	new Pager<ListedSnippet>(
+		async (cursor) => {
+			const url = new URL(`${TANGLED_API}/xrpc/org.tangled.string.listStrings`);
+			url.search = new URLSearchParams({
+				subject: did,
+				limit: String(SNIPPETS),
+				...(cursor ? { cursor } : {})
+			}).toString();
+			const body = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+				.then((response) => (response.ok ? response.json() : unanswered()))
+				.catch(unanswered);
+			return readSnippets(body, did, handle);
+		},
+		(item) => item.uri
 	);

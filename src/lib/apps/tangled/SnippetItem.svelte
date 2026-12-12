@@ -16,13 +16,11 @@
 	let near = $state(false);
 	// The text is on the account's own server, which the profile has asked already (for the
 	// apps it has records in): reading it there tells that server nothing new.
-	let snippet = $derived(
-		near
-			? query(`tangled:snippet:${item.uri}`, () =>
-					getSnippet(did, item.rkey, { hosts: 'any', timeout: 10_000, fetch: tangledFetch() })
-				)
-			: undefined
-	);
+	let snippet = $derived.by(() => {
+		if (!near) return undefined;
+		const fetch = tangledFetch();
+		return query(null, () => getSnippet(did, item.rkey, { hosts: 'any', timeout: 10_000, fetch }));
+	});
 	// A long snippet is cut short (Kit keeps 400 lines and 64 KB): say which lines show.
 	let cut = $derived.by(() => {
 		const data = snippet?.data;

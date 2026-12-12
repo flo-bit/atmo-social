@@ -9,6 +9,7 @@ import { ATMOSPHERE_COLLECTIONS } from './types.js';
  * for its current card. Never enumerate repos or contact an arbitrary PDS or did:web host. */
 export async function recommendedRepo(did: string, rkey: string, signal: AbortSignal) {
 	if (!/^did:plc:[a-z2-7]{24}$/.test(did)) return null;
+	const fetch = tangledFetch();
 	const account = await loadAccount(did);
 	if (account.did !== did || !isTangledHost(account.pds)) return null;
 	const collection = ATMOSPHERE_COLLECTIONS.repo;
@@ -32,7 +33,7 @@ export async function recommendedRepo(did: string, rkey: string, signal: AbortSi
 		!isRecordKey(value.name)
 	)
 		return null;
-	const repo = await getRepo(did, value.name, { signal, fetch: tangledFetch() });
+	const repo = await getRepo(did, value.name, { signal, fetch });
 	if (
 		!repo ||
 		repo.owner.did !== did ||

@@ -48,8 +48,11 @@ class Session {
 	ready = $state(false);
 	/** Initial preference load settled, possibly using defaults after an error. */
 	prefsReady = $state(false);
-	/** Viewer preferences are known, not a signed-in fallback after a failed read. */
-	prefsKnown = $state(false);
+	/** A non-persisted identity for actor snapshots read with this login's confirmed
+	 * subscriptions. Undefined while refreshing, null on failure. Cached preferences
+	 * remain available for screens that don't require a fresh authorization. */
+	moderationContext = $state<string | null>();
+	#policyRequest = 0;
 	did = $state<string | null>(null);
 	generation = $state(0);
 	profile = $state.raw<AppBskyActorDefs.ProfileViewDetailed | null>(null);
@@ -142,7 +145,7 @@ class Session {
 		this.profile = (did && (persisted('session:profile')?.data as typeof this.profile)) || null;
 		const prefs = did ? (persisted('session:prefs')?.data as RawPref[] | undefined) : undefined;
 		this.prefs = parsePrefs(prefs ?? []);
-		this.prefsKnown = this.prefsReady = !did || !!prefs;
+		this.prefsReady = !did || !!prefs;
 		const labelers = persisted('session:labelers')?.data as any[] | undefined;
 		this.labelerViews = labelers ?? [];
 		this.labelDefs = labelers ? (interpretLabelerDefinitions(labelers as any) as any) : {};
@@ -171,6 +174,8 @@ class Session {
 		}
 		const previous = this.did;
 		if (user.did !== previous) {
+			this.#policyRequest++;
+			this.moderationContext = undefined;
 			// The account on screen is not the one that is signed in (a switch, here or in
 			// another tab, a sign-out or an expired login): discard what was shown.
 			// Before anything else: it reads saved posts as whoever is signed in.
@@ -268,8 +273,10 @@ class Session {
 
 	async #load() {
 		clearInterval(this.#timer);
-		void this.loadLabelers();
-		if (!this.did) return;
+		if (!this.did) {
+			void this.loadPrefs();
+			return;
+		}
 		const did = this.did;
 		await Promise.allSettled([this.loadProfile(), this.loadPrefs()]);
 		if (did !== this.did) return;
@@ -293,30 +300,40 @@ class Session {
 	}
 
 	async loadPrefs() {
-		if (!this.did) return;
-		const did = this.did;
-		const { preferences } = await get('app.bsky.actor.getPreferences');
-		if (did !== this.did) return;
-		this.#setPrefs(preferences as RawPref[]);
-		void this.loadLabelers();
+		const request = ++this.#policyRequest;
+		this.moderationContext = undefined;
+		if (this.did) {
+			try {
+				const { preferences } = await get('app.bsky.actor.getPreferences');
+				if (request !== this.#policyRequest) return;
+				this.#setPrefs(preferences as RawPref[]);
+			} catch (error) {
+				if (request === this.#policyRequest) this.moderationContext = null;
+				throw error;
+			}
+		}
+		void this.#loadLabelers(request);
 	}
 
 	#setPrefs(raw: RawPref[]) {
 		this.prefs = parsePrefs(raw);
-		this.prefsKnown = this.prefsReady = true;
+		this.prefsReady = true;
 		setLabelers(this.prefs.labelers);
 		persist('session:prefs', raw);
 	}
 
-	async loadLabelers() {
+	async #loadLabelers(request: number) {
 		try {
 			const dids = [...new Set([BSKY_LABELER, ...this.prefs.labelers])];
 			const { views } = await get('app.bsky.labeler.getServices', { dids, detailed: true });
+			if (request !== this.#policyRequest) return;
 			this.labelerViews = views;
 			persist('session:labelers', views);
 			this.labelDefs = interpretLabelerDefinitions(views as any) as any;
+			this.moderationContext = crypto.randomUUID();
 		} catch {
-			/* Built-in label definitions still apply. */
+			if (request === this.#policyRequest) this.moderationContext = null;
+			return;
 		}
 	}
 
@@ -326,13 +343,23 @@ class Session {
 		const previous = this.prefs;
 		// Optimistic local update first; the server copy is authoritative afterwards.
 		this.prefs = parsePrefs(change(previous.raw));
+		const changingLabelers = this.prefs.labelers.join() !== previous.labelers.join();
+		if (changingLabelers) {
+			this.#policyRequest++;
+			this.moderationContext = undefined;
+		}
 		try {
 			const { preferences } = await get('app.bsky.actor.getPreferences');
 			const next = change(preferences as RawPref[]);
 			await post('app.bsky.actor.putPreferences', { preferences: next });
 			this.#setPrefs(next);
+			if (changingLabelers || this.prefs.labelers.join() !== previous.labelers.join()) {
+				this.moderationContext = undefined;
+				void this.#loadLabelers(++this.#policyRequest);
+			}
 		} catch (e) {
 			this.prefs = previous;
+			if (changingLabelers) void this.loadPrefs().catch(() => {});
 			throw e;
 		}
 	}

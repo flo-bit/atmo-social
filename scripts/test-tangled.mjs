@@ -70,6 +70,7 @@ const label = (who, val) => ({ src: LABELER, uri: who.did, val, cts: date });
 const labels = {
 	[hidden.did]: [label(hidden, '!hide')],
 	[labelled.did]: [{ ...label(labelled, 'developer'), src: BADGES }],
+	[writer.did]: [{ ...label(writer, 'developer'), src: BADGES }],
 	[alice.did]: [
 		{
 			...label(alice, 'developer'),
@@ -80,17 +81,26 @@ const labels = {
 	[warned.did]: [label(warned, '!warn')]
 };
 const viewers = {
+	[owner.did]: {
+		knownFollowers: {
+			count: 2,
+			followers: [
+				{ ...hidden, labels: labels[hidden.did] },
+				{ ...labelled, labels: labels[labelled.did] }
+			]
+		}
+	},
 	[blocked.did]: { blocking: `at://${alice.did}/app.bsky.graph.block/b` },
 	[muted.did]: { muted: true },
 	[hushed.did]: { muted: true }
 };
 const find = (id) => people.find((who) => who.did === id || who.handle === id);
-const profileOf = (id, signedIn) => {
+const profileOf = (id, signedIn, badges) => {
 	const who = find(id);
 	return (
 		who && {
 			...who,
-			labels: labels[who.did] ?? [],
+			labels: (labels[who.did] ?? []).filter((label) => badges || label.src !== BADGES),
 			// Blocks and mutes are the reader's: none signed out.
 			viewer: signedIn ? (viewers[who.did] ?? {}) : {}
 		}
@@ -208,6 +218,10 @@ const activity = {
 				{
 					repo: { name: 'repo1', ownerDid: owner.did, ownerHandle: owner.handle },
 					kind: 'created'
+				},
+				{
+					repo: { name: 'badge-repo', ownerDid: writer.did, ownerHandle: writer.handle },
+					kind: 'forked'
 				},
 				{
 					repo: { name: 'quiet-repo', ownerDid: muted.did, ownerHandle: muted.handle },
@@ -352,7 +366,14 @@ async function open({
 	});
 	let release;
 	const held = new Promise((resolve) => (release = resolve));
-	const state = { tangled: [], written: [], deleted: [], release };
+	const state = {
+		tangled: [],
+		written: [],
+		deleted: [],
+		release,
+		subscribed: true,
+		badgeBatches: 0
+	};
 	const json = (route, body, status = 200) =>
 		route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 	const text = (route, body) => route.fulfill({ status: 200, contentType: 'text/plain', body });
@@ -528,21 +549,22 @@ async function open({
 			const who = find(params.get('handle'));
 			return who ? json(route, { did: who.did }) : json(route, { error: 'InvalidRequest' }, 400);
 		}
+		const badges = request.headers()['atproto-accept-labelers']?.includes(BADGES);
 		if (nsid === 'app.bsky.actor.getProfile') {
-			const profile = profileOf(params.get('actor'), signedIn);
-			if (profile && !request.headers()['atproto-accept-labelers']?.includes(BADGES))
-				profile.labels = profile.labels.filter((label) => label.src !== BADGES);
+			const profile = profileOf(params.get('actor'), signedIn, badges);
 			return profile
 				? json(route, profile)
 				: json(route, { error: 'InvalidRequest', message: 'Profile not found' }, 400);
 		}
-		if (nsid === 'app.bsky.actor.getProfiles')
+		if (nsid === 'app.bsky.actor.getProfiles') {
+			if (badges) state.badgeBatches++;
 			return json(route, {
 				profiles: params
 					.getAll('actors')
-					.map((actor) => profileOf(actor, signedIn))
+					.map((actor) => profileOf(actor, signedIn, badges))
 					.filter(Boolean)
 			});
+		}
 		if (nsid === 'app.bsky.feed.getPostThread') {
 			const rkey = params.get('uri').split('/').at(-1);
 			return threads[rkey] ? json(route, { thread: thread(rkey) }) : missing(route);
@@ -551,6 +573,7 @@ async function open({
 		if (nsid === 'app.bsky.feed.getAuthorFeed') return json(route, { feed: [] });
 		if (nsid === 'app.bsky.actor.getPreferences') {
 			if (holdPrefs) await held;
+			if (!state.subscribed) return json(route, { preferences: [] });
 			return json(route, {
 				preferences: [
 					{ $type: 'app.bsky.actor.defs#labelersPref', labelers: [{ did: BADGES }] },
@@ -567,6 +590,8 @@ async function open({
 				]
 			});
 		}
+		if (nsid === 'app.bsky.labeler.getServices' && !params.getAll('dids').includes(BADGES))
+			return json(route, { views: [] });
 		if (nsid === 'app.bsky.labeler.getServices')
 			return json(route, {
 				views: [
@@ -890,6 +915,143 @@ test('informational account and profile labels allow all three tabs, including m
 		}
 		assert.deepEqual(errors, []);
 	} finally {
+		await browser.close();
+	}
+});
+
+test('a clean owner with labelled known followers rechecks each tab before any new reads', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByText('core, by Owner').waitFor();
+		const snippets = () => state.tangled.filter((entry) => entry.includes('listStrings'));
+		const profile = '**/xrpc/app.bsky.actor.getProfile?*';
+		const held = Promise.withResolvers();
+		await page.route(profile, async (route) => {
+			if (new URL(route.request().url()).searchParams.get('actor') !== owner.did)
+				return route.fallback();
+			await held.promise;
+			await route.fulfill({ status: 500, json: { error: 'InternalServerError' } });
+		});
+		await page.getByRole('tab', { name: 'Snippets' }).click();
+		await page.getByRole('status', { name: 'Loading' }).first().waitFor({ timeout: 5000 });
+		assert.deepEqual(snippets(), []);
+		held.resolve();
+		await page.locator('[data-tangled-gate="unknown"]').waitFor({ timeout: 5000 });
+		assert.deepEqual(snippets(), []);
+		await page.unroute(profile);
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByText("console.log('hello from a snippet');").waitFor();
+		await page.route(profile, (route) =>
+			route.fulfill({ json: { ...owner, labels: [], viewer: { muted: true } } })
+		);
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.locator('[data-tangled-gate="warning"]').waitFor({ timeout: 5000 });
+		assert.ok(!state.tangled.some((entry) => entry.includes('getProfileActivity')));
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('changing subscriptions checks fork and activity owners again and invalidates warm approvals', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true, hideBadges: true });
+	try {
+		state.subscribed = false;
+		await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByText('Forked from writer.test/jacquard').waitFor();
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.getByText('badge-repo').first().waitFor({ timeout: 5000 });
+		state.subscribed = true;
+		await page.evaluate(async () => {
+			const url = performance
+				.getEntriesByType('resource')
+				.find((entry) => new URL(entry.name).pathname === '/src/lib/state/session.svelte.ts').name;
+			const { session } = await import(url);
+			await session.loadPrefs();
+		});
+		await page.getByRole('link', { name: 'repo1' }).waitFor();
+		assert.ok(state.badgeBatches > 0);
+		assert.equal(await page.getByText('badge-repo').count(), 0);
+		await page.getByRole('tab', { name: 'Repos' }).click();
+		await page.getByText('Forked from another repository').first().waitFor();
+		assert.equal(await page.getByText('Forked from writer.test/jacquard').count(), 0);
+		// Reload with a previously successful policy in IndexedDB but failed current preferences.
+		await page.route('**/xrpc/app.bsky.actor.getPreferences*', (route) =>
+			route.fulfill({ status: 500, json: { error: 'InternalServerError' } })
+		);
+		await page.reload();
+		state.tangled.length = 0;
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.locator('[data-tangled-gate="unknown"]').waitFor({ timeout: 5000 });
+		assert.deepEqual(about(state, owner), []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('switching accounts discards a pending activity lookup and checks the new viewer', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true, hold: true });
+	try {
+		const second = await login();
+		second.value.info.sub = poster.did;
+		second.value.info.aud = 'https://poster.pds.fixture.example.org';
+		second.value.token.access = 'TEST-ONLY-access-poster';
+		await page.evaluate(
+			(fixture) =>
+				localStorage.setItem(
+					`atcute-oauth:sessions:${fixture.value.info.sub}`,
+					JSON.stringify(fixture)
+				),
+			second
+		);
+		await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByText('core, by Owner').waitFor();
+		const pending = page.waitForRequest('**/xrpc/org.tangled.actor.getProfileActivity?*');
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await pending;
+		await page.route(
+			'https://poster.pds.fixture.example.org/xrpc/app.bsky.actor.getProfile?*',
+			(route) => {
+				const who = find(new URL(route.request().url()).searchParams.get('actor'));
+				return who === owner
+					? route.fulfill({ json: { ...owner, labels: [], viewer: { muted: true } } })
+					: route.fallback();
+			}
+		);
+		await page.evaluate(async (did) => {
+			const url = performance
+				.getEntriesByType('resource')
+				.find((entry) => new URL(entry.name).pathname === '/src/lib/state/session.svelte.ts').name;
+			const { session } = await import(url);
+			window.fixtureSession = session;
+			window.oldContext = session.moderationContext;
+			await session.switchTo(did);
+		}, poster.did);
+		await page.waitForFunction(
+			(did) =>
+				window.fixtureSession.did === did &&
+				window.fixtureSession.moderationContext &&
+				window.oldContext !== window.fixtureSession.moderationContext,
+			poster.did,
+			{ timeout: 5000 }
+		);
+		state.release();
+		state.tangled.length = 0;
+		await page.goto(`${base}/profile/owner.test`);
+		await page.getByRole('radio', { name: 'Tangled' }).click();
+		await page.getByRole('tab', { name: 'Activity' }).click();
+		await page.locator('[data-tangled-gate="warning"]').waitFor({ timeout: 5000 });
+		assert.deepEqual(about(state, owner), []);
+		assert.deepEqual(errors, []);
+	} finally {
+		state.release();
 		await browser.close();
 	}
 });

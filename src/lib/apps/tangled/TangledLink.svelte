@@ -44,7 +44,7 @@
 	// The account the link names (the repository's owner, the snippet's author) is looked up
 	// first: Tangled, the knot and the account's server are asked nothing for one not shown.
 	let lookup = $derived(
-		near && session.prefsKnown ? query(...tangledAuthor(linkedAccount(props.ref.link))) : undefined
+		near && session.moderationContext ? tangledAuthor(linkedAccount(props.ref.link)) : undefined
 	);
 	let gate = $derived(
 		lookup ? tangledForm([{ author: authorOf(lookup) }], session.moderation, false) : 'pending'
@@ -56,12 +56,16 @@
 	let allowed = $state<string>();
 	let any = $derived(!!props.clickToLoad || allowed === props.url);
 	let read = $derived.by(() => {
-		if (gate !== 'card' && gate !== 'plain') return undefined;
+		if ((gate !== 'card' && gate !== 'plain') || !lookup?.data) return undefined;
 		const { link, options } = props.ref;
+		// Bind the read to the approved DID instead of resolving a handle twice.
+		const did = lookup.data.did;
+		const target = link.kind === 'snippet' ? { ...link, actor: did } : { ...link, owner: did };
 		const hosts = any ? 'any' : options.hosts;
-		return query(`tangled:${any ? 'any:' : ''}${props.url}`, () =>
-			readTangledLink(link, {
-				fetch: tangledFetch(options.fetch),
+		const fetch = tangledFetch(options.fetch);
+		return query(null, () =>
+			readTangledLink(target, {
+				fetch,
 				timeout: options.timeout,
 				hosts
 			}).catch((error) => {
@@ -79,11 +83,13 @@
 	// Then everyone else the card shows: an issue's or a commit's author, the owner by DID.
 	let named = $derived(lookup?.data?.did);
 	let others = $derived(found ? accountsIn(found).filter((did) => did !== named) : []);
-	let lookups = $derived(others.map((did) => query(...tangledAuthor(did))));
+	let lookups = $derived(others.map(tangledAuthor));
 	// A fork names the account it came from: that name is left out, not the card, when the
 	// account may not be shown.
 	let source = $derived(found ? sourceOwnerOf(found) : undefined);
-	let sourceLookup = $derived(source ? query(...tangledAuthor(source)) : undefined);
+	let sourceLookup = $derived(
+		session.moderationContext && source ? tangledAuthor(source) : undefined
+	);
 	let nameSource = $derived(
 		sourceLookup && source
 			? mayName({ author: authorOf(sourceLookup), did: source }, session.moderation)

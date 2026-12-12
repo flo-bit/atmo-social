@@ -68,7 +68,7 @@ export type AtmosphereItem =
 	| AtmosphereGrainItem
 	| AtmosphereLivestreamItem
 	| (AtmosphereBase & { kind: 'review'; review: ReviewCardModel })
-	| (AtmosphereBase & { kind: 'repo'; repo: TangledRepo });
+	| (AtmosphereBase & { kind: 'repo'; repo: TangledRepo; moderationContext: string });
 
 export type AtmosphereSource = {
 	provider: 'foryou';

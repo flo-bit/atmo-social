@@ -76,9 +76,12 @@ export function tangledVerdict({ author, did }: Looked, options: ModerationOptio
 		if (pref === LabelPreference.Hide) return hidden;
 		// A subscribed service's custom policy might still be loading. Do not
 		// mistake a missing definition for an informational badge.
-		if (!Object.hasOwn(BUILTIN_LABELS, val) && !options.labelDefs?.[src]?.[val]) {
+		if (
+			!Object.hasOwn(BUILTIN_LABELS, val) &&
+			options.labelDefs?.[src]?.[val]?.identifier !== val
+		) {
 			if (pref === LabelPreference.Warn) return hidden;
-			if (prefs && !options.labelDefs?.[src]) return { state: 'unknown' };
+			if (prefs) return { state: 'unknown' };
 		}
 	}
 	// blogVerdict already returns unknown when moderateProfile fails.

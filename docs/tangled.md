@@ -36,15 +36,18 @@ Git hosting on the Atmosphere, from [Tangled](https://tangled.org). The app is
   - A fork names the repository it came from. For an account the reader may not see, that name
     is left out ("Forked from another repository"), on cards and in Repos.
   - In a post whose media is covered, a card has no pictures.
-  - The section waits for the reader's preferences. Signed in, it checks the account again
-    with the reader's subscribed labelers, since the page can load before preferences arrive.
+  - Each tab checks the account afresh after the current login's preferences and labeler
+    definitions arrive. A cached profile, saved preferences or a partial definition map
+    cannot authorize a read. Labels on unrelated known followers don't count.
     Hidden, blocked, muted and warned accounts get a notice instead of any tab reads. A failed
     lookup or missing policy shows "Could not load this". Informational labels alone don't
     hide anything, including on the reader's own profile.
   - Kit 0.46's default public `getProfiles` check excludes every third-party label. For
     Tangled reads only, `reader.ts` supplies that lookup through Social's AppView and returns
-    just the DIDs that pass the same checks. Missing actors are never included. Other requests,
-    including handle resolution, still use Kit's normal transport.
+    just the DIDs that pass the same checks. Missing actors are never included. Links are
+    read by the approved DID rather than resolving the same handle twice.
+  - Login or subscription changes invalidate pending reads and related actor snapshots.
+    For You leaves out saved repository rows until freshly hydrated under the new policy.
 - **Chat**: in a stream's chat, commits, files and snippets wait for a click (`clickToLoad`,
   `chatLinkEmbedOptions` in `src/lib/embeds/`).
 
@@ -57,8 +60,8 @@ Git hosting on the Atmosphere, from [Tangled](https://tangled.org). The app is
   shown asks `org.tangled.feed.getStar` with the reader's DID, to know whether they starred it
   (up to twenty per page in Repos). This happens even if the reader never clicks Star. Star
   and unstar send the record creation or deletion to the reader's PDS.
-- Bluesky's public app view (`public.api.bsky.app`) for handles, also while signed in. Account
-  moderation goes through the app view as everywhere else (the reader's server when signed in).
+- Bluesky's app view for account lookups and moderation (the reader's server when signed in,
+  `public.api.bsky.app` otherwise).
 - `plc.directory` or the author's `did:web` host for their DID document, the author's personal
   data server (PDS) for a snippet's text, and the repository's knot for a
   commit named by a short hash. Before a click only servers Tangled or Bluesky run are asked

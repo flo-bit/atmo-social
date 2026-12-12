@@ -171,6 +171,13 @@ export function visibleAtmosphereItem(
 	item: AtmosphereItem,
 	moderation: ModerationOptions
 ): AtmosphereItem | null {
+	// Restored repo rows cannot prove their author was read for this login's
+	// subscriptions. Only the next hydrated page can provide that approval.
+	if (
+		item.kind === 'repo' &&
+		(!item.moderationContext || item.moderationContext !== session.moderationContext)
+	)
+		return null;
 	const account = moderateAccount(item.author, item.author.did, moderation, item.kind);
 	if (!account) return null;
 	const visible = moderateContent(item, account, moderation);
@@ -253,6 +260,7 @@ export async function hydrateAtmosphereBatch(
 	options: HydrateOptions
 ): Promise<AtmosphereItem[]> {
 	const viewer = session.did;
+	const moderationContext = session.moderationContext;
 	const stale = () => options.signal?.aborted || session.did !== viewer;
 	const allowed = new Set(options.kinds);
 	const seenUris = options.seenUris ?? new Set<string>();
@@ -269,7 +277,7 @@ export async function hydrateAtmosphereBatch(
 		if (!parsed || !parsed.repo.startsWith('did:') || !parsed.rkey) continue;
 		const kind = KIND_BY_COLLECTION.get(parsed.collection);
 		if (!kind || !allowed.has(kind)) continue;
-		if (kind === 'repo' && !session.prefsKnown) continue;
+		if (kind === 'repo' && !moderationContext) continue;
 		if (
 			(kind === 'review' || kind === 'repo') &&
 			(!isDid(parsed.repo) || !isRecordKey(parsed.rkey))
@@ -343,7 +351,7 @@ export async function hydrateAtmosphereBatch(
 
 	// 4. Bounded per-item hydration.
 	const hydrated = await inParallel(toHydrate, CONCURRENCY, (candidate) =>
-		stale()
+		stale() || (candidate.kind === 'repo' && moderationContext !== session.moderationContext)
 			? Promise.resolve(null)
 			: hydrateCandidate(candidate, { moderation, itemTimeout, now, liveByDid, authors }).catch(
 					() => null
@@ -390,12 +398,14 @@ async function hydrateCandidate(
 			});
 		}
 		case 'repo': {
+			const moderationContext = session.moderationContext;
+			if (!moderationContext) return null;
 			const repo = await withTimeout(
 				recommendedRepo(did, rkey, AbortSignal.timeout(itemTimeout)),
 				itemTimeout
 			);
-			if (!repo) return null;
-			return finish({ ...base, kind, createdAt: repo.createdAt, repo });
+			if (!repo || moderationContext !== session.moderationContext) return null;
+			return finish({ ...base, kind, createdAt: repo.createdAt, repo, moderationContext });
 		}
 		case 'blog': {
 			const loaded = await withTimeout(loadPost(did, rkey, true), itemTimeout);

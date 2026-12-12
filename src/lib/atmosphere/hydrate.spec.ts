@@ -27,7 +27,7 @@ const {
 	mockLoadGallery: vi.fn(),
 	mockGetLiveStreamsCached: vi.fn(),
 	mockSession: {
-		prefsKnown: true,
+		moderationContext: 'login' as string | null | undefined,
 		did: 'did:plc:viewerviewerviewerviewer' as string | null,
 		moderation: {} as ModerationOptions
 	}
@@ -193,6 +193,7 @@ describe('hydrateAtmosphereBatch', () => {
 		clearShadows();
 		dropQueries();
 		mockSession.did = VIEWER;
+		mockSession.moderationContext = 'login';
 		mockSession.moderation = modOptions();
 	});
 
@@ -436,6 +437,34 @@ describe('hydrateAtmosphereBatch', () => {
 		}
 		expect(read).toHaveBeenCalledTimes(2);
 		expect(mockAuthorsOf).toHaveBeenCalledTimes(1);
+	});
+
+	it('never restores a repo approval across failed preferences, a new login or subscriptions', async () => {
+		mockAuthorsOf.mockResolvedValueOnce(new Map([[ALICE, makeProfile(ALICE)]]));
+		mockLoadAccount.mockResolvedValueOnce(account);
+		mockGetRepo.mockResolvedValueOnce(repo);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json(declaration))
+		);
+		const [item] = structuredClone(await hydrate(repoUri));
+		expect(visibleAtmosphereItem(item, modOptions())).toBe(item);
+		for (const context of [undefined, null, 'new login', 'new labelers']) {
+			mockSession.moderationContext = context;
+			expect(visibleAtmosphereItem(item, modOptions())).toBeNull();
+		}
+		mockSession.moderationContext = null;
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(mockAuthorsOf).toHaveBeenCalledTimes(1);
+	});
+
+	it('abandons a repo lookup when subscriptions change during author moderation', async () => {
+		mockAuthorsOf.mockImplementationOnce(async () => {
+			mockSession.moderationContext = 'new labelers';
+			return new Map([[ALICE, makeProfile(ALICE)]]);
+		});
+		expect(await hydrate(repoUri)).toEqual([]);
+		expect(mockLoadAccount).not.toHaveBeenCalled();
 	});
 
 	it('drops a late recommendation if its text was muted while awaiting the record', async () => {

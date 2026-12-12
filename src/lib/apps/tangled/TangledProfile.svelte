@@ -10,30 +10,20 @@
 	import { activityOf, repoList, snippetList, visibleMonths } from './api.js';
 	import { tangledOptions } from './links.js';
 	import { mayName, tangledVerdict, withoutSourceName } from './moderation.js';
-	import { tangledAuthor } from './reader.js';
+	import { tangledAuthor, tangledFetch } from './reader.js';
 	import SnippetItem from './SnippetItem.svelte';
 
-	let { did, section, profile }: ProfileSectionProps = $props();
+	let { did, section }: ProfileSectionProps = $props();
 
-	let given = $derived(profile?.did === did ? profile : undefined);
-	let lookup = $derived(
-		session.prefsKnown && (!given || session.did) ? query(...tangledAuthor(did)) : undefined
-	);
+	// A tab change starts a fresh approval even when the profile stays mounted.
+	let lookup = $derived(session.moderationContext && section ? tangledAuthor(did) : undefined);
 	let author = $derived(
-		!session.prefsKnown
-			? session.prefsReady
-				? false
-				: undefined
-			: lookup
-				? authorOf(lookup)
-				: given && current(given)
+		lookup ? authorOf(lookup) : session.moderationContext === null ? false : undefined
 	);
 	let verdict = $derived(tangledVerdict({ author, did }, session.moderation));
-	let handle = $derived(
-		given?.handle && given.handle !== 'handle.invalid' ? given.handle : undefined
-	);
+	let handle = $derived(author && author.handle !== 'handle.invalid' ? author.handle : undefined);
 
-	let open = $derived(verdict.state === 'shown' && !verdict.warning);
+	let open = $derived(verdict.state === 'shown' && !verdict.warning ? lookup : undefined);
 	let repos = $derived(open && section === 'repos' ? repoList(did) : undefined);
 	// A fork's source is named only when the reader may see that account.
 	let shownRepos = $derived(
@@ -45,11 +35,11 @@
 		) ?? []
 	);
 	let snippets = $derived(open && section === 'snippets' ? snippetList(did, handle) : undefined);
-	let activity = $derived(
-		open && section === 'activity'
-			? query(`tangled:activity:${did}`, () => activityOf(did))
-			: undefined
-	);
+	let activity = $derived.by(() => {
+		if (!open || section !== 'activity') return undefined;
+		const fetch = tangledFetch();
+		return query(null, () => activityOf(did, fetch));
+	});
 	let months = $derived(activity?.data && visibleMonths(activity.data, session.moderation));
 	let active = $derived(
 		months?.some(
@@ -67,10 +57,7 @@
 		<Button
 			variant="secondary"
 			size="sm"
-			onclick={() =>
-				!session.prefsKnown
-					? session.loadPrefs().catch(() => {})
-					: Promise.all([session.loadLabelers(), lookup?.reload()])}
+			onclick={() => (lookup?.error ? lookup.reload() : session.loadPrefs().catch(() => {}))}
 		>
 			Try again
 		</Button>
