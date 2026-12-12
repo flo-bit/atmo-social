@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { APPVIEW, ApiError, get, setHandler, settleAuth } from './api.js';
+import { APPVIEW, ApiError, get, post, setHandler, settleAuth } from './api.js';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
 	new Response(JSON.stringify(body), {
@@ -109,6 +109,19 @@ describe('api get() proxy routing', () => {
 
 		await expect(pending).rejects.toBeInstanceOf(ApiError);
 		await expect(pending).rejects.toMatchObject({ error: 'AccountChanged', status: 409 });
+	});
+
+	it('does not send viewer-bound reads or writes after an account switch during auth', async () => {
+		const handler = { handle: vi.fn(async () => json({})) };
+		const account = 'did:plc:first';
+		setHandler(handler, account);
+		const reading = get('com.atproto.repo.listRecords', { repo: account }, { account });
+		const writing = post('com.atproto.repo.applyWrites', { repo: account }, { account });
+		setHandler(handler, 'did:plc:second');
+		setHandler(handler, account);
+		await expect(reading).rejects.toMatchObject({ error: 'AccountChanged' });
+		await expect(writing).rejects.toMatchObject({ error: 'AccountChanged' });
+		expect(handler.handle).not.toHaveBeenCalled();
 	});
 
 	it('attaches retryAfter on 429 responses from a proxied endpoint', async () => {

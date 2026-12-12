@@ -116,14 +116,20 @@ const failure = (res: {
 		res.status === 429 ? (parseRetryAfter(res.headers) ?? 30_000) : undefined
 	);
 
-type Options = { signal?: AbortSignal; proxy?: `${string}#${string}`; current?: () => boolean };
+type Options = {
+	signal?: AbortSignal;
+	proxy?: `${string}#${string}`;
+	account?: string;
+	current?: () => boolean;
+};
 
-// A viewer-bound operation may have queued behind login restoration. Check its
-// sign-in immediately before selecting the client, even on a same-DID return.
-function dispatch(nsid: string, options: Options) {
-	if (options.current && !options.current())
+// Recheck viewer-bound requests after auth restoration, immediately before
+// picking the client. A return to the same DID is still a different login.
+function dispatch(nsid: string, requested: number, { account, current, proxy }: Options) {
+	if (account !== undefined || current) sameAccount(requested);
+	if ((account !== undefined && account !== owner) || (current && !current()))
 		throw new ApiError('AccountChanged', 'The account changed', 409);
-	return pick(nsid, options.proxy) as Client<any, any>;
+	return pick(nsid, proxy) as Client<any, any>;
 }
 
 export async function get<K extends keyof XRPCQueries & string>(
@@ -133,9 +139,10 @@ export async function get<K extends keyof XRPCQueries & string>(
 ): Promise<QueryOutput<K>> {
 	// Drop undefined values so optional parameters can be passed through unconditionally.
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+	const requested = epoch;
 	await authPending;
 	const started = epoch;
-	const client = dispatch(nsid, options);
+	const client = dispatch(nsid, requested, options);
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
 	// Never hand one account's data to screens and caches that now belong to another.
 	sameAccount(started);
@@ -148,9 +155,10 @@ export async function post<K extends keyof XRPCProcedures & string>(
 	input?: Record<string, unknown> | Blob,
 	options: Options & { params?: Record<string, unknown> } = {}
 ): Promise<ProcedureOutput<K>> {
+	const requested = epoch;
 	await authPending;
 	const started = epoch;
-	const client = dispatch(nsid, options);
+	const client = dispatch(nsid, requested, options);
 	const res = await client.post(nsid, {
 		input,
 		params: options.params,

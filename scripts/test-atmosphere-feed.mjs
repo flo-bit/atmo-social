@@ -279,6 +279,8 @@ async function open({
 		pdsLookups: [],
 		images: [],
 		writes: [],
+		libraryReads: 0,
+		watchHead: `bafyrei${'a'.repeat(52)}`,
 		failNext: null,
 		gallery: { uri: GRAIN_URI, favCount: 2, commentCount: 0 },
 		comments: [],
@@ -409,9 +411,11 @@ async function open({
 				uri: reviewUri,
 				did: writer.did,
 				value: {
+					$type: 'social.popfeed.feed.review',
 					creativeWorkType: 'movie',
 					title: 'A Film',
-					identifiers: { tmdbId: 123 },
+					genres: ['Drama'],
+					identifiers: { tmdbId: '123' },
 					text: 'The big twist',
 					containsSpoilers: true,
 					createdAt: date,
@@ -495,6 +499,25 @@ async function open({
 				});
 			}
 			return json(route, { error: 'RecordNotFound' }, 400);
+		}
+		if (nsid === 'com.atproto.sync.getLatestCommit') {
+			state.libraryReads++;
+			return json(route, { cid: state.watchHead, rev: '3ldmti2ii3k2s' });
+		}
+		if (nsid === 'com.atproto.repo.applyWrites') {
+			const input = route.request().postDataJSON();
+			if (input.repo !== alice.did || input.swapCommit !== state.watchHead)
+				return json(route, { error: 'InvalidSwap' }, 400);
+			state.writes.push(input);
+			state.watchHead = `bafyrei${'b'.repeat(51)}${String.fromCharCode(97 + state.writes.length)}`;
+			return json(route, {
+				commit: { cid: state.watchHead, rev: '3ldmti2ii3k2s' },
+				results: input.writes.map(({ $type, collection, rkey }) => ({
+					$type: `${$type}Result`,
+					uri: `at://${alice.did}/${collection}/${rkey}`,
+					cid: state.watchHead
+				}))
+			});
 		}
 		if (nsid === 'com.atproto.repo.listRecords') {
 			const who = find(url.searchParams.get('repo'));
@@ -1012,6 +1035,48 @@ test('For You blends blog, event, Grain gallery, and live stream rows with J/K n
 		await browser.close();
 	}
 });
+
+for (const width of [1200, 375]) {
+	test(`Public film controls keep focus and spoilers intact at ${width}px`, async () => {
+		const { browser, page, state, errors } = await open({ skeleton: [{ record: reviewUri }] });
+		try {
+			await page.setViewportSize({ width, height: 760 });
+			await page.goto(`${base}/`);
+			const trigger = page.getByRole('button', { name: 'Rate or add A Film to watchlist' });
+			await trigger.waitFor({ timeout: 20000 });
+			assert.equal(state.libraryReads, 0);
+			await trigger.press('Enter');
+			const dialog = page.getByRole('dialog', { name: 'Rate or add A Film to watchlist' });
+			const first = dialog.getByRole('radio').first();
+			await first.waitFor({ timeout: 10000 });
+			await page.waitForFunction(() => document.activeElement?.matches('input[type=radio]'));
+			const rect = await dialog.boundingBox();
+			assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
+			await first.press('Space');
+			await dialog.getByRole('button', { name: 'Clear latest rating', disabled: false }).waitFor();
+			assert.equal(state.writes.at(-1).writes[0].value.rating, 1);
+			assert.equal(await first.evaluate((el) => el === document.activeElement), true);
+			await dialog.getByRole('button', { name: 'Add to watchlist' }).click();
+			await dialog.getByRole('button', { name: 'Remove from watchlist' }).click();
+			await dialog.getByRole('button', { name: 'Add to watchlist' }).waitFor();
+			await dialog.getByRole('button', { name: 'Clear latest rating' }).click();
+			await dialog
+				.getByRole('button', { name: 'Clear latest rating' })
+				.waitFor({ state: 'detached' });
+			assert.equal(state.writes.length, 4);
+			await page.keyboard.press('Escape');
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute('aria-label') === 'Rate or add A Film to watchlist'
+			);
+			assert.ok(await page.getByRole('button', { name: 'Show review' }).isVisible());
+			assert.equal(page.context().pages().length, 1);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+}
 
 test('Native review and repo rows reveal spoilers, share and star without opening the row', async () => {
 	const { browser, page, state, errors } = await open({
