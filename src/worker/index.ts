@@ -23,7 +23,7 @@ export function createWorker(render?: Renderer) {
 			if (render && pathname.startsWith('/api/og/'))
 				return cardResponse(request, pathname, env, render);
 			const status = /^\/api\/v1\/statuses\/(\d+)$/.exec(pathname);
-			if (status && request.method === 'GET') return statusResponse(status[1]);
+			if (status && request.method === 'GET') return statusResponse(request, env, status[1]);
 			if (pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
 			if (!env.ASSETS) return new Response('Not found', { status: 404 });
 			return previewResponse(request, pathname, env, render) ?? env.ASSETS.fetch(request);

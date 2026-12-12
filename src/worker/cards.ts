@@ -17,6 +17,7 @@ export const site: BlueskySite = {
 export type Assets = { fetch(request: Request): Promise<Response> };
 export type Env = {
 	ASSETS?: Assets;
+	PREVIEW_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> };
 	OG_DB?: NonNullable<OgImageOptions['budget']>['db'];
 	OG_IMAGES?: OgImageOptions['bucket'];
 	OG_DAILY?: string;

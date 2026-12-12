@@ -10,8 +10,17 @@ The Worker resolves handles first and checks the current handle, DID and record 
 the anonymous public Bluesky AppView. It requests Bluesky moderation labels with redaction,
 never sends browser credentials and does not follow redirects. Each read is limited to 2.5 s
 and 256 KiB. Up to 32 distinct lookups can run concurrently per isolate; only overlapping
-reads share a result. There is no durable view cache or per-client rate limiter. AppView
-freshness and label coverage are upstream constraints; third-party unfurlers can retain copies.
+reads share a result. There is no durable view cache. AppView freshness and label coverage
+are upstream constraints; third-party unfurlers can retain copies.
+
+The native `PREVIEW_LIMIT` binding (namespace `4701`) shares 120 requests per minute per
+`CF-Connecting-IP` across recognized crawler pages, valid status IDs and generated image
+GET/HEAD requests. The Worker checks it once before any AppView lookup, even for warm images.
+Counters are approximate and local to each Cloudflare location, not a global budget. The
+Worker uses the address only as a limiter key; it does not persist or log it. Missing keys,
+missing bindings, errors and denials all skip lookup: crawler HTML gets the generic 200 shell,
+status and image clients get non-cacheable 429 with `Retry-After: 60`. Browser navigation,
+static files, invalid targets, tile cards and the image proxy don't consume slots.
 
 Kit's `@atmo-dev/kit/og` adapters reject nonempty labels (including logged-out opt-outs and
 custom warnings), hidden views and spoilers. The Worker returns the unmodified generic shell
@@ -35,16 +44,17 @@ responses are `no-store`; the service worker only keeps the static `/` as its of
   identity and visibility, and returns a matching status or a generic 404. Missing timestamps
   and identities too long to encode still get ordinary HTML metadata.
 
-## Optional generated images
+## Generated images
 
-`wrangler.jsonc` keeps the lean Worker. No fonts, WASM, image endpoints or storage bindings
-are included. `src/worker/with-cards.ts` is an alternative entry point, not a second service.
-It advertises 1200×630 JPEGs for profiles and feeds only if both `OG_DB` (D1) and `OG_IMAGES`
-(private R2) are bound and both `OG_DAILY` and `OG_CYCLE` are positive decimal strings.
-Otherwise the HTML uses existing media. These are attempt limits for UTC days and calendar
-months, **not billing limits**. There is no rendering on the HTML path or in the browser.
+`wrangler.jsonc` runs `src/worker/with-cards.ts` in production. It advertises 1200×630
+JPEGs for profiles and feeds only when `OG_DB` (D1) and `OG_IMAGES` (private R2) are bound
+and both caps are positive decimal strings. Otherwise HTML uses existing media. Production
+allows 300 render attempts per UTC day (`OG_DAILY`) and 6,000 per UTC calendar month
+(`OG_CYCLE`), shared across profiles and feeds. Failed attempts count too. These are **not
+billing limits** on CPU, requests, storage or reads. No rendering happens on the HTML path
+or in the browser.
 
-The alternative entry accepts GET/HEAD at `/api/og/profile/:did.jpg` and
+The Worker accepts GET/HEAD at `/api/og/profile/:did.jpg` and
 `/api/og/feed/:did/:rkey.jpg`. Every request checks the anonymous view before checking
 validators, opening the named `atmo-social-og` cache, accessing R2 or rendering. Hidden or
 unknown targets return a non-cacheable 404, even with a previously valid ETag. Dynamic
@@ -64,8 +74,7 @@ and a 60-second TTL. That fallback cannot catch a platform CPU or memory kill.
 ## Local verification and release
 
 Use the published `@atmo-dev/kit` 0.46.0 or a compatible patch and keep its optional
-`@takumi-rs/wasm` peer pinned to `2.18.2`. No local Kit checkout is needed. The default
-Worker remains metadata-only; publishing or updating Kit does not enable generation.
+`@takumi-rs/wasm` peer pinned to `2.18.2`. No local Kit checkout is needed.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -74,16 +83,17 @@ pnpm lint
 pnpm test --no-file-parallelism --maxWorkers=1
 VITE_ORIGIN=https://atmo.social pnpm build
 pnpm test src/worker --no-file-parallelism --maxWorkers=1
-pnpm exec wrangler deploy --dry-run --outdir .wrangler/lean
+pnpm exec wrangler deploy --dry-run --outdir .wrangler/prod
+node scripts/test-preview-worker.mjs .wrangler/prod
+pnpm exec wrangler deploy -c wrangler.lean.jsonc --dry-run --outdir .wrangler/lean
 node scripts/test-preview-worker.mjs .wrangler/lean
-pnpm exec wrangler deploy -c wrangler.cards.jsonc --dry-run --outdir .wrangler/cards
-node scripts/test-preview-worker.mjs .wrangler/cards
 ```
 
 Vitest uses `build/index.html` if present (otherwise `src/app.html`). The workerd script
-uses Wrangler's Miniflare, the production assets and mocked outbound requests. The default
-bundle test verifies browser passthrough, existing APIs and post/status visibility changes.
-The cards test uses a temporary local database/bucket. Optionally pass a directory containing
+uses Wrangler's Miniflare, production assets and mocked outbound requests. Both bundles
+exercise browser passthrough, existing APIs, post/status visibility changes and the native
+limiter (including a separate single-slot test). The production bundle uses local D1 and R2
+fixtures only, testing generation, hits, rechecks and quota. Optionally pass a directory containing
 `avatar.jpg`, `banner.jpg` and `artwork.jpg`, then an output directory for samples. No live
 account, secret or remote binding is required.
 
@@ -97,15 +107,22 @@ node --input-type=module -e "import { ogSchema } from '@atmo-dev/kit/og-render';
 pnpm exec wrangler d1 execute OG_DB -c wrangler.cards.jsonc --local --file .wrangler/og.sql
 ```
 
-Dry runs measured ~13.4 KiB gzip for the default Worker and ~2.24 MiB with fonts and WASM.
+Dry runs measured ~13.6 KiB gzip for the lean Worker and ~2.24 MiB with fonts and WASM.
 One local Apple Silicon workerd run with fixture JPEGs measured ~189 ms wall for the first
 profile, ~47 ms for the next cold feed and ~4 ms for hits. Whole-process CPU deltas were
 ~250/170 ms on the two misses, including runtime compilation, storage and other threads;
-these are not Cloudflare billed CPU measurements. Do not assume free-tier CPU suffices.
-Before enabling generation, verify plan limits and costs, add edge rate limits, approve caps,
-review and apply the schema once (never reset counters on deploy), and provision a dedicated
-private bucket with lifecycle expiration and no public domain. No production resources are
-configured here. Bundled fonts have limited script and emoji coverage.
+these are not Cloudflare billed CPU measurements. Monitor production CPU against the 1,000 ms
+limit as well as attempts, fallback rates and storage costs. Bundled fonts have limited
+script and emoji coverage.
+
+## Rollback
+
+For an immediate generation pause, set `OG_DAILY` to `"0"` in the production config and
+redeploy through the normal release process. Existing image URLs will return static fallback
+for visible targets. To remove the renderer entirely, use `src/worker/index.ts` as production
+`main` and verify the lean bundle as above. Keep the production name, domain, assets and
+limiter; do not deploy either local config. Lean mode uses existing media and returns 404
+for generated image routes. Never clear D1 attempt counters when pausing or resuming.
 
 ## Other hosted routes (not enabled)
 

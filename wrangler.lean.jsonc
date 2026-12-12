@@ -1,0 +1,18 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Local metadata-only build. Keep production routing and its limiter when rolling back.
+	"name": "social-lean-local",
+	"compatibility_date": "2026-11-01",
+	"main": "src/worker/index.ts",
+	"workers_dev": false,
+	"preview_urls": false,
+	"ratelimits": [
+		{ "name": "PREVIEW_LIMIT", "namespace_id": "4701", "simple": { "limit": 120, "period": 60 } }
+	],
+	"assets": {
+		"directory": "./build",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*", "/profile/*"]
+	}
+}

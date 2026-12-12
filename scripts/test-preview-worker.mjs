@@ -86,12 +86,15 @@ async function outbound(request) {
 	throw new Error('Unexpected outbound request');
 }
 
-function local(enabled) {
-	const env = { ASSETS: { type: 'assets' } };
+function local(enabled, limit = 120) {
+	const env = {
+		ASSETS: { type: 'assets' },
+		PREVIEW_LIMIT: { type: 'rate-limit', namespace: '4701', simple: { limit, period: 60 } }
+	};
 	if (!lean)
 		Object.assign(env, {
-			OG_DAILY: { type: 'text', value: '2' },
-			OG_CYCLE: { type: 'text', value: '10' }
+			OG_DAILY: { type: 'text', value: '300' },
+			OG_CYCLE: { type: 'text', value: '6000' }
 		});
 	if (enabled)
 		Object.assign(env, {
@@ -121,7 +124,7 @@ function local(enabled) {
 	});
 }
 
-async function smokeDefault(get) {
+async function smokeRoutes(get) {
 	const route = `/profile/${handle}/post/sketch`;
 	const shell = readFileSync('build/index.html', 'utf8');
 	assert.equal(await (await get(route, 'GET', { 'user-agent': 'Mozilla/5.0' })).text(), shell);
@@ -130,7 +133,7 @@ async function smokeDefault(get) {
 		assert.equal((await get(api, 'POST')).status, 405);
 	}
 	assert.equal((await get('/api/unrecognized')).status, 404);
-	assert.equal((await get(`/api/og/profile/${did}.jpg`)).status, 404);
+	if (lean) assert.equal((await get(`/api/og/profile/${did}.jpg`)).status, 404);
 	assert.equal(calls.length, 0);
 	const html = await (await get(route)).text();
 	assert(html.includes(post.record.text));
@@ -150,24 +153,27 @@ async function smokeDefault(get) {
 	}
 }
 
-for (const enabled of lean ? [false] : [false, true]) {
-	const mf = local(enabled);
-	const get = (path, method = 'GET', headers = {}) =>
+function client(mf) {
+	return (path, method = 'GET', headers = {}) =>
 		mf.dispatchFetch(origin + path, {
 			method,
 			headers: {
 				'user-agent': 'Discordbot',
+				'CF-Connecting-IP': '192.0.2.1',
 				cookie: 'private',
 				authorization: 'private',
 				'sec-fetch-mode': 'navigate',
 				...headers
 			}
 		});
+}
+
+for (const enabled of lean ? [false] : [false, true]) {
+	const mf = local(enabled);
+	const get = client(mf);
 	try {
-		if (lean) {
-			await smokeDefault(get);
-			continue;
-		}
+		if (!enabled) await smokeRoutes(get);
+		if (lean) continue;
 		const db = enabled && (await mf.getD1Database('OG_DB'));
 		if (db) for (const sql of ogSchema) await db.prepare(sql).run();
 		const attempts = async () =>
@@ -227,16 +233,40 @@ for (const enabled of lean ? [false] : [false, true]) {
 		}
 		if (enabled) {
 			assert.equal((await (await mf.getR2Bucket('OG_IMAGES')).list()).objects.length, 2);
+			assert.equal(await attempts(), 2);
+			await db.prepare('UPDATE kit_og_budget SET daily_attempts = 300').run();
 			profile.description = 'New version over budget';
 			const denied = await get(`/api/og/profile/${encodeURIComponent(did)}.jpg`);
 			assert.equal(denied.headers.get('x-og-fallback'), '1');
 			assert.equal(denied.headers.get('content-type'), 'image/png');
 			assert.deepEqual(Buffer.from(await denied.arrayBuffer()), readFileSync('build/og.png'));
-			assert.equal(await attempts(), 2);
+			assert.equal(await attempts(), 300);
 			assert.deepEqual(calls.filter((url) => url.startsWith(cdn)).sort(), [...art.keys()].sort());
 		}
 	} finally {
 		await mf.dispose();
 	}
+}
+// Use a single slot in an isolated native limiter to check routing, not cloud timing.
+const limited = local(false, 1);
+try {
+	const get = client(limited);
+	const route = `/profile/${did}/post/sketch`;
+	const before = calls.length;
+	assert.equal((await get('/api/image')).status, 400);
+	assert.equal((await get('/api/tile-card')).status, 400);
+	assert.equal((await get(route, 'GET', { 'user-agent': 'Mozilla/5.0' })).status, 200);
+	const html = await (await get(route)).text();
+	const id = html.match(/\/statuses\/(\d+)"/)?.[1];
+	assert(id);
+	assert.equal((await get(`/api/v1/statuses/${id}`)).status, 429);
+	assert.match(await (await get(route)).text(), /og.png/);
+	if (!lean) assert.equal((await get(`/api/og/profile/${did}.jpg`)).status, 429);
+	assert.equal(calls.length, before + 1);
+	const other = await get(route, 'GET', { 'CF-Connecting-IP': '192.0.2.2' });
+	assert((await other.text()).includes(post.record.text));
+	assert.equal(calls.length, before + 2);
+} finally {
+	await limited.dispose();
 }
 console.log(`Local workerd ${mainModule} passed`);

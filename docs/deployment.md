@@ -4,8 +4,8 @@ The build is a static single-page app. Serve `build/` from the site root with `i
 as the fallback for unknown paths. The Worker in `src/worker/` serves `/api/tile-card`,
 `/api/image` and [shared link previews](./previews.md). Without it the app works, mini-apps
 named in articles, chat and descriptions stay links, 3D photos fail with a note, and links
-get the generic site card. `pnpm dev` forwards `/api/*` to the default Worker without
-Cloudflare bindings; use the local workerd tests for crawler HTML and optional generated cards.
+get the generic site card. `pnpm dev` forwards `/api/*` to the lean Worker without
+Cloudflare bindings; use the local workerd tests for previews, rate limiting and generated cards.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
 the prerendered `/oauth-client-metadata.json`:
@@ -27,10 +27,17 @@ and `transition:chat.bsky` scopes.
 ## atmo.social
 
 Production is the Cloudflare Worker `atmo-social` (see `wrangler.jsonc`) on the
-`atmo.social` custom domain: the build's files, and the Worker's script (`src/worker/index.ts`)
-first for `/api/*` and `/profile/*` (`run_worker_first`). Only tile cards and the image
-proxy use Cloudflare's Cache API; preview HTML and status JSON are not stored. Workers
-Builds deploys every push to `master` with:
+`atmo.social` custom domain. The Worker (`src/worker/with-cards.ts`) runs first for
+`/api/*` and `/profile/*`; other paths use static assets directly. Production uses Workers
+Paid with a 1,000 ms CPU limit per invocation, the `PREVIEW_LIMIT` rate limiter, D1
+`atmo-social-og` for render budgets and leases, and private Standard R2 bucket
+`atmo-social-og-images` with 30-day expiration. Keep the bucket private and the migrated
+D1 counters intact across deploys. The named generated-image cache is separate from the
+tile and image proxy cache. Do not add blanket CDN caching to preview routes.
+
+See [previews](./previews.md) for local production-bundle verification, caps, fallback
+and rollback. `wrangler.lean.jsonc` and `wrangler.cards.jsonc` are local configurations,
+not deploy targets. Workers Builds deploys every push to `master` with:
 
 | Setting       | Value                                        |
 | ------------- | -------------------------------------------- |

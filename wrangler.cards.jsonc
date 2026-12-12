@@ -14,6 +14,9 @@
 		"run_worker_first": ["/api/*", "/profile/*"]
 	},
 	"rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
+	"ratelimits": [
+		{ "name": "PREVIEW_LIMIT", "namespace_id": "4701", "simple": { "limit": 120, "period": 60 } }
+	],
 	"d1_databases": [{ "binding": "OG_DB", "database_name": "social-cards-local" }],
 	"r2_buckets": [{ "binding": "OG_IMAGES", "bucket_name": "social-cards-local" }],
 	"vars": { "OG_DAILY": "2", "OG_CYCLE": "10" }

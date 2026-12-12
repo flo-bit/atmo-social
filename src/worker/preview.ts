@@ -157,10 +157,27 @@ async function publicView({ actor, kind, rkey }: Target) {
 	}
 }
 
-export async function statusResponse(id: string) {
+// Charge one request per valid preview target, before any public reads. The edge
+// provides the key; never forward or retain it, or fall back to caller-supplied headers.
+async function admitted(request: Request, env: Env) {
+	const key = request.headers.get('CF-Connecting-IP');
+	if (!key || !env.PREVIEW_LIMIT) return false;
+	try {
+		return (await env.PREVIEW_LIMIT.limit({ key })).success === true;
+	} catch {
+		return false;
+	}
+}
+
+function limited() {
+	return new Response(null, { status: 429, headers: { ...noStore, 'retry-after': '60' } });
+}
+
+export async function statusResponse(request: Request, env: Env, id: string) {
 	try {
 		const identity = decodeStatusId(id);
 		if (identity) {
+			if (!(await admitted(request, env))) return limited();
 			const view = await publicView({ kind: 'post', actor: identity.did, rkey: identity.rkey });
 			const status = view && 'data' in view ? blueskyStatus(view.data, site) : undefined;
 			if (status?.id === id) return Response.json(status, { headers: noStore });
@@ -178,6 +195,7 @@ export async function cardResponse(request: Request, path: string, env: Env, ren
 		if (target && supportedDid(target.actor)) {
 			if (request.method !== 'GET' && request.method !== 'HEAD')
 				return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+			if (!(await admitted(request, env))) return limited();
 			try {
 				const view = await publicView(target);
 				if (view && 'card' in view) return await render(request, env, view.card);
@@ -192,18 +210,18 @@ export async function cardResponse(request: Request, path: string, env: Env, ren
 export function previewResponse(request: Request, path: string, env: Env, render?: Renderer) {
 	if (request.method !== 'GET' || !crawler.test(request.headers.get('user-agent') ?? '')) return;
 	const target = page(path);
-	if (target && env.ASSETS) return renderPage(target, env.ASSETS, !!render && !!budget(env));
+	if (target && env.ASSETS) return renderPage(request, target, env, !!render && !!budget(env));
 }
 
-async function renderPage(target: Target, assets: NonNullable<Env['ASSETS']>, generate: boolean) {
+async function renderPage(request: Request, target: Target, env: Env, generate: boolean) {
 	let html = '<!doctype html><html><head><title>atmo.social</title></head><body></body></html>';
 	const headers = new Headers();
 	try {
-		const shell = await assets.fetch(new Request(`${site.origin}/`));
+		const shell = await env.ASSETS!.fetch(new Request(`${site.origin}/`));
 		if (shell.status === 200 && /^text\/html\b/i.test(shell.headers.get('content-type') ?? '')) {
 			shell.headers.forEach((value, key) => headers.set(key, value));
 			html = await shell.text();
-			const view = await publicView(target);
+			const view = (await admitted(request, env)) ? await publicView(target) : undefined;
 			if (view && 'data' in view) {
 				const preview = blueskyPostPreview(view.data, site);
 				if (preview) preview.activityUrl = activityUrl(view.data, site);

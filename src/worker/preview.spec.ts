@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeStatusId } from '@atmo-dev/kit/og';
 import worker, { createWorker } from './index.js';
 import { profileView, feedView, type Env } from './cards.js';
 
@@ -24,6 +25,8 @@ const thread = (changes = {}) => ({
 const path = `/profile/${encodeURIComponent(did)}/post/abc`;
 const canonical = `https://atmo.social${path}`;
 const remote = vi.fn<typeof fetch>();
+const ip = '192.0.2.1';
+const limit = vi.fn<NonNullable<Env['PREVIEW_LIMIT']>['limit']>();
 const assets = vi.fn(
 	async (request: Request) =>
 		new Response(new URL(request.url).pathname === '/' ? shell : 'static', {
@@ -43,12 +46,14 @@ function request(url: string, agent = 'Discordbot/2.0', method = 'GET') {
 			method,
 			headers: {
 				'user-agent': agent,
+				'CF-Connecting-IP': ip,
+				'X-Forwarded-For': '198.51.100.1',
 				authorization: 'private',
 				cookie: 'private',
 				'if-none-match': 'old'
 			}
 		}),
-		{ ASSETS: { fetch: assets } },
+		{ ASSETS: { fetch: assets }, PREVIEW_LIMIT: { limit } },
 		{ waitUntil: vi.fn() }
 	);
 }
@@ -56,6 +61,7 @@ function request(url: string, agent = 'Discordbot/2.0', method = 'GET') {
 beforeEach(() => {
 	vi.stubGlobal('fetch', remote);
 	remote.mockReset();
+	limit.mockReset().mockResolvedValue({ success: true });
 	assets.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -84,8 +90,56 @@ describe('public unfurls', () => {
 			'/api/v1/statuses/1'
 		])
 			expect((await request(url)).status).toBe(404);
+		for (const url of ['/api/tile-card', '/api/image'])
+			expect((await request(url)).status).toBe(400);
+		expect(limit).not.toHaveBeenCalled();
 		expect(remote).not.toHaveBeenCalled();
 	});
+
+	it.each(['denied', 'exception', 'missing binding', 'missing IP'])(
+		'fails closed before any lookup when admission fails: %s',
+		async (reason) => {
+			if (reason === 'denied') limit.mockResolvedValue({ success: false });
+			if (reason === 'exception') limit.mockRejectedValue(new Error('unavailable'));
+			const render = vi.fn(async () => new Response('rendered'));
+			const app = createWorker(render);
+			const get = (path: string, method = 'GET') =>
+				app.fetch(
+					new Request(`https://atmo.social${path}`, {
+						method,
+						headers: {
+							'user-agent': 'Discordbot',
+							'X-Forwarded-For': ip,
+							...(reason === 'missing IP' ? {} : { 'CF-Connecting-IP': ip })
+						}
+					}),
+					{
+						ASSETS: { fetch: assets },
+						PREVIEW_LIMIT: reason === 'missing binding' ? undefined : { limit }
+					},
+					{ waitUntil: vi.fn() }
+				);
+			for (const page of [`/profile/${handle}`, path, `/profile/${handle}/feed/abc`]) {
+				const response = await get(page);
+				expect(response.status).toBe(200);
+				expect(response.headers.get('cache-control')).toBe('no-store');
+				expect(await response.text()).toBe(shell);
+			}
+			const status = `/api/v1/statuses/${encodeStatusId({ did, rkey: 'abc' })}`;
+			for (const response of [
+				await get(status),
+				await get(`/api/og/profile/${did}.jpg`),
+				await get(`/api/og/feed/${did}/abc.jpg`, 'HEAD')
+			]) {
+				expect(response.status).toBe(429);
+				expect(response.headers.get('retry-after')).toBe('60');
+				expect(response.headers.get('cache-control')).toBe('no-store');
+			}
+			expect(limit).toHaveBeenCalledTimes(reason.startsWith('missing') ? 0 : 6);
+			expect(remote).not.toHaveBeenCalled();
+			expect(render).not.toHaveBeenCalled();
+		}
+	);
 
 	it('resolves a handle and rewrites only the head using the verified DID', async () => {
 		remote
@@ -95,6 +149,7 @@ describe('public unfurls', () => {
 			);
 		const response = await request(`/profile/${handle}?session=private`, 'facebookexternalhit');
 		const html = await response.text();
+		expect(limit).toHaveBeenCalledExactlyOnceWith({ key: ip });
 		expect(html).toContain('<title>Alice &amp; Bob (@alice.example)</title>');
 		expect(html).toContain(`href="https://atmo.social/profile/${encodeURIComponent(did)}"`);
 		expect(html).toContain('https://cdn.bsky.app/banner');
@@ -409,6 +464,7 @@ describe('public unfurls', () => {
 		const app = createWorker(render);
 		const env: Env = {
 			ASSETS: { fetch: assets },
+			PREVIEW_LIMIT: { limit },
 			OG_DB: { prepare: vi.fn(), batch: vi.fn() },
 			OG_IMAGES: { get: vi.fn(), put: vi.fn() },
 			OG_CYCLE: '10'
@@ -417,7 +473,7 @@ describe('public unfurls', () => {
 			app.fetch(
 				new Request(`https://atmo.social${path}`, {
 					method,
-					headers: { 'user-agent': 'Twitterbot', 'if-none-match': '*' }
+					headers: { 'user-agent': 'Twitterbot', 'if-none-match': '*', 'CF-Connecting-IP': ip }
 				}),
 				env,
 				{ waitUntil: vi.fn() }
@@ -437,6 +493,7 @@ describe('public unfurls', () => {
 			expect((await get(wrong)).status).toBe(404);
 		expect((await get(image, 'POST')).status).toBe(405);
 		expect(remote).toHaveBeenCalledTimes(5);
+		expect(limit).toHaveBeenCalledTimes(5);
 		for (const data of [
 			{ ...author, labels: [{ val: '!no-unauthenticated' }] },
 			{ ...author, did: 'did:web:other.example' }

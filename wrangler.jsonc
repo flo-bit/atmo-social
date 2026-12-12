@@ -3,11 +3,26 @@
 	"name": "atmo-social",
 	"account_id": "242f122ad08028a25d5429e2b81dbe18",
 	"compatibility_date": "2026-11-01",
+	"compatibility_flags": ["fetch_redirect_error"],
+	"limits": { "cpu_ms": 1000 },
 	"routes": [{ "pattern": "atmo.social", "custom_domain": true }],
 	"workers_dev": false,
 	"preview_urls": false,
 	// API endpoints and crawler previews; ordinary profile visits pass through to ASSETS.
-	"main": "src/worker/index.ts",
+	"main": "src/worker/with-cards.ts",
+	"rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
+	"ratelimits": [
+		{ "name": "PREVIEW_LIMIT", "namespace_id": "4701", "simple": { "limit": 120, "period": 60 } }
+	],
+	"d1_databases": [
+		{
+			"binding": "OG_DB",
+			"database_name": "atmo-social-og",
+			"database_id": "75b173f9-6023-423b-b0e5-4a4401e6c8f0"
+		}
+	],
+	"r2_buckets": [{ "binding": "OG_IMAGES", "bucket_name": "atmo-social-og-images" }],
+	"vars": { "OG_DAILY": "300", "OG_CYCLE": "6000" },
 	"assets": {
 		"directory": "./build",
 		"binding": "ASSETS",
