@@ -29,6 +29,17 @@ html.dark-black.dark {
 	}
 }
 
+/* Reply, repost and like split the space before Save, Share and More. Native
+   feed rows occupy only the tracks for actions they actually support. */
+@utility feed-actions {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr) repeat(2, calc(17px + --spacing(5))) 17px;
+	align-items: center;
+	justify-items: start;
+	margin-top: --spacing(1.5);
+	font-size: 13px;
+}
+
 @utility muted {
 	color: light-dark(var(--base-600), var(--base-400));
 }

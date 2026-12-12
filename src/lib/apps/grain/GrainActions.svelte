@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Icon, Modal, Textarea } from '@atmo-dev/kit';
 	import { Heart, MessageCircle, RefreshCw } from '@sketchyicons/svelte';
+	import { actionButton as button } from '#lib/components/post/action-layout.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { compact } from '#lib/util/format.js';
@@ -9,13 +10,11 @@
 	import { galleryActions, validComment, visibleComment } from './actions.svelte.js';
 	import type { GrainGallery } from './api.js';
 
-	let { gallery }: { gallery: GrainGallery } = $props();
+	let { gallery, feed = false }: { gallery: GrainGallery; feed?: boolean } = $props();
 	let actions = $derived(session.did ? galleryActions(gallery.uri, session.did) : null);
 	let dialog = $state<ReturnType<typeof galleryActions> | null>(null);
 	let open = $state(false);
 	let draft = $state('');
-	const button =
-		'-m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 transition-transform duration-75 active:scale-90 motion-reduce:transition-none hover:text-base-950 dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
 
 	function watch(node: HTMLElement) {
 		const state = actions;
@@ -61,7 +60,13 @@
 	}
 </script>
 
-<div data-no-nav class="flex items-center justify-around gap-3 text-[13px]" {@attach watch}>
+<div
+	data-no-nav
+	class={feed
+		? 'col-span-3 grid grid-cols-subgrid justify-items-start justify-self-stretch'
+		: 'flex items-center justify-around gap-3 text-[13px]'}
+	{@attach watch}
+>
 	<button
 		type="button"
 		class="{button} muted"
@@ -75,7 +80,7 @@
 	{#if actions && !actions.ready}
 		<button
 			type="button"
-			class="{button} muted disabled:cursor-default disabled:opacity-40"
+			class="{button} col-start-3 muted disabled:cursor-default disabled:opacity-40"
 			aria-label={actions.summaryFailed ? 'Retry loading gallery likes' : 'Loading gallery likes'}
 			aria-busy={!actions.summaryFailed}
 			disabled={!actions.summaryFailed}
@@ -86,7 +91,7 @@
 	{:else}
 		<button
 			type="button"
-			class="{button} {actions?.favorite ? 'action' : 'muted'}"
+			class="{button} col-start-3 {actions?.favorite ? 'action' : 'muted'}"
 			aria-label={actions?.ready ? `Like gallery (${actions.likes})` : 'Like gallery'}
 			aria-pressed={!!actions?.favorite}
 			disabled={actions?.liking}
