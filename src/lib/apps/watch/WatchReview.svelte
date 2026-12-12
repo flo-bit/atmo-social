@@ -23,9 +23,13 @@
 		likes={viewer?.available(review) ? viewer : undefined}
 	>
 		{#snippet posterActions(poster, media)}
-			{@render poster()}
 			{#if session.did && actionable(media)}
-				<WatchActions did={session.did} {media} />
+				<div class="relative">
+					{@render poster()}
+					<WatchActions did={session.did} {media} />
+				</div>
+			{:else}
+				{@render poster()}
 			{/if}
 		{/snippet}
 	</ReviewCard>

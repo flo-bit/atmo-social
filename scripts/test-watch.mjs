@@ -60,6 +60,12 @@ test('signed out, the page lists recent reviews of films and shows by accounts t
 			0
 		);
 		assert.ok(!state.calls.some((call) => call.params.collection === 'social.popfeed.feed.like'));
+		assert.equal(
+			await rows(page)
+				.getByRole('button', { name: /Rate or add/ })
+				.count(),
+			0
+		);
 		// Nothing of friends without an account.
 		assert.equal(await page.getByText('New from friends').count(), 0);
 		assert.ok(!state.index.some((call) => call.method === 'watch.atmo.review.listActivity'));
@@ -78,6 +84,97 @@ test('signed out, the page lists recent reviews of films and shows by accounts t
 		await browser.close();
 	}
 });
+
+for (const mobile of [false, true]) {
+	test(`friend poster actions isolate incompatible items on ${mobile ? 'touch' : 'desktop'}`, async () => {
+		const { browser, page, errors, state } = await open({ mobile, scheme: 'dark' });
+		const shot = async (name) => {
+			if (process.env.SCREENSHOTS)
+				await page.screenshot({
+					path: `${process.env.SCREENSHOTS}/${mobile ? 'mobile' : 'desktop'}-${name}.png`
+				});
+		};
+		try {
+			const cid = `bafyrei${'a'.repeat(52)}`;
+			const item = 'social.popfeed.feed.listItem';
+			// Use opaque artwork here so the contrast and position of More are visible.
+			await page.route('https://image.tmdb.org/**', (route) => {
+				const n = Number(
+					route
+						.request()
+						.url()
+						.match(/poster(\d+)/)?.[1] ?? 0
+				);
+				return route.fulfill({
+					contentType: 'image/svg+xml',
+					body: `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180">
+					<rect width="120" height="180" fill="hsl(${35 + n * 97},44%,68%)"/>
+					<circle cx="${35 + (n % 3) * 25}" cy="62" r="29" fill="#fff7de"/>
+					<path d="M0 94L120 55V180H0Z" fill="hsl(${65 + n * 97},33%,36%)"/>
+					<path d="M0 92L120 132V180H0Z" fill="#14202b"/>
+				</svg>`
+				});
+			});
+			await page.route('**/xrpc/com.atproto.sync.getLatestCommit?*', (route) =>
+				route.fulfill({ json: { cid } })
+			);
+			await page.route(`**/xrpc/com.atproto.repo.listRecords?*collection=${item}*`, (route) =>
+				route.fulfill({
+					json: {
+						records: [
+							{
+								uri: `at://${alice.did}/${item}/3ldmti2ii3k2s`,
+								cid,
+								value: {
+									$type: item,
+									creativeWorkType: 'movie',
+									identifiers: { $type: `${item}#identifiers`, tmdbId: '1002' },
+									listUri: `at://${alice.did}/social.popfeed.feed.list/3ldmti2ii3k2s`,
+									addedAt: '2026-03-20T12:00:00Z',
+									mainCreditRole: 'cinematographer'
+								}
+							}
+						]
+					}
+				})
+			);
+			await page.goto(`${base}/watch`);
+			const trigger = page.getByRole('button', { name: 'Rate or add The Long Field to watchlist' });
+			await trigger.waitFor();
+			await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+			const poster = rows(page).first().getByRole('link', { name: 'The Long Field' }).first();
+			const p = await poster.boundingBox();
+			const b = await trigger.boundingBox();
+			assert.ok(
+				b.x > p.x && b.y > p.y && b.x + b.width <= p.x + p.width && b.y + b.height <= p.y + p.height
+			);
+			await shot('reviews');
+			if (mobile) await trigger.tap();
+			else {
+				await poster.focus();
+				await page.keyboard.press('Tab');
+				assert.ok(await trigger.evaluate((el) => el === document.activeElement));
+				await page.keyboard.press('Enter');
+			}
+			const dialog = page.getByRole('dialog');
+			await dialog.getByRole('button', { name: /Add to watchlist/ }).waitFor({ timeout: 10000 });
+			await dialog.getByText(/Save these title details publicly/).waitFor();
+			await dialog.getByRole('radio').first().press('Space');
+			await shot('actions');
+			await page.keyboard.press('Escape');
+			await page.getByRole('button', { name: 'Rate or add Glass Harbour to watchlist' }).click();
+			await dialog.getByText(/incompatible library entry/).waitFor({ timeout: 10000 });
+			assert.equal(await dialog.getByRole('radio').count(), 0);
+			assert.equal(await dialog.getByRole('button', { name: /Add to watchlist/ }).count(), 0);
+			await shot('conflict');
+			assert.ok(!state.calls.some(({ method }) => method.endsWith('applyWrites')));
+			assert.equal(page.context().pages().length, 1);
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+}
 
 test('review likes are optimistic, retry the same record after failure and remove only that record', async () => {
 	const requests = [];

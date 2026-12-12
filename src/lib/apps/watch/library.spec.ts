@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { Client } from '@atcute/client';
 import {
 	LIST_COLLECTION as LIST,
 	LIST_ITEM_COLLECTION as ITEM,
@@ -425,7 +426,73 @@ it('cancels the whole scan on the shared deadline without publishing partial rea
 		vi.useRealTimers();
 	}
 });
-it('rejects a partial, malformed or changing snapshot', async () => {
+const movieItem = {
+	$type: ITEM,
+	creativeWorkType: 'movie',
+	identifiers: { $type: `${ITEM}#identifiers`, tmdbId: '456' },
+	listUri: `at://${did}/${LIST}/3ldmti2ii3k2s`,
+	addedAt: date,
+	poster: {
+		$type: 'blob',
+		mimeType: 'image/jpeg',
+		size: 38571,
+		ref: { $link: `bafkrei${'a'.repeat(52)}` }
+	},
+	mainCreditRole: 'cinematographer'
+};
+it('decodes typed identifiers and blob links with ATcute; an unknown credit role alone fails validation', async () => {
+	const client = new Client({ handler: async () => Response.json({ records: [row(movieItem)] }) });
+	const result = await client.get('com.atproto.repo.listRecords', {
+		params: { repo: did, collection: ITEM }
+	});
+	if (!result.ok) throw new Error('Unexpected response');
+	const { value } = result.data.records[0];
+	expect(value).toEqual(movieItem);
+	expect(valid(ITEM, value)).toBe(false);
+	expect(valid(ITEM, { ...value, mainCreditRole: 'director' })).toBe(true);
+});
+it('isolates an incompatible item by movie across rating, watchlisting and cached commit updates', async () => {
+	const original = row(movieItem);
+	records = [
+		original,
+		row({ ...rating, creativeWorkType: 'movie', rating: 11, identifiers: { tmdbId: '789' } })
+	];
+	const lib = libraryFor(did);
+	const card = friendReview({ creativeWorkType: 'movie', identifiers: { tmdbId: '11462' } });
+	const snapshot = await lib.load();
+	const { confirmation } = view(snapshot, did, card);
+	const rated = await lib.change(snapshot, card, { rating: 8, confirmation });
+	const saved = await lib.change(rated, card, { selected: true });
+	expect(view(saved, did, card)).toMatchObject({ rating: 8, selected: true });
+	expect(records[0]).toBe(original);
+	for (const tmdbId of ['456', '789']) {
+		const blocked = friendReview({ creativeWorkType: 'movie', identifiers: { tmdbId } });
+		expect(() => view(saved, did, blocked)).toThrow(WatchConflict);
+		await expect(lib.change(saved, blocked, { rating: 4 })).rejects.toThrow(WatchConflict);
+		await expect(lib.change(saved, blocked, { selected: true })).rejects.toThrow(WatchConflict);
+	}
+	expect(api.post).toHaveBeenCalledTimes(2);
+});
+it('never treats an ambiguous identity or unreadable destination as absence', async () => {
+	const lib = libraryFor(did);
+	for (const value of [
+		{ ...rating, rating: 11 },
+		{ ...rating, identifiers: {} },
+		{ ...rating, identifiers: { tmdbId: '0123' } },
+		{ ...rating, identifiers: { tmdbId: 123 } },
+		{ ...rating, creativeWorkType: 'unknown' },
+		{ $type: LIST, name: 'Watchlist', listType: 'watchlist', createdAt: 'bad' }
+	]) {
+		records = [row(value)];
+		revision++;
+		const snapshot = await lib.load();
+		expect(() => view(snapshot, did, media)).toThrow(WatchConflict);
+		await expect(lib.change(snapshot, media, { rating: 8 })).rejects.toThrow(WatchConflict);
+		await expect(lib.change(snapshot, media, { selected: true })).rejects.toThrow(WatchConflict);
+	}
+	expect(api.post).not.toHaveBeenCalled();
+});
+it('rejects a partial, malformed envelope or changing snapshot', async () => {
 	const lib = libraryFor(did);
 	api.get
 		.mockResolvedValueOnce({ cid: cid() })
@@ -434,8 +501,6 @@ it('rejects a partial, malformed or changing snapshot', async () => {
 		.mockResolvedValueOnce({ records: [] })
 		.mockRejectedValueOnce(new Error('offline'));
 	await expect(lib.load()).rejects.toThrow('offline');
-	records = [row({ ...rating, rating: 11 })];
-	await expect(lib.load()).rejects.toThrow();
 	records = [{ ...row(rating), cid: '' }];
 	await expect(lib.load()).rejects.toThrow();
 	records = [];

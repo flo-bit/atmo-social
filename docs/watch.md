@@ -94,7 +94,8 @@ says "Network error".
     race. Public counts follow index ingestion and can lag.
 - **Ratings and watchlists** (`WatchActions.svelte`, `library.ts`): signed-in review cards
   offer half-star ratings, an optional original review with spoiler flag and watchlist
-  membership under the poster. All are **public**. Selecting stars does not save.
+  membership via the … button on the poster. It opens a sheet on phones and a dialog on
+  desktop. All are **public**. Selecting stars does not save.
   Rating also logs the watch. Clear removes the latest rating, not the watch or review text;
   an older rating can become current. The reader's own favourites still link to atmo.watch.
   - Opening the controls first checks a canonical film/show ID (1–9 digits, no leading
@@ -103,8 +104,12 @@ says "Network error".
     Changing the review target or login remounts the controls. No catalog request or new scope.
   - The browser then reads the viewer's full lists, items and reviews from their PDS.
     Reads are shared per login and repository commit. The whole scan has 30 seconds; each
-    collection gets at most 100 pages of 100. Incomplete pagination, incompatible records or
+    collection gets at most 100 pages of 100. Incomplete pagination, invalid record envelopes or
     a changing commit stop the action. A failed scan cancels sibling reads.
+  - Incompatible values (for example an unknown `mainCreditRole`) stay in the snapshot but
+    never enter write plans. Preview and save both stop if such a record could describe the
+    chosen title or a destination list. A different canonical TMDB ID or a different known
+    work kind rules out an unrelated item or review.
   - `records.ts` checks Popfeed fields without stripping extensions. Existing records keep
     their own metadata and review text. Custom, ordered, multiple or duplicate watchlist
     destinations and enriched removals are refused.

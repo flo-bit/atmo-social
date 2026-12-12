@@ -20,12 +20,22 @@ import {
 } from '@atmo-dev/kit/watch-data';
 import { get, post, requestAccount, waitForAuth } from '#lib/api.js';
 import { onAccountChange } from '#lib/state/account-change.js';
-import { actionable, proposal, safePoster, valid, type Title, type Values } from './records.js';
+import {
+	actionable,
+	canonicalId,
+	couldAffect,
+	proposal,
+	safePoster,
+	valid,
+	type Title,
+	type Values
+} from './records.js';
 
 type Collection = keyof Values;
 type Value = Values[Collection];
 type Entry = WatchRecord<Value>;
-type Snapshot = { commit: string; records: Map<string, Entry> };
+type InvalidEntry = { uri: string; cid: string; invalid: Collection; value: unknown };
+type Snapshot = { commit: string; records: Map<string, Entry | InvalidEntry> };
 export type Change = (
 	{ rating: number; text?: string; spoilers?: boolean } | { selected: boolean }
 ) & { confirmation?: string; poster?: Blob; omitArtwork?: boolean };
@@ -40,17 +50,25 @@ function context(snapshot: Snapshot, did: string, media: Title) {
 	const lists: WatchRecord<Values[typeof LIST_COLLECTION]>[] = [];
 	const reviews: WatchRecord<PopfeedReview>[] = [];
 	const items: WatchRecord<PopfeedListItem>[] = [];
-	for (const { uri, cid, value } of snapshot.records.values()) {
+	// Keep conflicts in the shared snapshot, including after a successful write
+	// to another title. Both preview and commit must check the same records.
+	for (const entry of snapshot.records.values()) {
+		if ('invalid' in entry) {
+			if (couldAffect(entry.invalid, entry.value, media))
+				throw new WatchConflict('An incompatible library entry may affect this title.');
+			continue;
+		}
+		const { uri, cid, value } = entry;
 		if (value.$type === LIST_COLLECTION) {
 			lists.push({ uri, cid, value });
 			continue;
 		}
 		if (value.creativeWorkType !== media.creativeWorkType) continue;
 		const { tmdbId, seasonNumber, episodeNumber } = value.identifiers;
-		if (Number(tmdbId) !== media.tmdbId) continue;
+		if (!canonicalId(tmdbId)) throw new WatchConflict('A library entry has an unclear title ID.');
+		if (tmdbId !== String(media.tmdbId)) continue;
 		check(
-			tmdbId === String(media.tmdbId) &&
-				seasonNumber === undefined &&
+			seasonNumber === undefined &&
 				episodeNumber === undefined &&
 				value.identifiers.tmdbTvSeriesId === undefined
 		);
@@ -342,7 +360,7 @@ class Library {
 	async #scan(signal: AbortSignal) {
 		const commit = await this.#head(signal);
 		if (this.#snapshot?.commit === commit) return this.#snapshot;
-		const records = new Map<string, Entry>();
+		const records: Snapshot['records'] = new Map();
 		await Promise.all(
 			([LIST_COLLECTION, LIST_ITEM_COLLECTION, REVIEW_COLLECTION] as const).map(
 				async (collection) => {
@@ -364,11 +382,12 @@ class Library {
 							check(
 								parsed.repo === this.did && parsed.collection === collection && isTid(parsed.rkey)
 							);
-							if (!valid(collection, value))
-								throw new WatchConflict(
-									`Could not read a ${collection.split('.').at(-1)} record. Check it in the app that created it.`
-								);
-							records.set(uri, { uri, cid, value });
+							records.set(
+								uri,
+								valid(collection, value)
+									? { uri, cid, value }
+									: { uri, cid, value, invalid: collection }
+							);
 						}
 						cursor = result.cursor;
 						if (cursor === undefined) break;

@@ -5,6 +5,8 @@ import {
 	LIST_COLLECTION,
 	LIST_ITEM_COLLECTION,
 	REVIEW_COLLECTION,
+	defaultWatchedListName,
+	isWatchlist,
 	mediaKey,
 	posterBlobUrl,
 	posterUrl,
@@ -33,6 +35,19 @@ const list = v.object({
 const id = v.optional(v.string());
 const image = (size: number) =>
 	v.optional(v.constrain(v.blob(), [v.blobSize(size), v.blobAccept(['image/*'])]));
+const creativeWorkType = v.literalEnum([
+	'movie',
+	'tv_show',
+	'video_game',
+	'album',
+	'book',
+	'book_series',
+	'episode',
+	'ep',
+	'tv_season',
+	'tv_episode',
+	'track'
+]);
 const media = (collection: string) => ({
 	identifiers: v.object({
 		$type: v.optional(v.literal(`${collection}#identifiers`)),
@@ -50,19 +65,7 @@ const media = (collection: string) => ({
 		seasonNumber: v.optional(v.integer()),
 		episodeNumber: v.optional(v.integer())
 	}),
-	creativeWorkType: v.literalEnum([
-		'movie',
-		'tv_show',
-		'video_game',
-		'album',
-		'book',
-		'book_series',
-		'episode',
-		'ep',
-		'tv_season',
-		'tv_episode',
-		'track'
-	]),
+	creativeWorkType,
 	title: v.optional(string(1000)),
 	genres: v.optional(tags),
 	releaseDate: v.optional(v.datetimeString()),
@@ -189,6 +192,29 @@ export function valid<K extends keyof Values>(collection: K, value: unknown): va
 		const day = date.slice(0, 10);
 		return new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
 	});
+}
+
+// Invalid records never reach Kit's planners. Rule them out only by a separately
+// checked identity, not by guessing from a title, poster or broken metadata.
+const workKind = v.object({ creativeWorkType });
+const workId = v.object({ identifiers: v.object({ tmdbId: v.string() }) });
+const listIdentity = v.object({ name: string(100), listType });
+export const canonicalId = (id?: string) => !!id && /^[1-9]\d{0,8}$/.test(id);
+export function couldAffect(collection: keyof Values, value: unknown, target: MediaSummary) {
+	if (collection === LIST_COLLECTION) {
+		if (!v.is(listIdentity, value, { strict: true })) return true;
+		const other = target.creativeWorkType === 'movie' ? 'tv_show_watchlist' : 'movie_watchlist';
+		return (
+			value.name.trim() === defaultWatchedListName(target.creativeWorkType) ||
+			value.listType === 'watched' ||
+			(isWatchlist(value) && value.listType !== other)
+		);
+	}
+	if (!v.is(workKind, value)) return true;
+	if (value.creativeWorkType !== target.creativeWorkType) return false;
+	if (!v.is(workId, value)) return true;
+	const id = value.identifiers.tmdbId;
+	return !canonicalId(id) || id === String(target.tmdbId);
 }
 
 export type Title = MediaSummary & {
