@@ -19,6 +19,7 @@
 	import { filled } from '#lib/util/icons.js';
 	import { postHref } from '#lib/util/uri.js';
 	import Menu from '../Menu.svelte';
+	import { actionButton } from './action-layout.js';
 	import { postMenu } from './menu.js';
 
 	let {
@@ -77,15 +78,13 @@
 	// The icon the reader just switched on answers with a small bounce.
 	let popped = $state<'like' | 'save' | null>(null);
 	let size = $derived(large ? 20 : 17);
-	let text = $derived(large ? 'text-[15px]' : 'text-[13px]');
-	const button =
-		'group -m-1.5 flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full p-1.5 transition-transform duration-75 active:scale-90 motion-reduce:transition-none hover:text-base-950 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit dark:hover:text-base-50 focus-visible:outline-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300';
+	const button = `${actionButton} group aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-inherit`;
 </script>
 
 <div
 	data-no-nav
 	data-post-actions
-	class="flex items-center {text} {large ? 'py-1' : 'mt-1.5'} {settings.minimalUi &&
+	class="{large ? 'flex items-center py-1 text-[15px]' : 'feed-actions'} {settings.minimalUi &&
 	!large &&
 	!replying
 		? 'quiet'
@@ -154,7 +153,7 @@
 		</button>
 	</div>
 
-	<div class="flex items-center gap-5">
+	<div class="col-span-3 flex items-center gap-5">
 		<button
 			type="button"
 			class="{button} {shadow.bookmarked ? 'action' : 'muted'} {popped === 'save' ? 'pop' : ''}"

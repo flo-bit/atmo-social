@@ -36,6 +36,7 @@
 	import { ago, displayName, fullDate } from '#lib/util/format.js';
 	import { actorId, profileHref } from '#lib/util/uri.js';
 	import UserAvatar from '../UserAvatar.svelte';
+	import { actionButton } from './action-layout.js';
 	import Gallery from './Gallery.svelte';
 	import Images from './Images.svelte';
 
@@ -274,7 +275,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
-	class="relative cursor-pointer line bg-base-100/70 px-4 pt-3 pb-3.5 hover:bg-base-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:bg-base-900/50 dark:hover:bg-base-900/80 dark:focus-visible:outline-accent-300 {settings.hidePostLines
+	class="relative cursor-pointer line bg-base-100/70 px-4 pt-3 pb-2.5 hover:bg-base-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-700 dark:bg-base-900/50 dark:hover:bg-base-900/80 dark:focus-visible:outline-accent-300 {settings.hidePostLines
 		? 'rounded-panel'
 		: border
 			? 'border-b'
@@ -430,27 +431,25 @@
 			{streamTitle}
 		</a>
 	{/if}
-	<footer data-no-nav data-atmosphere-actions class="mt-1.5 flex items-center gap-5">
+	<footer data-no-nav data-atmosphere-actions class="feed-actions">
 		{#if !gated && item.kind === 'blog'}
-			<BlogActions post={item.post} />
+			<BlogActions post={item.post} feed />
 		{:else if !gated && item.kind === 'grain'}
-			<div class="w-40 max-w-full">
-				{#key session.did}
-					<GrainActions gallery={item.gallery} />
-				{/key}
-			</div>
+			{#key session.did}
+				<GrainActions gallery={item.gallery} feed />
+			{/key}
 		{:else if item.kind === 'review'}
 			<a
 				href="/watch"
 				data-atmosphere-provenance
-				class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
+				class="col-span-3 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide hover-action muted uppercase"
 			>
 				<Icon img={Clapperboard} size={13} />{provenance.label}
 			</a>
 		{/if}
 		<button
 			type="button"
-			class="-m-1.5 ml-auto flex min-h-9 cursor-pointer items-center rounded-full p-1.5 muted transition-transform duration-75 hover:text-base-950 focus-visible:outline-2 focus-visible:outline-accent-700 active:scale-90 motion-reduce:transition-none dark:hover:text-base-50 dark:focus-visible:outline-accent-300"
+			class="{actionButton} col-start-5 muted"
 			aria-label="Share"
 			onclick={() => share(primaryLink.href)}
 		>

@@ -263,6 +263,9 @@ async function open({
 	skeletonStatus = 200,
 	skeletonHang = false,
 	feedPages = 1,
+	makePost = postView,
+	makeBlog = blogDocument,
+	photoCount = 2,
 	skeletonHeaders = {},
 	localSettings
 } = {}) {
@@ -361,7 +364,7 @@ async function open({
 		if (nsid === 'app.bsky.feed.getFeed') {
 			const start = Number(url.searchParams.get('cursor') ?? 0);
 			return json(route, {
-				feed: Array.from({ length: 25 }, (_, i) => postView(start + i)),
+				feed: Array.from({ length: 25 }, (_, i) => makePost(start + i)),
 				...(start + 25 < feedPages * 25 ? { cursor: String(start + 25) } : {})
 			});
 		}
@@ -464,7 +467,7 @@ async function open({
 				return json(route, {
 					uri: `at://${who.did}/${collection}/${rkey}`,
 					cid: 'bafydoc',
-					value: blogDocument(who, rkey)
+					value: makeBlog(who, rkey)
 				});
 			}
 			if (collection === 'site.standard.publication' && who) {
@@ -559,7 +562,7 @@ async function open({
 								position: 1
 							}
 						}
-					]
+					].slice(0, photoCount)
 				});
 			}
 			if (who === photographer && collection === 'social.grain.photo') {
@@ -692,7 +695,100 @@ test('Grain retries the summary without changing a favorite and refreshes a reop
 	}
 });
 
+// Compare icon positions, not button centers: counts extend the hit area to the right.
+async function actionGeometry(row) {
+	await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+	return row.evaluate((el) => {
+		const bar = el.querySelector('[data-post-actions], [data-atmosphere-actions]');
+		const bounds = el.getBoundingClientRect();
+		const end = bar.previousElementSibling.getBoundingClientRect().bottom;
+		return [...bar.querySelectorAll('button, a[aria-label]')].map((control) => {
+			const icon = control.querySelector('svg').getBoundingClientRect();
+			const hit = control.getBoundingClientRect();
+			return {
+				x: Math.round(icon.left - bounds.left),
+				above: Math.round((icon.top - end) * 2) / 2,
+				below: Math.round((bounds.bottom - icon.bottom) * 2) / 2,
+				width: icon.width,
+				height: icon.height,
+				target: hit.height,
+				wideEnough: hit.width >= 29
+			};
+		});
+	});
+}
+
 for (const width of [1200, 360]) {
+	test(`Native feed actions use the post anchors and spacing at ${width}px`, async () => {
+		const single = width === 360;
+		const { browser, page, state, errors } = await open({
+			skeleton: [BLOG_URI, GRAIN_URI, EVENT_URI, STREAM_URI, reviewUri, repoUri].map((record) => ({
+				record
+			})),
+			photoCount: single ? 1 : 2,
+			makeBlog: (who, key) => ({
+				...blogDocument(who, key),
+				...(single && {
+					title:
+						'A long walk through the gardens and streets of Kyoto on the first morning of autumn',
+					bskyPostRef: { uri: `at://${who.did}/app.bsky.feed.post/3kblogaaaaaaa`, cid: COVER }
+				})
+			}),
+			makePost: (i) => {
+				const row = postView(i);
+				if (i === 0)
+					row.post.embed = {
+						$type: 'app.bsky.embed.images#view',
+						images: [
+							{
+								thumb: 'https://cdn.bsky.app/photo',
+								fullsize: 'https://cdn.bsky.app/photo',
+								alt: 'Park',
+								aspectRatio: { width: 1200, height: 800 }
+							}
+						]
+					};
+				return row;
+			}
+		});
+		try {
+			page.setDefaultTimeout(10000);
+			await page.setViewportSize({ width, height: 900 });
+			state.gallery.commentCount = 245;
+			state.gallery.favCount = 26231;
+			const release = Promise.withResolvers();
+			await page.route(/social\.grain\.gallery\.getGalleries\?/, async (route) => {
+				await release.promise;
+				await route.fallback();
+			});
+			await page.goto(base);
+			const native = (kind) => page.locator(`[data-atmosphere-kind="${kind}"]`);
+			const post = page.locator('article[data-post-uri]').first();
+			await post.locator('img[alt="Park"]').waitFor();
+			await page.evaluate(() => document.fonts.ready);
+			const [reply, , like, save, share] = await actionGeometry(post);
+			assert.equal(reply.width, 17);
+			assert.equal(reply.target, 36);
+			assert.ok(reply.wideEnough);
+			assert.deepEqual(
+				await actionGeometry(native('blog')),
+				single ? [reply, like, save, share] : [like, save, share]
+			);
+			const grain = native('grain');
+			await grain.getByLabel('Loading gallery likes').waitFor();
+			assert.deepEqual(await actionGeometry(grain), [reply, like, share]);
+			release.resolve();
+			await grain.getByLabel('Like gallery (26231)').waitFor();
+			assert.deepEqual(await actionGeometry(grain), [reply, like, share]);
+			for (const kind of ['event', 'livestream', 'review', 'repo']) {
+				assert.deepEqual(await actionGeometry(native(kind)), [share], kind);
+			}
+			assert.deepEqual(errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+
 	test(`Blog and Grain actions stay in For You and share reader state at ${width}px`, async () => {
 		const { browser, page, state, errors } = await open({
 			skeleton: [{ record: BLOG_URI }, { record: GRAIN_URI }]

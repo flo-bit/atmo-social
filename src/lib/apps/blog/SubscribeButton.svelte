@@ -5,7 +5,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { subscribeState, subscriptions, validSubject } from './subscriptions.svelte.js';
 
-	let { publication, compact = false }: { publication: string; compact?: boolean } = $props();
+	let { publication, compactClass }: { publication: string; compactClass?: string } = $props();
 	let valid = $derived(validSubject(publication, 'publication'));
 	$effect(() => {
 		if (session.did && valid) untrack(() => void subscriptions.load());
@@ -23,10 +23,10 @@
 	const toggle = () => subscriptions.set(publication, !state.pressed);
 </script>
 
-{#if valid && compact}
+{#if valid && compactClass}
 	<button
 		type="button"
-		class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover-action focus-visible:outline-2 focus-visible:outline-accent-700 disabled:cursor-default disabled:opacity-50 dark:focus-visible:outline-accent-300 {state.pressed
+		class="{compactClass} cursor-pointer disabled:cursor-default disabled:opacity-50 {state.pressed
 			? 'action'
 			: 'muted'}"
 		aria-label={label}
