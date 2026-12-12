@@ -1,4 +1,4 @@
-import { isDid, isHandle, isRecordKey } from '@atcute/lexicons/syntax';
+import { isCanonicalResourceUri, isDid, isHandle, isRecordKey } from '@atcute/lexicons/syntax';
 import {
 	activityUrl,
 	blueskyPostPreview,
@@ -92,6 +92,20 @@ function lookup(
 	return result;
 }
 
+type Threadgate = { record?: { hiddenReplies?: unknown } };
+
+// A depth-zero thread can carry the gate at either level. Never infer visibility
+// from one list alone, or treat a malformed supplied list as empty.
+function allowsReply(gate: Threadgate | undefined, uri: string) {
+	const hidden = gate?.record?.hiddenReplies;
+	return (
+		hidden === undefined ||
+		(Array.isArray(hidden) &&
+			hidden.length <= 300 &&
+			hidden.every((item) => isCanonicalResourceUri(item) && item !== uri))
+	);
+}
+
 async function publicView({ actor, kind, rkey }: Target) {
 	const handle = isHandle(actor) ? actor.toLowerCase() : undefined;
 	let did: unknown = actor;
@@ -126,9 +140,20 @@ async function publicView({ actor, kind, rkey }: Target) {
 			uri,
 			depth: '0',
 			parentHeight: '0'
-		})) as { thread?: { post?: { uri?: string; author?: Author } } } | undefined;
+		})) as
+			| {
+					threadgate?: Threadgate;
+					thread?: { post?: { uri?: string; author?: Author; threadgate?: Threadgate } };
+			  }
+			| undefined;
 		const post = data?.thread?.post;
-		if (post?.uri === uri && matches(post.author)) return { data };
+		if (
+			post?.uri === uri &&
+			matches(post.author) &&
+			allowsReply(data?.threadgate, uri) &&
+			allowsReply(post.threadgate, uri)
+		)
+			return { data };
 	}
 }
 

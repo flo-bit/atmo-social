@@ -15,14 +15,14 @@ export default createWorker(async (request, env, card) => {
 		request,
 		app: 'atmo-social',
 		card,
-		revision: 'bsky-derivatives-v1',
+		revision: 'bsky-derivatives-v2',
 		assets: {
 			wasm,
 			regular,
 			bold,
 			loadImage(ref) {
 				if (
-					!/^(avatar|banner)\/plain\/did:(plc|web):[a-zA-Z0-9.-]+\/bafkrei[a-z2-7]{52}@jpeg$/.test(
+					!/^(avatar|feed_fullsize)\/plain\/did:(plc|web):[a-zA-Z0-9.-]+\/bafkrei[a-z2-7]{52}@jpeg$/.test(
 						ref
 					)
 				)

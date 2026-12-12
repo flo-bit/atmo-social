@@ -28,6 +28,9 @@ responses are `no-store`; the service worker only keeps the static `/` as its of
   Discord compatibility hint, **not** federation: there is no actor or `/users/…` API.
   `GET /api/v1/statuses/:decimalId` returns a Mastodon-shaped JSON subset, including up to
   one visible quote's text. Restricted quotes, including nested labelled media, are omitted.
+  Both HTML and status lookups reject a target listed in either supplied threadgate's
+  `hiddenReplies`, or a malformed list. The depth-zero AppView response may omit a gate;
+  the Worker cannot infer missing restrictions and does not fetch the rest of the thread.
   IDs are reversible and untrusted. Each request repeats the anonymous lookup, checks
   identity and visibility, and returns a matching status or a generic 404. Missing timestamps
   and identities too long to encode still get ordinary HTML metadata.
@@ -50,7 +53,9 @@ bump `revision` when changing the media selection. Never expose the private cach
 
 Kit's `serveOgImage` checks edge cache and R2 before claiming a transactional D1 attempt
 and lease. HEAD and known bulk crawlers cannot generate. Only exact Bluesky CDN avatar and
-banner JPEG derivatives for the verified DID and immutable blob CID can load after admission;
+banner paths for the verified DID and immutable blob CID qualify, with or without `@jpeg`.
+After admission the loader requests `@jpeg` explicitly. Avatars keep their preset; banners
+use `feed_fullsize` for the same blob because the banner preset can exceed the frame limit.
 Kit bounds input bytes (2 MiB), time (5 s) and frame dimensions. No arbitrary URL or raw
 upload goes to the renderer. Missing art uses the template defaults. Missing bindings,
 quota denial or renderer failure return the static `/og.png` with its actual PNG MIME type
@@ -58,24 +63,28 @@ and a 60-second TTL. That fallback cannot catch a platform CPU or memory kill.
 
 ## Local verification and release
 
-Until Kit publishes both entries, link a built checkout (tested at `048d658`) and keep
-Takumi at `2.18.2`. Do not deploy from the current Kit registry pin. Update the pin and
-lockfile to the published version and repeat verification before merging.
+Use the published `@atmo-dev/kit` 0.46.0 or a compatible patch and keep its optional
+`@takumi-rs/wasm` peer pinned to `2.18.2`. No local Kit checkout is needed. The default
+Worker remains metadata-only; publishing or updating Kit does not enable generation.
 
 ```sh
 pnpm install --frozen-lockfile
-ATMO_KIT_PATH=/path/to/kit pnpm kit:local
+pnpm check
+pnpm lint
+pnpm test --no-file-parallelism --maxWorkers=1
 VITE_ORIGIN=https://atmo.social pnpm build
 pnpm test src/worker --no-file-parallelism --maxWorkers=1
-pnpm exec wrangler deploy --dry-run
+pnpm exec wrangler deploy --dry-run --outdir .wrangler/lean
+node scripts/test-preview-worker.mjs .wrangler/lean
 pnpm exec wrangler deploy -c wrangler.cards.jsonc --dry-run --outdir .wrangler/cards
 node scripts/test-preview-worker.mjs .wrangler/cards
 ```
 
 Vitest uses `build/index.html` if present (otherwise `src/app.html`). The workerd script
-uses Wrangler's Miniflare, a temporary local database/bucket, the production assets and
-mocked outbound requests. Optionally pass a directory containing `avatar.jpg`, `banner.jpg`
-and `artwork.jpg` and then an output directory to save both generated samples. No live
+uses Wrangler's Miniflare, the production assets and mocked outbound requests. The default
+bundle test verifies browser passthrough, existing APIs and post/status visibility changes.
+The cards test uses a temporary local database/bucket. Optionally pass a directory containing
+`avatar.jpg`, `banner.jpg` and `artwork.jpg`, then an output directory for samples. No live
 account, secret or remote binding is required.
 
 `wrangler.cards.jsonc` is **local only**. Keep the TTF data rule and `fetch_redirect_error`
@@ -88,7 +97,7 @@ node --input-type=module -e "import { ogSchema } from '@atmo-dev/kit/og-render';
 pnpm exec wrangler d1 execute OG_DB -c wrangler.cards.jsonc --local --file .wrangler/og.sql
 ```
 
-Dry runs measured ~12.5 KiB gzip for the default Worker and ~2.24 MiB with fonts and WASM.
+Dry runs measured ~13.4 KiB gzip for the default Worker and ~2.24 MiB with fonts and WASM.
 One local Apple Silicon workerd run with fixture JPEGs measured ~189 ms wall for the first
 profile, ~47 ms for the next cold feed and ~4 ms for hits. Whole-process CPU deltas were
 ~250/170 ms on the two misses, including runtime compilation, storage and other threads;

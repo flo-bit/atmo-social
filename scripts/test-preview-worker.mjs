@@ -1,7 +1,7 @@
 // Exercise a Wrangler dry-run bundle with local D1/R2 and no real outbound requests.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import sharp from 'sharp';
@@ -11,23 +11,26 @@ import { ogSchema } from '@atmo-dev/kit/og-render';
 const require = createRequire(import.meta.url);
 const { Miniflare } = createRequire(require.resolve('wrangler'))('miniflare');
 const [dir, fixtures, output] = process.argv.slice(2);
-assert(dir, 'Pass the Wrangler cards dry-run directory');
+assert(dir, 'Pass a Wrangler dry-run directory');
+const lean = existsSync(resolve(dir, 'index.js'));
+const mainModule = lean ? 'index.js' : 'with-cards.js';
 const modules = {};
 for (const name of readdirSync(dir)) {
 	const type = name.endsWith('.ttf')
 		? 'data'
 		: name.endsWith('.wasm')
 			? 'wasm'
-			: name === 'with-cards.js'
+			: name === mainModule
 				? 'esm'
 				: null;
 	if (type) modules[name] = { type, contents: readFileSync(resolve(dir, name)) };
 }
+if (lean) assert.deepEqual(Object.keys(modules), ['index.js']);
 const origin = 'https://atmo.social';
 const did = 'did:plc:abcdefghijklmnopqrstuvwx';
 const handle = 'maya.example';
 const cdn = 'https://cdn.bsky.app';
-const blob = (preset, key) => `${cdn}/img/${preset}/plain/${did}/bafkrei${key.repeat(52)}@jpeg`;
+const blob = (preset, key) => `${cdn}/img/${preset}/plain/${did}/bafkrei${key.repeat(52)}`;
 const profile = {
 	did,
 	handle,
@@ -47,12 +50,22 @@ const feed = {
 	labels: []
 };
 const art = new Map([
-	[profile.avatar, 'avatar'],
-	[profile.banner, 'banner'],
-	[feed.avatar, 'artwork']
+	[`${profile.avatar}@jpeg`, 'avatar'],
+	[`${blob('feed_fullsize', 'b')}@jpeg`, 'banner'],
+	[`${feed.avatar}@jpeg`, 'artwork']
 ]);
 const jpeg = await sharp('build/og.png').resize(400).jpeg().toBuffer();
 const calls = [];
+const post = {
+	uri: `at://${did}/app.bsky.feed.post/sketch`,
+	author: profile,
+	record: {
+		$type: 'app.bsky.feed.post',
+		text: 'Light on the water',
+		createdAt: '2026-01-01T00:00:00Z'
+	}
+};
+const thread = { thread: { $type: 'app.bsky.feed.defs#threadViewPost', post } };
 async function outbound(request) {
 	const url = new URL(request.url);
 	calls.push(url.href);
@@ -64,17 +77,22 @@ async function outbound(request) {
 	assert.equal(url.origin, 'https://public.api.bsky.app');
 	if (url.pathname === '/xrpc/com.atproto.identity.resolveHandle') return Response.json({ did });
 	if (url.pathname === '/xrpc/app.bsky.actor.getProfile') return Response.json(profile);
+	if (url.pathname === '/xrpc/app.bsky.feed.getPostThread') {
+		assert.equal(url.searchParams.get('uri'), post.uri);
+		return Response.json(thread);
+	}
 	if (url.pathname === '/xrpc/app.bsky.feed.getFeedGenerator')
 		return Response.json({ isValid: true, isOnline: true, view: feed });
 	throw new Error('Unexpected outbound request');
 }
 
 function local(enabled) {
-	const env = {
-		ASSETS: { type: 'assets' },
-		OG_DAILY: { type: 'text', value: '2' },
-		OG_CYCLE: { type: 'text', value: '10' }
-	};
+	const env = { ASSETS: { type: 'assets' } };
+	if (!lean)
+		Object.assign(env, {
+			OG_DAILY: { type: 'text', value: '2' },
+			OG_CYCLE: { type: 'text', value: '10' }
+		});
 	if (enabled)
 		Object.assign(env, {
 			OG_DB: { type: 'd1', name: 'test-budget' },
@@ -87,8 +105,8 @@ function local(enabled) {
 				config: {
 					name: 'social',
 					compatibilityDate: '2026-11-01',
-					compatibilityFlags: ['fetch_redirect_error'],
-					manifest: { mainModule: 'with-cards.js', modules },
+					compatibilityFlags: lean ? [] : ['fetch_redirect_error'],
+					manifest: { mainModule, modules },
 					env,
 					assets: {
 						directory: resolve('build'),
@@ -103,7 +121,36 @@ function local(enabled) {
 	});
 }
 
-for (const enabled of [false, true]) {
+async function smokeDefault(get) {
+	const route = `/profile/${handle}/post/sketch`;
+	const shell = readFileSync('build/index.html', 'utf8');
+	assert.equal(await (await get(route, 'GET', { 'user-agent': 'Mozilla/5.0' })).text(), shell);
+	for (const api of ['/api/tile-card', '/api/image']) {
+		assert.equal((await get(api)).status, 400);
+		assert.equal((await get(api, 'POST')).status, 405);
+	}
+	assert.equal((await get('/api/unrecognized')).status, 404);
+	assert.equal((await get(`/api/og/profile/${did}.jpg`)).status, 404);
+	assert.equal(calls.length, 0);
+	const html = await (await get(route)).text();
+	assert(html.includes(post.record.text));
+	const id = html.match(/\/statuses\/(\d+)"/)?.[1];
+	assert(id);
+	const status = `/api/v1/statuses/${id}`;
+	const json = await (await get(status)).json();
+	assert.equal(json.id, id);
+	assert(json.content.includes(post.record.text));
+	for (const target of [thread, post]) {
+		target.threadgate = { record: { hiddenReplies: [post.uri] } };
+		const hidden = await get(route);
+		assert.equal(hidden.status, 200);
+		assert.equal(await hidden.text(), shell);
+		assert.equal((await get(status)).status, 404);
+		delete target.threadgate;
+	}
+}
+
+for (const enabled of lean ? [false] : [false, true]) {
 	const mf = local(enabled);
 	const get = (path, method = 'GET', headers = {}) =>
 		mf.dispatchFetch(origin + path, {
@@ -117,6 +164,10 @@ for (const enabled of [false, true]) {
 			}
 		});
 	try {
+		if (lean) {
+			await smokeDefault(get);
+			continue;
+		}
 		const db = enabled && (await mf.getD1Database('OG_DB'));
 		if (db) for (const sql of ogSchema) await db.prepare(sql).run();
 		const attempts = async () =>
@@ -182,10 +233,10 @@ for (const enabled of [false, true]) {
 			assert.equal(denied.headers.get('content-type'), 'image/png');
 			assert.deepEqual(Buffer.from(await denied.arrayBuffer()), readFileSync('build/og.png'));
 			assert.equal(await attempts(), 2);
-			assert.equal(calls.filter((url) => art.has(url)).length, 3);
+			assert.deepEqual(calls.filter((url) => url.startsWith(cdn)).sort(), [...art.keys()].sort());
 		}
 	} finally {
 		await mf.dispose();
 	}
 }
-console.log('Local workerd cards passed');
+console.log(`Local workerd ${mainModule} passed`);

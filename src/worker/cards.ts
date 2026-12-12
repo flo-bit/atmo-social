@@ -61,8 +61,11 @@ function derivative(value: unknown, did: string, preset: 'avatar' | 'banner') {
 	if (typeof value !== 'string') return;
 	const prefix = `https://cdn.bsky.app/img/${preset}/plain/${did}/`;
 	if (!value.startsWith(prefix)) return;
-	const file = value.slice(prefix.length);
-	if (/^bafkrei[a-z2-7]{52}@jpeg$/.test(file)) return `${preset}/plain/${did}/${file}`;
+	const cid = /^(bafkrei[a-z2-7]{52})(?:@jpeg)?$/.exec(value.slice(prefix.length))?.[1];
+	if (!cid) return;
+	// The banner preset can exceed the renderer's JPEG dimension limit.
+	const size = preset === 'banner' ? 'feed_fullsize' : 'avatar';
+	return `${size}/plain/${did}/${cid}@jpeg`;
 }
 
 export function profileView(profile: Profile): CardView | undefined {

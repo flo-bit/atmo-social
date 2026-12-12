@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker, { createWorker } from './index.js';
-import type { Env } from './cards.js';
+import { profileView, feedView, type Env } from './cards.js';
 
 // Also exercise the actual adapter-static output when running after the production build.
 const shell = readFileSync(
@@ -153,6 +153,45 @@ describe('public unfurls', () => {
 		expect((await request(status, 'Discordbot', 'POST')).status).toBe(404);
 		expect(remote).toHaveBeenCalledTimes(6);
 	});
+
+	it.each(['response', 'post'])(
+		'rechecks the %s threadgate for HTML and previously advertised statuses',
+		async (location) => {
+			const gated = (hiddenReplies: unknown) => {
+				const gate = { record: { hiddenReplies } };
+				const other = { record: { hiddenReplies: [post.uri + 'other'] } };
+				return {
+					...thread({ threadgate: location === 'post' ? gate : other }),
+					threadgate: location === 'response' ? gate : other
+				};
+			};
+			remote.mockResolvedValueOnce(Response.json(gated([post.uri + 'another'])));
+			const html = await (await request(path)).text();
+			const id = html.match(/\/statuses\/(\d+)"/)?.[1];
+			expect(id).toBeTruthy();
+			const status = `/api/v1/statuses/${id}`;
+			remote.mockResolvedValueOnce(Response.json(gated([])));
+			expect((await request(status)).status).toBe(200);
+			for (const hidden of [
+				[post.uri],
+				null,
+				post.uri,
+				[false],
+				['invalid'],
+				Array(301).fill(post.uri + 'other')
+			]) {
+				remote
+					.mockResolvedValueOnce(Response.json(gated(hidden)))
+					.mockResolvedValueOnce(Response.json(gated(hidden)));
+				const response = await request(path);
+				expect(response.status).toBe(200);
+				const generic = await response.text();
+				expect(generic).toBe(shell);
+				expect(generic).not.toContain('application/activity+json');
+				expect((await request(status)).status).toBe(404);
+			}
+		}
+	);
 
 	it('uses own media, never quote media, and omits the alternate without a timestamp', async () => {
 		const images = (name: string) => ({
@@ -332,6 +371,36 @@ describe('public unfurls', () => {
 				.mockResolvedValueOnce(Response.json({ did }))
 				.mockResolvedValueOnce(Response.json(data));
 			expect(await (await request(route)).text()).toBe(shell);
+		}
+	});
+
+	it('normalizes suffixless and JPEG artwork, resizing only banner blobs', () => {
+		const cid = `bafkrei${'a'.repeat(52)}`;
+		const cdn = 'https://cdn.bsky.app/img';
+		const avatar = `${cdn}/avatar/plain/${did}/${cid}`;
+		const banner = `${cdn}/banner/plain/${did}/${cid}`;
+		const ref = `avatar/plain/${did}/${cid}@jpeg`;
+		for (const suffix of ['', '@jpeg']) {
+			expect(
+				profileView({ ...author, avatar: avatar + suffix, banner: banner + suffix })?.card
+			).toMatchObject({
+				avatar: ref,
+				banner: `feed_fullsize/plain/${did}/${cid}@jpeg`
+			});
+			expect(feedView({ ...feed, avatar: avatar + suffix }, 'abc')?.card).toMatchObject({
+				artwork: ref
+			});
+		}
+		for (const invalid of [
+			banner,
+			avatar + '@png',
+			avatar + '?foo',
+			avatar.slice(0, -1),
+			avatar + '@jpeg@jpeg'
+		]) {
+			expect(profileView({ ...author, avatar: invalid })?.card).toMatchObject({
+				avatar: undefined
+			});
 		}
 	});
 

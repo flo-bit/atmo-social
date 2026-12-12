@@ -8,6 +8,6 @@ allowBuilds:
   '@vgpu/adapter-node': false
   protobufjs: false
   webgpu: false
-# Kit 0.45.0 provides the shared interaction adapters. Remove after 2026-12-13 02:00 UTC.
+# Kit 0.46.0 provides the preview adapters and renderer. Remove after 2026-12-13 04:00 UTC.
 minimumReleaseAgeExclude:
-  - '@atmo-dev/kit@0.45.0'
+  - '@atmo-dev/kit@0.46.0'
