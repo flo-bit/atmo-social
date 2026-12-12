@@ -4,7 +4,8 @@ The build is a static single-page app. Serve `build/` from the site root with `i
 as the fallback for unknown paths. The Worker in `src/worker/` serves `/api/tile-card`,
 `/api/image` and [shared link previews](./previews.md). Without it the app works, mini-apps
 named in articles, chat and descriptions stay links, 3D photos fail with a note, and links
-get the generic site card. `pnpm dev` only emulates the tile and image endpoints.
+get the generic site card. `pnpm dev` forwards `/api/*` to the default Worker without
+Cloudflare bindings; use the local workerd tests for crawler HTML and optional generated cards.
 
 Set the public origin at build time; it becomes the OAuth client ID and redirect URI in
 the prerendered `/oauth-client-metadata.json`:

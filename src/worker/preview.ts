@@ -2,33 +2,27 @@ import { isDid, isHandle, isRecordKey } from '@atcute/lexicons/syntax';
 import {
 	activityUrl,
 	blueskyPostPreview,
-	blueskyProfilePreview,
 	blueskyStatus,
 	decodeStatusId,
-	rewritePreviewHead,
-	type BlueskySite,
-	type PreviewImage
+	rewritePreviewHead
 } from '@atmo-dev/kit/og';
-
-const site: BlueskySite = {
-	origin: 'https://atmo.social',
-	siteName: 'atmo.social',
-	imageOrigins: ['https://cdn.bsky.app', 'https://video.bsky.app'],
-	// Omit quote text until Kit also checks labels on nested record-with-media attachments.
-	visible: (view) => (view as { $type?: string }).$type !== 'app.bsky.embed.record#viewRecord',
-	permalink: (did, key) =>
-		`https://atmo.social/profile/${encodeURIComponent(did)}${key ? `/post/${key}` : ''}`
-};
+import {
+	budget,
+	feedView,
+	profileView,
+	site,
+	type Env,
+	type Generator,
+	type Profile,
+	type Renderer
+} from './cards.js';
 
 const crawler =
 	/bot\b|crawler|spider|facebookexternalhit|whatsapp|telegram|discord|slack|mastodon|bluesky|cardyb|iframely|embedly|skypeuripreview|vkshare|pinterest|linkpreview|messagesextension/i;
 const maxBytes = 256 * 1024;
 const noStore = { 'cache-control': 'no-store' };
 
-type Target = { actor: string; rkey?: string };
-type Assets = { fetch(request: Request): Promise<Response> };
-// Only return a URL here. The future image handler must repeat the public profile check.
-type ProfileCard = (did: string) => PreviewImage | undefined;
+type Target = { actor: string; kind: 'profile' | 'feed' | 'post'; rkey?: string };
 
 function supportedDid(value: unknown): value is string {
 	return (
@@ -39,13 +33,13 @@ function supportedDid(value: unknown): value is string {
 }
 
 function page(path: string): Target | undefined {
-	const match = /^\/profile\/([^/]+)(?:\/post\/([^/]+))?$/.exec(path);
+	const match = /^\/profile\/([^/]+)(?:\/(post|feed)\/([^/]+))?$/.exec(path);
 	if (!match) return;
 	try {
 		const actor = decodeURIComponent(match[1]);
-		const rkey = match[2] && decodeURIComponent(match[2]);
+		const rkey = match[3] && decodeURIComponent(match[3]);
 		if ((!isHandle(actor) && !supportedDid(actor)) || (rkey && !isRecordKey(rkey))) return;
-		return { actor, rkey };
+		return { actor, rkey, kind: match[2] === 'feed' ? 'feed' : rkey ? 'post' : 'profile' };
 	} catch {
 		return;
 	}
@@ -85,6 +79,7 @@ function lookup(
 	method:
 		| 'com.atproto.identity.resolveHandle'
 		| 'app.bsky.actor.getProfile'
+		| 'app.bsky.feed.getFeedGenerator'
 		| 'app.bsky.feed.getPostThread',
 	params: Record<string, string>
 ) {
@@ -97,7 +92,7 @@ function lookup(
 	return result;
 }
 
-async function publicView({ actor, rkey }: Target) {
+async function publicView({ actor, kind, rkey }: Target) {
 	const handle = isHandle(actor) ? actor.toLowerCase() : undefined;
 	let did: unknown = actor;
 	if (handle) {
@@ -109,11 +104,23 @@ async function publicView({ actor, rkey }: Target) {
 	const matches = (author?: Author) =>
 		author?.did === did &&
 		(!handle || (isHandle(author.handle) && author.handle.toLowerCase() === handle));
-	if (!rkey) {
+	if (kind === 'profile') {
 		const profile = (await lookup('app.bsky.actor.getProfile', { actor: did })) as
-			Author | undefined;
-		if (matches(profile)) return { did, data: profile };
-	} else {
+			Profile | undefined;
+		if (profile && matches(profile)) return profileView(profile);
+	} else if (kind === 'feed' && rkey) {
+		const feed = `at://${did}/app.bsky.feed.generator/${rkey}`;
+		const response = (await lookup('app.bsky.feed.getFeedGenerator', { feed })) as
+			{ isValid?: boolean; isOnline?: boolean; view?: Generator } | undefined;
+		const view = response?.view;
+		if (
+			response?.isValid === true &&
+			response.isOnline === true &&
+			view?.uri === feed &&
+			matches(view.creator)
+		)
+			return feedView(view, rkey);
+	} else if (kind === 'post' && rkey) {
 		const uri = `at://${did}/app.bsky.feed.post/${rkey}`;
 		const data = (await lookup('app.bsky.feed.getPostThread', {
 			uri,
@@ -121,7 +128,7 @@ async function publicView({ actor, rkey }: Target) {
 			parentHeight: '0'
 		})) as { thread?: { post?: { uri?: string; author?: Author } } } | undefined;
 		const post = data?.thread?.post;
-		if (post?.uri === uri && matches(post.author)) return { did, data };
+		if (post?.uri === uri && matches(post.author)) return { data };
 	}
 }
 
@@ -129,8 +136,8 @@ export async function statusResponse(id: string) {
 	try {
 		const identity = decodeStatusId(id);
 		if (identity) {
-			const view = await publicView({ actor: identity.did, rkey: identity.rkey });
-			const status = view && blueskyStatus(view.data, site);
+			const view = await publicView({ kind: 'post', actor: identity.did, rkey: identity.rkey });
+			const status = view && 'data' in view ? blueskyStatus(view.data, site) : undefined;
 			if (status?.id === id) return Response.json(status, { headers: noStore });
 		}
 	} catch {
@@ -139,18 +146,31 @@ export async function statusResponse(id: string) {
 	return new Response('Not found', { status: 404, headers: noStore });
 }
 
-export function previewResponse(
-	request: Request,
-	path: string,
-	assets: Assets,
-	card?: ProfileCard
-) {
-	if (request.method !== 'GET' || !crawler.test(request.headers.get('user-agent') ?? '')) return;
-	const target = page(path);
-	if (target) return renderPage(target, assets, card);
+export async function cardResponse(request: Request, path: string, env: Env, render: Renderer) {
+	const match = /^\/api\/og\/(profile|feed)\/([^/]+)(?:\/([^/]+))?\.jpg$/.exec(path);
+	if (match && (match[1] === 'feed') === !!match[3]) {
+		const target = page(`/profile/${match[2]}${match[3] ? `/feed/${match[3]}` : ''}`);
+		if (target && supportedDid(target.actor)) {
+			if (request.method !== 'GET' && request.method !== 'HEAD')
+				return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+			try {
+				const view = await publicView(target);
+				if (view && 'card' in view) return await render(request, env, view.card);
+			} catch {
+				// No fallback to a previously cached image on failed visibility checks.
+			}
+		}
+	}
+	return new Response(null, { status: 404, headers: noStore });
 }
 
-async function renderPage(target: Target, assets: Assets, card?: ProfileCard) {
+export function previewResponse(request: Request, path: string, env: Env, render?: Renderer) {
+	if (request.method !== 'GET' || !crawler.test(request.headers.get('user-agent') ?? '')) return;
+	const target = page(path);
+	if (target && env.ASSETS) return renderPage(target, env.ASSETS, !!render && !!budget(env));
+}
+
+async function renderPage(target: Target, assets: NonNullable<Env['ASSETS']>, generate: boolean) {
 	let html = '<!doctype html><html><head><title>atmo.social</title></head><body></body></html>';
 	const headers = new Headers();
 	try {
@@ -159,13 +179,23 @@ async function renderPage(target: Target, assets: Assets, card?: ProfileCard) {
 			shell.headers.forEach((value, key) => headers.set(key, value));
 			html = await shell.text();
 			const view = await publicView(target);
-			if (view) {
-				let preview = target.rkey
-					? blueskyPostPreview(view.data, site)
-					: blueskyProfilePreview(view.data, site);
-				if (preview && target.rkey) preview.activityUrl = activityUrl(view.data, site);
-				else if (preview && card) preview = blueskyProfilePreview(view.data, site, card(view.did));
-				if (preview) html = rewritePreviewHead(html, preview, site);
+			if (view && 'data' in view) {
+				const preview = blueskyPostPreview(view.data, site);
+				if (preview) preview.activityUrl = activityUrl(view.data, site);
+				html = rewritePreviewHead(html, preview, site);
+			} else if (view) {
+				const preview = view.preview;
+				if (generate) {
+					preview.image = {
+						url: site.origin + view.path,
+						type: 'image/jpeg',
+						width: 1200,
+						height: 630,
+						alt: preview.title
+					};
+					preview.large = true;
+				}
+				html = rewritePreviewHead(html, preview, site);
 			}
 		}
 	} catch {

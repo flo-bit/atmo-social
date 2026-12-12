@@ -1,0 +1,20 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Local example only. Never deploy this file or bind it to remote resources.
+	"name": "social-cards-local",
+	"compatibility_date": "2026-11-01",
+	"compatibility_flags": ["fetch_redirect_error"],
+	"main": "src/worker/with-cards.ts",
+	"workers_dev": false,
+	"preview_urls": false,
+	"assets": {
+		"directory": "./build",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*", "/profile/*"]
+	},
+	"rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
+	"d1_databases": [{ "binding": "OG_DB", "database_name": "social-cards-local" }],
+	"r2_buckets": [{ "binding": "OG_IMAGES", "bucket_name": "social-cards-local" }],
+	"vars": { "OG_DAILY": "2", "OG_CYCLE": "10" }
+}

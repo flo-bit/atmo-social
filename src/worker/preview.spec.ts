@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import worker from './index.js';
-import { previewResponse } from './preview.js';
+import worker, { createWorker } from './index.js';
+import type { Env } from './cards.js';
 
 // Also exercise the actual adapter-static output when running after the production build.
 const shell = readFileSync(
@@ -183,36 +183,60 @@ describe('public unfurls', () => {
 		}
 	});
 
-	it('keeps a visible status but omits quote text with nested labelled media', async () => {
-		const data = thread({
-			embed: {
-				$type: 'app.bsky.embed.record#view',
-				record: {
-					$type: 'app.bsky.embed.record#viewRecord',
-					author,
-					uri: post.uri + 'quote',
-					value: { ...record, text: 'secret quote' },
-					embeds: [
-						{
-							$type: 'app.bsky.embed.recordWithMedia#view',
-							media: {
-								$type: 'app.bsky.embed.external#view',
-								external: { labels: [{ val: '!hide' }] }
-							}
-						}
-					]
-				}
-			}
-		});
-		remote.mockResolvedValueOnce(Response.json(data)).mockResolvedValueOnce(Response.json(data));
+	it('promotes only own gallery images and rechecks every item for labels', async () => {
+		const items = Array.from({ length: 5 }, (_, i) => ({
+			$type: 'app.bsky.embed.gallery#viewImage',
+			fullsize: `https://cdn.bsky.app/gallery${i}`,
+			alt: `Image ${i}`
+		}));
+		const embed = { $type: 'app.bsky.embed.gallery#view', items };
+		remote
+			.mockResolvedValueOnce(Response.json(thread({ embed })))
+			.mockResolvedValueOnce(Response.json(thread({ embed })));
 		const html = await (await request(path)).text();
+		expect(html).toContain(items[0].fullsize);
+		expect(html).toContain('summary_large_image');
 		const id = html.match(/\/statuses\/(\d+)"/)?.[1];
-		const response = await request(`/api/v1/statuses/${id}`);
-		expect(response.status).toBe(200);
-		const json = await response.text();
-		expect(json).toContain('Hello');
-		expect(json).not.toContain('secret quote');
+		const status = await (await request(`/api/v1/statuses/${id}`)).json();
+		expect(status.media_attachments).toHaveLength(4);
+		Object.assign(items[4], { labels: [{ val: 'sensitive' }] });
+		remote.mockResolvedValueOnce(Response.json(thread({ embed })));
+		expect(await (await request(path)).text()).toBe(shell);
 	});
+
+	it.each([true, false])(
+		'includes safe quote text unless wrapped media is labelled (%s)',
+		async (hidden) => {
+			const data = thread({
+				embed: {
+					$type: 'app.bsky.embed.record#view',
+					record: {
+						$type: 'app.bsky.embed.record#viewRecord',
+						author,
+						uri: post.uri + 'quote',
+						value: { ...record, text: 'secret quote' },
+						embeds: [
+							{
+								$type: 'app.bsky.embed.recordWithMedia#view',
+								media: {
+									$type: 'app.bsky.embed.external#view',
+									external: { labels: hidden ? [{ val: '!hide' }] : [] }
+								}
+							}
+						]
+					}
+				}
+			});
+			remote.mockResolvedValueOnce(Response.json(data)).mockResolvedValueOnce(Response.json(data));
+			const html = await (await request(path)).text();
+			const id = html.match(/\/statuses\/(\d+)"/)?.[1];
+			const response = await request(`/api/v1/statuses/${id}`);
+			expect(response.status).toBe(200);
+			const json = await response.text();
+			expect(json).toContain('Hello');
+			expect(json.includes('secret quote')).toBe(!hidden);
+		}
+	);
 
 	it('fails closed on restricted, mismatched and unavailable data', async () => {
 		const unsafe = [
@@ -267,19 +291,103 @@ describe('public unfurls', () => {
 		expect(remote).not.toHaveBeenCalled();
 	});
 
-	it('only enables generated cards after successful profile moderation', async () => {
-		const card = vi.fn(() => ({ url: 'https://atmo.social/card.png' }));
-		const url = `/profile/${did}`;
-		const req = new Request(`https://atmo.social${url}`, {
-			headers: { 'user-agent': 'Twitterbot' }
-		});
+	const feed = {
+		uri: `at://${did}/app.bsky.feed.generator/abc`,
+		creator: author,
+		displayName: 'Sketches & paintings',
+		description: 'From the field',
+		avatar
+	};
+	const generator = (changes = {}) => ({
+		isOnline: true,
+		isValid: true,
+		view: { ...feed, ...changes }
+	});
+	const route = `/profile/${handle}/feed/abc`;
+	it('checks feed identity and creator, uses cheap art and declines hidden or offline views', async () => {
 		remote
-			.mockResolvedValueOnce(Response.json({ ...author, labels: [{ val: '!no-unauthenticated' }] }))
-			.mockResolvedValueOnce(Response.json(author));
-		const get = () => previewResponse(req, url, { fetch: assets }, card)!;
-		expect(await (await get()).text()).toBe(shell);
-		expect(card).not.toHaveBeenCalled();
-		expect(await (await get()).text()).toContain('https://atmo.social/card.png');
-		expect(card).toHaveBeenCalledWith(did);
+			.mockResolvedValueOnce(Response.json({ did }))
+			.mockResolvedValueOnce(Response.json(generator()));
+		const html = await (await request(route)).text();
+		expect(html).toContain('Sketches &amp; paintings');
+		expect(html).toContain(avatar);
+		expect(html).toContain(`/profile/${encodeURIComponent(did)}/feed/abc`);
+		expect(html).not.toMatch(/activity\+json|\/api\/og/);
+		expect(remote.mock.calls[1][0]).toBe(
+			`https://public.api.bsky.app/xrpc/app.bsky.feed.getFeedGenerator?feed=${encodeURIComponent(feed.uri)}`
+		);
+		for (const data of [
+			generator({ uri: feed.uri + 'x' }),
+			generator({ creator: { ...author, handle: 'other.example' } }),
+			generator({ creator: { ...author, labels: [{ val: '!no-unauthenticated' }] } }),
+			generator({ labels: [{ val: 'custom' }] }),
+			generator({ description: '||secret||' }),
+			generator({
+				descriptionFacets: [{ features: [{ $type: 'social.parfait.richtext.facet#spoiler' }] }]
+			}),
+			{ ...generator(), isOnline: false },
+			{ ...generator(), isValid: false }
+		]) {
+			remote
+				.mockResolvedValueOnce(Response.json({ did }))
+				.mockResolvedValueOnce(Response.json(data));
+			expect(await (await request(route)).text()).toBe(shell);
+		}
+	});
+
+	it('requires explicit caps and rechecks image identity before invoking the renderer', async () => {
+		const render = vi.fn(async () => new Response('rendered'));
+		const app = createWorker(render);
+		const env: Env = {
+			ASSETS: { fetch: assets },
+			OG_DB: { prepare: vi.fn(), batch: vi.fn() },
+			OG_IMAGES: { get: vi.fn(), put: vi.fn() },
+			OG_CYCLE: '10'
+		};
+		const get = (path: string, method = 'GET') =>
+			app.fetch(
+				new Request(`https://atmo.social${path}`, {
+					method,
+					headers: { 'user-agent': 'Twitterbot', 'if-none-match': '*' }
+				}),
+				env,
+				{ waitUntil: vi.fn() }
+			);
+		const image = `/api/og/profile/${encodeURIComponent(did)}.jpg`;
+		for (const cap of [undefined, '0', '-1', '1.2', '1']) {
+			env.OG_DAILY = cap;
+			remote.mockResolvedValueOnce(Response.json(author));
+			const html = await (await get(`/profile/${did}`)).text();
+			expect(html.includes(image)).toBe(cap === '1');
+		}
+		for (const wrong of [
+			'/api/og/profile/alice.example.jpg',
+			image + '/extra',
+			`/api/og/feed/${did}/a%2Fb.jpg`
+		])
+			expect((await get(wrong)).status).toBe(404);
+		expect((await get(image, 'POST')).status).toBe(405);
+		expect(remote).toHaveBeenCalledTimes(5);
+		for (const data of [
+			{ ...author, labels: [{ val: '!no-unauthenticated' }] },
+			{ ...author, did: 'did:web:other.example' }
+		]) {
+			remote.mockResolvedValueOnce(Response.json(data));
+			expect((await get(image)).status).toBe(404);
+		}
+		expect(render).not.toHaveBeenCalled();
+		remote.mockResolvedValueOnce(
+			Response.json({
+				...author,
+				avatar: 'https://evil.example/x',
+				banner: `https://cdn.bsky.app/img/banner/plain/did:web:other.example/bafkrei${'a'.repeat(52)}@jpeg`
+			})
+		);
+		expect(await (await get(image)).text()).toBe('rendered');
+		expect(render).toHaveBeenCalledWith(
+			expect.anything(),
+			env,
+			expect.objectContaining({ avatar: undefined, banner: undefined })
+		);
 	});
 });

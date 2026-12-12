@@ -80,6 +80,7 @@
 		"@standard-reader/renderer-core": "0.5.0",
 		"@standard-reader/renderer-svelte": "0.5.0",
 		"@svelte-atproto/oauth": "^0.8.0",
+		"@takumi-rs/wasm": "2.18.2",
 		"bits-ui": "^2.24.0",
 		"emoji-picker-element": "^1.30.0",
 		"hls.js": "^1.7.5",
