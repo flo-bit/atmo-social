@@ -84,50 +84,52 @@
 		<FollowButton profile={post.author} />
 	</div>
 
-	<Labels {ui} class="mt-2" />
+	<div class={lineAbove ? 'pl-8' : ''}>
+		<Labels {ui} class="mt-2" />
 
-	{#if ui.blurs.length}
-		<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2">
-			<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
-			{#if !ui.noOverride}
-				<button
-					type="button"
-					class="cursor-pointer text-sm font-medium action"
-					onclick={() => (revealed = !revealed)}
-				>
-					{revealed ? 'Hide' : 'Show'}
-				</button>
-			{/if}
-		</div>
-	{/if}
-
-	{#if !collapsed}
-		{#if body.text}
-			<Text
-				text={body.text}
-				facets={body.facets}
-				markdown
-				note={thread && number}
-				class="mt-2 text-lg leading-snug"
-			/>
-		{:else if thread}
-			<p class="mt-2 text-lg leading-snug">{@render number()}</p>
-		{/if}
-		<Translation post={source} class="mt-2" />
-		{#if post.embed}
-			<div class="mt-3" style="--bleed-l: 16px; --bleed-r: 16px">
-				<Embed
-					embed={shownEmbed(post)}
-					tile={tilePointer(post.record)}
-					blurMedia={media.blurs.length > 0}
-					blurLabel={causeLabel(media.blurs[0])}
-					noOverride={media.noOverride}
-				/>
+		{#if ui.blurs.length}
+			<div class="mt-3 flex items-center justify-between gap-3 rounded-ui border line px-3 py-2">
+				<span class="text-sm muted">{causeLabel(ui.blurs[0])}</span>
+				{#if !ui.noOverride}
+					<button
+						type="button"
+						class="cursor-pointer text-sm font-medium action"
+						onclick={() => (revealed = !revealed)}
+					>
+						{revealed ? 'Hide' : 'Show'}
+					</button>
+				{/if}
 			</div>
 		{/if}
-	{/if}
 
-	<div class="mt-3 border-t line py-1">
-		<PostActions {post} large {onreply} replyKey={anchorReplyKey(post.uri)} />
+		{#if !collapsed}
+			{#if body.text}
+				<Text
+					text={body.text}
+					facets={body.facets}
+					markdown
+					note={thread && number}
+					class="mt-2 text-lg leading-snug"
+				/>
+			{:else if thread}
+				<p class="mt-2 text-lg leading-snug">{@render number()}</p>
+			{/if}
+			<Translation post={source} class="mt-2" />
+			{#if post.embed}
+				<div class="mt-3" style="--bleed-l: {lineAbove ? '48px' : '16px'}; --bleed-r: 16px">
+					<Embed
+						embed={shownEmbed(post)}
+						tile={tilePointer(post.record)}
+						blurMedia={media.blurs.length > 0}
+						blurLabel={causeLabel(media.blurs[0])}
+						noOverride={media.noOverride}
+					/>
+				</div>
+			{/if}
+		{/if}
+
+		<div class="mt-3 border-t line py-1">
+			<PostActions {post} large {onreply} replyKey={anchorReplyKey(post.uri)} />
+		</div>
 	</div>
 </article>

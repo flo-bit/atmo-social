@@ -52,6 +52,7 @@
 	let record = $derived(
 		post.record as { createdAt?: string; reply?: { parent?: { uri?: string } } }
 	);
+	let inChain = $derived(lineAbove || lineBelow);
 	// A reply whose parent is neither above it nor known still says that it is one.
 	let parentUri = $derived(
 		!replyTo && !lineAbove && context === 'list' ? record.reply?.parent?.uri : undefined
@@ -166,8 +167,7 @@
 				</div>
 			</div>
 
-			<!-- Beside the line down to the reply below, the post moves in. -->
-			<div class="mt-0.5 min-w-0 {lineBelow ? 'pl-8' : ''}">
+			<div class="mt-0.5 min-w-0 {inChain ? 'pl-8' : ''}">
 				<Labels {ui} class="mb-1.5" />
 
 				{#if repliedTo}
@@ -185,7 +185,7 @@
 					</p>
 				{/if}
 
-				<PostBody {post} {ui} {thread} bleed={lineBelow ? '48px 16px' : '16px 16px'} />
+				<PostBody {post} {ui} {thread} bleed={inChain ? '48px 16px' : '16px 16px'} />
 
 				<PostActions {post} {feedback} />
 			</div>

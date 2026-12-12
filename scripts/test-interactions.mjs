@@ -769,6 +769,53 @@ const threadNode = (view, replies) => ({
 const fulfillJson = (route, body) =>
 	route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
 
+test('the last reply keeps the chain’s text inset without extending its line', async () => {
+	const { browser, page, errors } = await open({ signedIn: true, mobile: true });
+	try {
+		const item = (id, replyCount = 0) => ({ ...post(id, `Body ${id}`), replyCount });
+		const parent = item('parent', 1);
+		const child = item('child', 2);
+		const ref = { uri: parent.uri, cid: parent.cid };
+		child.record.reply = { root: ref, parent: ref };
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getAuthorFeed/, (route) =>
+			fulfillJson(route, {
+				feed: [{ post: child, reply: { root: parent, parent } }, { post: item('alone') }]
+			})
+		);
+		await page.locator('[data-home-view] article a[href="/profile/author.test"]').first().click();
+		const left = (id) =>
+			page
+				.getByText(`Body ${id}`, { exact: true })
+				.evaluate((node) => node.getBoundingClientRect().left);
+		assert.equal(await left('child'), await left('parent'));
+		assert.ok((await left('child')) > (await left('alone')));
+
+		const chain = threadNode(item('first', 1), [
+			threadNode(item('middle', 1), [threadNode(item('last'), [])])
+		]);
+		await page.route(/\/xrpc\/app\.bsky\.feed\.getPostThread\b/, (route) =>
+			fulfillJson(route, {
+				thread: {
+					...threadNode(child, [chain, threadNode(item('single'), [])]),
+					parent: threadNode(parent)
+				}
+			})
+		);
+		await page.goto(`${base}/profile/author.test/post/child`);
+		await page.getByText('Body last').waitFor();
+		assert.equal(await left('child'), await left('parent'));
+		assert.equal(await left('last'), await left('middle'));
+		assert.ok((await left('last')) > (await left('single')));
+		assert.equal(
+			await page.locator('article[data-post-uri$="/last"] [data-thread-line="below"]').count(),
+			0
+		);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('replies run straight until they branch, load further ones in place, and switch view per thread', async () => {
 	const { browser, page, errors } = await open({ signedIn: true });
 	try {

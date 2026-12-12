@@ -98,8 +98,7 @@
 			</button>{/if}
 	</div>
 	{#if !folded}
-		<!-- Beside a line down to the next post, the post moves in. -->
-		<div class="min-w-0 pt-0.5 {lineBelow ? 'pl-8' : ''}">
+		<div class="min-w-0 pt-0.5 {lineAbove || lineBelow ? 'pl-8' : ''}">
 			{#if isReplyHidden(post.uri)}
 				<p class="text-xs muted">Hidden by the thread's author</p>
 			{/if}
