@@ -1,7 +1,16 @@
 import type { AppBskyActorDefs } from '@atcute/bluesky';
-import { getRepos, TANGLED_API, tangledUrl, type TangledRepo } from '@atmo-dev/kit/tangled-data';
+import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import {
+	getActivity,
+	getRepos,
+	TANGLED_API,
+	tangledUrl,
+	type TangledRepo
+} from '@atmo-dev/kit/tangled-data';
 import { Pager, pager } from '#lib/state/pager.svelte.js';
-import { loadAuthors } from '../blog/author.js';
+import { current, loadAuthors } from '../blog/author.js';
+import { mayName } from './moderation.js';
+import { tangledFetch } from './reader.js';
 
 /** Repositories: the current declaration and the older record. */
 const REPO_COLLECTIONS = ['org.tangled.repo.declaration', 'sh.tangled.repo'];
@@ -47,7 +56,7 @@ export const repoList = (did: string) =>
 					const { repos, cursor: next } = await getRepos(
 						did,
 						{ limit: REPOS, cursor },
-						{ timeout: 10_000 }
+						{ timeout: 10_000, fetch: tangledFetch() }
 					).catch(unanswered);
 					const sourceOf = (repo: TangledRepo) =>
 						repo.source?.kind === 'tangled' ? repo.source.owner?.did : undefined;
@@ -56,16 +65,53 @@ export const repoList = (did: string) =>
 						? await loadAuthors(dids)
 						: new Map<string, AppBskyActorDefs.ProfileViewDetailed>();
 					return {
-						items: repos.map((repo) => {
-							const source = sourceOf(repo);
-							return source ? { repo, source: found.get(source) ?? null } : { repo };
-						}),
+						items: repos
+							.filter((repo) => repo.owner.did === did)
+							.map((repo) => {
+								const source = sourceOf(repo);
+								return source ? { repo, source: found.get(source) ?? null } : { repo };
+							}),
 						cursor: next
 					};
 				},
 				(item) => item.repo.did
 			)
 	);
+
+/** Kit checks the actor, but activity can also name other repository owners. */
+export async function activityOf(did: string) {
+	const { months } = await getActivity(
+		did,
+		{ months: 6 },
+		{ timeout: 20_000, fetch: tangledFetch() }
+	).catch(unanswered);
+	const others = months
+		.flatMap((month) =>
+			[...month.commitRepos, ...month.repos, ...month.issues, ...month.pulls].map(
+				({ repo }) => repo.owner.did
+			)
+		)
+		.filter((owner) => owner !== did);
+	return { did, months, owners: await loadAuthors(others) };
+}
+
+export function visibleMonths(
+	{ did, months, owners }: Awaited<ReturnType<typeof activityOf>>,
+	options: ModerationOptions
+) {
+	const visible = ({ repo }: { repo: { owner: { did: string } } }) => {
+		const owner = repo.owner.did;
+		const profile = owners.get(owner);
+		return owner === did || (profile && mayName({ author: current(profile), did: owner }, options));
+	};
+	return months.map((month) => ({
+		...month,
+		commitRepos: month.commitRepos.filter(visible),
+		repos: month.repos.filter(visible),
+		issues: month.issues.filter(visible),
+		pulls: month.pulls.filter(visible)
+	}));
+}
 
 /** A snippet as Tangled lists it, without its text. */
 export type ListedSnippet = {

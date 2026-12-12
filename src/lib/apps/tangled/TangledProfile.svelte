@@ -1,35 +1,39 @@
 <script lang="ts">
-	import { Button, hasModerationLabel } from '@atmo-dev/kit';
+	import { Button } from '@atmo-dev/kit';
 	import { TangledActivity, TangledRepoList } from '@atmo-dev/kit/tangled';
-	import { getActivity } from '@atmo-dev/kit/tangled-data';
 	import InfiniteList from '#lib/components/InfiniteList.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { authorOf, authorQuery, current } from '../blog/author.js';
-	import { blogVerdict } from '../blog/moderation.js';
+	import { authorOf, current } from '../blog/author.js';
 	import type { ProfileSectionProps } from '../types.js';
-	import { repoList, snippetList, UNANSWERED } from './api.js';
+	import { activityOf, repoList, snippetList, visibleMonths } from './api.js';
 	import { tangledOptions } from './links.js';
-	import { mayName, withoutSourceName } from './moderation.js';
+	import { mayName, tangledVerdict, withoutSourceName } from './moderation.js';
+	import { tangledAuthor } from './reader.js';
 	import SnippetItem from './SnippetItem.svelte';
 
 	let { did, section, profile }: ProfileSectionProps = $props();
 
-	// The account as the profile page has already read it; looked up only without that. Nothing
-	// is read from Tangled before its moderation is known, as for the Blog section.
 	let given = $derived(profile?.did === did ? profile : undefined);
-	let lookup = $derived(given ? undefined : query(...authorQuery(did)));
-	let author = $derived(given ? current(given) : lookup ? authorOf(lookup) : undefined);
-	let verdict = $derived(blogVerdict(author, session.moderation, [], did));
-	// Kit shows nothing of an account with any moderation label, whatever the reader allows:
-	// rather than every tab saying it is empty, one notice, and nothing is read.
-	let labelled = $derived(!!author && hasModerationLabel(author));
+	let lookup = $derived(
+		session.prefsKnown && (!given || session.did) ? query(...tangledAuthor(did)) : undefined
+	);
+	let author = $derived(
+		!session.prefsKnown
+			? session.prefsReady
+				? false
+				: undefined
+			: lookup
+				? authorOf(lookup)
+				: given && current(given)
+	);
+	let verdict = $derived(tangledVerdict({ author, did }, session.moderation));
 	let handle = $derived(
 		given?.handle && given.handle !== 'handle.invalid' ? given.handle : undefined
 	);
 
-	let open = $derived(verdict.state === 'shown' && !labelled);
+	let open = $derived(verdict.state === 'shown' && !verdict.warning);
 	let repos = $derived(open && section === 'repos' ? repoList(did) : undefined);
 	// A fork's source is named only when the reader may see that account.
 	let shownRepos = $derived(
@@ -43,16 +47,12 @@
 	let snippets = $derived(open && section === 'snippets' ? snippetList(did, handle) : undefined);
 	let activity = $derived(
 		open && section === 'activity'
-			? query(`tangled:activity:${did}`, () =>
-					// Tangled takes a few seconds to count a busy account's months.
-					getActivity(did, { months: 6 }, { timeout: 20_000 }).catch(() => {
-						throw new Error(UNANSWERED);
-					})
-				)
+			? query(`tangled:activity:${did}`, () => activityOf(did))
 			: undefined
 	);
+	let months = $derived(activity?.data && visibleMonths(activity.data, session.moderation));
 	let active = $derived(
-		activity?.data?.months.some(
+		months?.some(
 			(month) => month.commits || month.repos.length || month.issues.length || month.pulls.length
 		)
 	);
@@ -64,13 +64,22 @@
 	<!-- Without the account's moderation nothing is shown. -->
 	<div class="flex flex-col items-center gap-3 px-6 py-14 text-center" data-tangled-gate="unknown">
 		<p class="text-sm muted">Could not load this</p>
-		<Button variant="secondary" size="sm" onclick={() => lookup?.reload()}>Try again</Button>
+		<Button
+			variant="secondary"
+			size="sm"
+			onclick={() =>
+				!session.prefsKnown
+					? session.loadPrefs().catch(() => {})
+					: Promise.all([session.loadLabelers(), lookup?.reload()])}
+		>
+			Try again
+		</Button>
 	</div>
 {:else if verdict.state === 'pending'}
 	<Spinner />
-{:else if labelled}
-	<p class="px-6 py-14 text-center text-sm muted" data-tangled-gate="labelled">
-		Not shown for labelled accounts
+{:else if verdict.warning}
+	<p class="px-6 py-14 text-center text-sm muted" data-tangled-gate="warning">
+		{verdict.warning}
 	</p>
 {:else if repos}
 	{#if shownRepos.length}
@@ -92,8 +101,8 @@
 	{/if}
 	<InfiniteList pager={snippets} empty="No snippets" />
 {:else if activity}
-	{#if active && activity.data}
-		<TangledActivity months={activity.data.months} class="px-4 py-4" />
+	{#if active && months}
+		<TangledActivity {months} class="px-4 py-4" />
 	{:else if activity.data}
 		<p class="px-6 py-14 text-center text-sm muted">No activity in the last six months</p>
 	{:else if activity.error}

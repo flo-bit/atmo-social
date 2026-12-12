@@ -1,6 +1,13 @@
-import type { ModerationOptions } from '@atcute/bluesky-moderation';
+import {
+	BUILTIN_LABELS,
+	LabelPreference,
+	moderateProfile,
+	ModerationCauseType,
+	SeverityLevel,
+	type ModerationOptions
+} from '@atcute/bluesky-moderation';
 import type { TangledLink, TangledLinkData, TangledRepo } from '@atmo-dev/kit/tangled-data';
-import { blogCard, blogVerdict, type Author } from '../blog/moderation.js';
+import { blogCard, blogVerdict, type Author, type BlogVerdict } from '../blog/moderation.js';
 
 // What the reader's moderation does to a Tangled card in a post, an article or a chat. The
 // rules are the blog cards' (`blogCard`), with the verdict on each account the streams' (through
@@ -39,6 +46,54 @@ export function withoutSourceName<T extends Data>(data: T): T {
 /** An account as looked up, with the DID it was looked up by, when it was. */
 export type Looked = { author: Author; did?: string };
 
+/** Cards and tabs have no reveal step. Check only this actor, not labels nested in
+ * viewer metadata. Profile-record labels can be alerts (or hidden by preference)
+ * without filtering a content list, especially when looking at one's own account. */
+export function tangledVerdict({ author, did }: Looked, options: ModerationOptions): BlogVerdict {
+	const verdict = blogVerdict(author, options, [], did);
+	if (!author || verdict.state !== 'shown' || verdict.warning) return verdict;
+	const hidden = { state: 'hidden', reason: 'Content hidden' } as const;
+	const labels = author.labels ?? [];
+	if (!Array.isArray(labels)) return { state: 'unknown' };
+	if (!labels.length) return verdict;
+	for (const label of labels) {
+		if (
+			!label ||
+			typeof label.val !== 'string' ||
+			typeof label.src !== 'string' ||
+			(label.uri !== author.did && label.uri !== `at://${author.did}/app.bsky.actor.profile/self`)
+		)
+			return { state: 'unknown' };
+		const { val, src } = label;
+		if (val === '!no-unauthenticated' && options.viewerDid) continue;
+		if (val.startsWith('!') || ['gore', 'nsfl', 'doxxing', 'dmca-violation'].includes(val))
+			return hidden;
+		if (src === author.did) continue;
+		const prefs = options.prefs.prefsByLabelers?.[src];
+		// atcute skips even built-in sensitive labels from an unconfigured service.
+		if (!prefs && Object.hasOwn(BUILTIN_LABELS, val)) return hidden;
+		const pref = prefs?.labelPrefs[val] ?? options.prefs.globalLabelPrefs?.[val];
+		if (pref === LabelPreference.Hide) return hidden;
+		// A subscribed service's custom policy might still be loading. Do not
+		// mistake a missing definition for an informational badge.
+		if (!Object.hasOwn(BUILTIN_LABELS, val) && !options.labelDefs?.[src]?.[val]) {
+			if (pref === LabelPreference.Warn) return hidden;
+			if (prefs && !options.labelDefs?.[src]) return { state: 'unknown' };
+		}
+	}
+	// blogVerdict already returns unknown when moderateProfile fails.
+	const { causes } = moderateProfile(author as Parameters<typeof moderateProfile>[0], options);
+	return causes.some(
+		(cause) =>
+			cause.type === ModerationCauseType.Label &&
+			(cause.pref === LabelPreference.Hide ||
+				cause.labelDef.severity === SeverityLevel.Alert ||
+				cause.labelDef.blur !== 'none')
+	)
+		? hidden
+		: verdict;
+}
+
 /**
  * How a Tangled link shows:
  * - `pending`: an account is not known yet; the link as written;
@@ -54,7 +109,7 @@ export function tangledForm(
 	options: ModerationOptions,
 	covered: boolean
 ): 'pending' | 'link' | 'plain' | 'card' {
-	const verdicts = accounts.map(({ author, did }) => blogVerdict(author, options, [], did));
+	const verdicts = accounts.map((account) => tangledVerdict(account, options));
 	if (verdicts.some((verdict) => verdict.state === 'pending')) return 'pending';
 	if (verdicts.some((verdict) => verdict.state === 'shown' && verdict.warning)) return 'link';
 	const forms = verdicts.map((verdict) => blogCard(verdict, covered));

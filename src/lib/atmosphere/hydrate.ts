@@ -269,6 +269,7 @@ export async function hydrateAtmosphereBatch(
 		if (!parsed || !parsed.repo.startsWith('did:') || !parsed.rkey) continue;
 		const kind = KIND_BY_COLLECTION.get(parsed.collection);
 		if (!kind || !allowed.has(kind)) continue;
+		if (kind === 'repo' && !session.prefsKnown) continue;
 		if (
 			(kind === 'review' || kind === 'repo') &&
 			(!isDid(parsed.repo) || !isRecordKey(parsed.rkey))

@@ -27,6 +27,7 @@ const {
 	mockLoadGallery: vi.fn(),
 	mockGetLiveStreamsCached: vi.fn(),
 	mockSession: {
+		prefsKnown: true,
 		did: 'did:plc:viewerviewerviewerviewer' as string | null,
 		moderation: {} as ModerationOptions
 	}
@@ -370,6 +371,7 @@ describe('hydrateAtmosphereBatch', () => {
 		expect(items[1]).not.toHaveProperty('repo.source.name');
 		expect(read).toHaveBeenCalledTimes(4);
 		expect(mockGetRepo).toHaveBeenCalledExactlyOnceWith(ALICE, 'hello', {
+			fetch: expect.any(Function),
 			signal: expect.any(AbortSignal)
 		});
 	});

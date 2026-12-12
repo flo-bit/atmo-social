@@ -7,6 +7,7 @@
 	import { ago, fullDate } from '#lib/util/format.js';
 	import { whenNear } from '#lib/util/near.js';
 	import type { ListedSnippet } from './api.js';
+	import { tangledFetch } from './reader.js';
 
 	// One snippet in an account's list: its code, as a link to it shows, read when it comes near
 	// the screen, and a line that opens it on Tangled.
@@ -18,7 +19,7 @@
 	let snippet = $derived(
 		near
 			? query(`tangled:snippet:${item.uri}`, () =>
-					getSnippet(did, item.rkey, { hosts: 'any', timeout: 10_000 })
+					getSnippet(did, item.rkey, { hosts: 'any', timeout: 10_000, fetch: tangledFetch() })
 				)
 			: undefined
 	);

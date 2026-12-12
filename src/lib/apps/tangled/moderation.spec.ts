@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { interpretLabelValueDefinition } from '@atcute/bluesky-moderation';
 import { parseTangledLink } from '@atmo-dev/kit/tangled-data';
 import { parsePrefs } from '#lib/state/prefs.js';
 import {
@@ -68,6 +69,78 @@ describe('tangledForm', () => {
 		expect(
 			tangledForm([looked(account(owner)), looked(account(writer), writer)], signedOut, false)
 		).toBe('card');
+	});
+
+	it('checks the actor, not unrelated profiles in viewer metadata', () => {
+		const author = account(owner, {
+			viewer: {
+				knownFollowers: { followers: [account(writer, { labels: [label(writer, '!hide')] })] }
+			}
+		});
+		expect(tangledForm([looked(author)], signedIn, false)).toBe('card');
+	});
+
+	it('respects informational, ignored, hidden and warning labels on accounts and profile records', () => {
+		for (const did of [owner, viewer])
+			for (const uri of [did, `at://${did}/app.bsky.actor.profile/self`]) {
+				const form = (
+					val: string,
+					visibility: 'ignore' | 'warn' | 'hide',
+					blurs: 'none' | 'content'
+				) => {
+					const author = account(did, { labels: [{ ...label(did, val), uri }] });
+					const def = interpretLabelValueDefinition({
+						identifier: val,
+						severity: 'inform',
+						blurs,
+						locales: []
+					});
+					return tangledForm(
+						[looked(author, did)],
+						{
+							...signedIn,
+							prefs: parsePrefs([
+								{
+									$type: 'app.bsky.actor.defs#contentLabelPref',
+									label: val,
+									labelerDid: LABELER,
+									visibility
+								}
+							]).moderation,
+							labelDefs: { [LABELER]: { [val]: def } }
+						},
+						false
+					);
+				};
+				expect(form('developer', 'warn', 'none')).toBe('card');
+				expect(form('rude', 'ignore', 'content')).toBe('card');
+				expect(form('rude', 'warn', 'content')).toBe('link');
+				expect(form('developer', 'hide', 'none')).toBe('link');
+				for (const val of [
+					'!hide',
+					'!warn',
+					'!takedown',
+					'porn',
+					'sexual',
+					'graphic-media',
+					'nudity',
+					'gore',
+					'nsfl'
+				]) {
+					const author = account(did, { labels: [{ ...label(did, val), uri }] });
+					expect(tangledForm([looked(author)], signedIn, false)).toBe('link');
+				}
+			}
+	});
+
+	it('fails closed on missing policy or malformed labels and requires sign-in where requested', () => {
+		const form = (labels: unknown) =>
+			tangledForm([looked(account(owner, { labels }))], signedIn, false);
+		expect(form([label(owner, 'custom')])).toBe('link');
+		expect(form([{ val: 'developer' }])).toBe('link');
+		expect(form([label(writer, 'bot')])).toBe('link');
+		expect(form([{ ...label(owner, 'bot'), src: owner }])).toBe('card');
+		expect(form([{ ...label(owner, '!no-unauthenticated'), src: owner }])).toBe('card');
 	});
 
 	it('waits for every account', () => {

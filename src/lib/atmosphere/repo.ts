@@ -2,6 +2,7 @@ import { isRecordKey } from '@atcute/lexicons/syntax';
 import { getRepo, isTangledHost } from '@atmo-dev/kit/tangled-data';
 import { loadAccount } from '#lib/apps/blog/api.js';
 import { withoutSourceName } from '#lib/apps/tangled/moderation.js';
+import { tangledFetch } from '#lib/apps/tangled/reader.js';
 import { ATMOSPHERE_COLLECTIONS } from './types.js';
 
 /** A legacy sh.tangled.repo key isn't a slug. Read just that declaration, then ask Kit
@@ -31,7 +32,7 @@ export async function recommendedRepo(did: string, rkey: string, signal: AbortSi
 		!isRecordKey(value.name)
 	)
 		return null;
-	const repo = await getRepo(did, value.name, { signal });
+	const repo = await getRepo(did, value.name, { signal, fetch: tangledFetch() });
 	if (
 		!repo ||
 		repo.owner.did !== did ||

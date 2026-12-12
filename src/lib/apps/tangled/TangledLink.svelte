@@ -18,7 +18,8 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { whenNear } from '#lib/util/near.js';
-	import { authorOf, authorQuery } from '../blog/author.js';
+	import { authorOf } from '../blog/author.js';
+	import { tangledAuthor, tangledFetch } from './reader.js';
 	import { getExternal } from '../external.js';
 	import {
 		accountsIn,
@@ -42,7 +43,9 @@
 
 	// The account the link names (the repository's owner, the snippet's author) is looked up
 	// first: Tangled, the knot and the account's server are asked nothing for one not shown.
-	let lookup = $derived(near ? query(...authorQuery(linkedAccount(props.ref.link))) : undefined);
+	let lookup = $derived(
+		near && session.prefsKnown ? query(...tangledAuthor(linkedAccount(props.ref.link))) : undefined
+	);
 	let gate = $derived(
 		lookup ? tangledForm([{ author: authorOf(lookup) }], session.moderation, false) : 'pending'
 	);
@@ -57,12 +60,14 @@
 		const { link, options } = props.ref;
 		const hosts = any ? 'any' : options.hosts;
 		return query(`tangled:${any ? 'any:' : ''}${props.url}`, () =>
-			readTangledLink(link, { fetch: options.fetch, timeout: options.timeout, hosts }).catch(
-				(error) => {
-					if (error instanceof TangledHostError) return { elsewhere: error.origin };
-					throw error;
-				}
-			)
+			readTangledLink(link, {
+				fetch: tangledFetch(options.fetch),
+				timeout: options.timeout,
+				hosts
+			}).catch((error) => {
+				if (error instanceof TangledHostError) return { elsewhere: error.origin };
+				throw error;
+			})
 		);
 	});
 	let answer = $derived(read?.data);
@@ -74,11 +79,11 @@
 	// Then everyone else the card shows: an issue's or a commit's author, the owner by DID.
 	let named = $derived(lookup?.data?.did);
 	let others = $derived(found ? accountsIn(found).filter((did) => did !== named) : []);
-	let lookups = $derived(others.map((did) => query(...authorQuery(did))));
+	let lookups = $derived(others.map((did) => query(...tangledAuthor(did))));
 	// A fork names the account it came from: that name is left out, not the card, when the
 	// account may not be shown.
 	let source = $derived(found ? sourceOwnerOf(found) : undefined);
-	let sourceLookup = $derived(source ? query(...authorQuery(source)) : undefined);
+	let sourceLookup = $derived(source ? query(...tangledAuthor(source)) : undefined);
 	let nameSource = $derived(
 		sourceLookup && source
 			? mayName({ author: authorOf(sourceLookup), did: source }, session.moderation)

@@ -46,8 +46,10 @@ const authErrors: Record<string, string> = {
 class Session {
 	/** False until the stored login has been checked. */
 	ready = $state(false);
-	/** Whether the account's own preferences (not the defaults) are in `prefs`. */
+	/** Initial preference load settled, possibly using defaults after an error. */
 	prefsReady = $state(false);
+	/** Viewer preferences are known, not a signed-in fallback after a failed read. */
+	prefsKnown = $state(false);
 	did = $state<string | null>(null);
 	generation = $state(0);
 	profile = $state.raw<AppBskyActorDefs.ProfileViewDetailed | null>(null);
@@ -140,7 +142,7 @@ class Session {
 		this.profile = (did && (persisted('session:profile')?.data as typeof this.profile)) || null;
 		const prefs = did ? (persisted('session:prefs')?.data as RawPref[] | undefined) : undefined;
 		this.prefs = parsePrefs(prefs ?? []);
-		this.prefsReady = !did || !!prefs;
+		this.prefsKnown = this.prefsReady = !did || !!prefs;
 		const labelers = persisted('session:labelers')?.data as any[] | undefined;
 		this.labelerViews = labelers ?? [];
 		this.labelDefs = labelers ? (interpretLabelerDefinitions(labelers as any) as any) : {};
@@ -301,7 +303,7 @@ class Session {
 
 	#setPrefs(raw: RawPref[]) {
 		this.prefs = parsePrefs(raw);
-		this.prefsReady = true;
+		this.prefsKnown = this.prefsReady = true;
 		setLabelers(this.prefs.labelers);
 		persist('session:prefs', raw);
 	}
