@@ -1013,9 +1013,29 @@ test('switching accounts discards a pending activity lookup and checks the new v
 		await page.goto(`${base}/profile/owner.test`);
 		await page.getByRole('radio', { name: 'Tangled' }).click();
 		await page.getByText('core, by Owner').waitFor();
-		const pending = page.waitForRequest('**/xrpc/org.tangled.actor.getProfileActivity?*');
+		const activityUrl = '**/xrpc/org.tangled.actor.getProfileActivity?*';
+		const pending = page.waitForRequest(activityUrl);
+		// Let the original viewer's parallel actor check finish before switching.
+		const approved = page.waitForResponse((response) => {
+			const url = new URL(response.url());
+			return (
+				url.pathname.endsWith('/app.bsky.actor.getProfiles') &&
+				url.searchParams.getAll('actors').join() === owner.did
+			);
+		});
 		await page.getByRole('tab', { name: 'Activity' }).click();
 		await pending;
+		await (await approved).finished();
+		let leakedBatches = 0;
+		page.on('request', (request) => {
+			const url = new URL(request.url());
+			if (
+				url.hostname === 'poster.pds.fixture.example.org' &&
+				url.pathname.endsWith('/app.bsky.actor.getProfiles') &&
+				url.searchParams.getAll('actors').some((did) => did === writer.did || did === muted.did)
+			)
+				leakedBatches++;
+		});
 		await page.route(
 			'https://poster.pds.fixture.example.org/xrpc/app.bsky.actor.getProfile?*',
 			(route) => {
@@ -1042,7 +1062,14 @@ test('switching accounts discards a pending activity lookup and checks the new v
 			poster.did,
 			{ timeout: 5000 }
 		);
+		const released = page.waitForResponse(activityUrl);
 		state.release();
+		await (await released).finished();
+		// Let the old read process its body before navigation can cancel any request.
+		await page.evaluate(
+			() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+		);
+		assert.equal(leakedBatches, 0);
 		state.tangled.length = 0;
 		await page.goto(`${base}/profile/owner.test`);
 		await page.getByRole('radio', { name: 'Tangled' }).click();
@@ -1087,15 +1114,54 @@ test('waits for preferences and never requests hidden, muted or warned tabs', as
 	}
 });
 
-test('failed preferences do not fall back to showing tabs with defaults', async () => {
+test('failed preferences refresh default definitions without approving Tangled', async () => {
 	const { browser, page, state, errors } = await open({ signedIn: true });
 	try {
+		await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
+		await page.route('**/xrpc/app.bsky.labeler.getServices?*', (route) => {
+			const dids = new URL(route.request().url()).searchParams.getAll('dids');
+			if (dids.includes(BADGES)) return route.fallback();
+			assert.deepEqual(dids, [LABELER]);
+			return route.fulfill({
+				json: {
+					views: [
+						{
+							creator: { did: LABELER },
+							policies: {
+								labelValues: ['safety'],
+								labelValueDefinitions: [
+									{
+										identifier: 'safety',
+										blurs: 'content',
+										severity: 'alert',
+										defaultSetting: 'hide',
+										locales: []
+									}
+								]
+							}
+						}
+					]
+				}
+			});
+		});
 		await page.route('**/xrpc/app.bsky.actor.getPreferences*', (route) =>
 			route.fulfill({ status: 500, json: { error: 'InternalServerError' } })
 		);
 		await page.goto(`${base}/profile/labelled.test`);
 		await page.getByRole('radio', { name: 'Tangled' }).click();
 		await page.locator('[data-tangled-gate="unknown"]').waitFor({ timeout: 5000 });
+		await page.evaluate(async () => {
+			const url = performance
+				.getEntriesByType('resource')
+				.find((entry) => new URL(entry.name).pathname === '/src/lib/state/session.svelte.ts').name;
+			window.fixtureSession = (await import(url)).session;
+		});
+		await page.waitForFunction(
+			(did) => window.fixtureSession.labelDefs[did]?.safety?.identifier === 'safety',
+			LABELER,
+			{ timeout: 5000 }
+		);
+		assert.equal(await page.evaluate(() => window.fixtureSession.moderationContext), null);
 		assert.deepEqual(about(state, labelled), []);
 		await page.unroute('**/xrpc/app.bsky.actor.getPreferences*');
 		await page.getByRole('button', { name: 'Try again' }).click();

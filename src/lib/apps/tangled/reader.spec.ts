@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getActivity } from '@atmo-dev/kit/tangled-data';
 import { parsePrefs } from '#lib/state/prefs.js';
-import { tangledFetch } from './reader.js';
+import { activityOf } from './api.js';
+import { tangledFetch, tangledReader } from './reader.js';
 
 const { get, session } = vi.hoisted(() => ({
 	get: vi.fn(),
@@ -58,6 +59,26 @@ describe('Kit Tangled getProfiles contract', () => {
 		).rejects.toMatchObject({ name: 'AbortError' });
 		await expect(fetch('https://api.tangled.org/')).rejects.toMatchObject({ name: 'AbortError' });
 		expect(transport).not.toHaveBeenCalled();
+	});
+
+	it('guards every related-owner batch with the reader created for the original viewer', async () => {
+		const repos = Array.from({ length: 26 }, (_, index) => ({
+			kind: 'forked',
+			repo: { name: 'project', ownerDid: `did:web:actor${index}.test` }
+		}));
+		const reader = tangledReader(async () =>
+			Response.json({ months: [{ start: '2026-10-01', repos }] })
+		);
+		get
+			.mockResolvedValueOnce({ profiles: [profile] })
+			.mockImplementationOnce(async (_method, params, options) => {
+				expect(params.actors).toHaveLength(25);
+				expect(options.current).toBe(reader.active);
+				session.moderationContext = 'next login';
+				return { profiles: [] };
+			});
+		await expect(activityOf(owner, reader)).rejects.toMatchObject({ name: 'AbortError' });
+		expect(get).toHaveBeenCalledTimes(2);
 	});
 
 	it('propagates the Kit deadline to the viewer lookup', async () => {

@@ -17,10 +17,10 @@ export const tangledAuthor = (actor: string) =>
  * label. Supply that one lookup through Social's viewer-aware AppView instead.
  * Return only approved identities, never a placeholder for a missing actor.
  * A new fetch per read also scopes Kit's fetch-keyed cache to that read. */
-export function tangledFetch(read = globalThis.fetch): typeof fetch {
+export function tangledReader(read = globalThis.fetch) {
 	const context = session.moderationContext;
 	const active = () => !!context && context === session.moderationContext;
-	return async (input, init) => {
+	const fetch: typeof globalThis.fetch = async (input, init) => {
 		if (!active()) throw new DOMException('Moderation changed', 'AbortError');
 		const url = new URL(input instanceof Request ? input.url : input);
 		if (
@@ -49,4 +49,8 @@ export function tangledFetch(read = globalThis.fetch): typeof fetch {
 			})
 		});
 	};
+	// Follow-up owner lookups must use the same guard, even after a slow body read.
+	return { fetch, active };
 }
+
+export const tangledFetch = (read?: typeof fetch) => tangledReader(read).fetch;

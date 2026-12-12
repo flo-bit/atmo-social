@@ -10,7 +10,7 @@
 	import { activityOf, repoList, snippetList, visibleMonths } from './api.js';
 	import { tangledOptions } from './links.js';
 	import { mayName, tangledVerdict, withoutSourceName } from './moderation.js';
-	import { tangledAuthor, tangledFetch } from './reader.js';
+	import { tangledAuthor, tangledReader } from './reader.js';
 	import SnippetItem from './SnippetItem.svelte';
 
 	let { did, section }: ProfileSectionProps = $props();
@@ -37,8 +37,8 @@
 	let snippets = $derived(open && section === 'snippets' ? snippetList(did, handle) : undefined);
 	let activity = $derived.by(() => {
 		if (!open || section !== 'activity') return undefined;
-		const fetch = tangledFetch();
-		return query(null, () => activityOf(did, fetch));
+		const reader = tangledReader();
+		return query(null, () => activityOf(did, reader));
 	});
 	let months = $derived(activity?.data && visibleMonths(activity.data, session.moderation));
 	let active = $derived(

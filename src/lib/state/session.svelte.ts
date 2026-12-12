@@ -308,7 +308,11 @@ class Session {
 				if (request !== this.#policyRequest) return;
 				this.#setPrefs(preferences as RawPref[]);
 			} catch (error) {
-				if (request === this.#policyRequest) this.moderationContext = null;
+				if (request === this.#policyRequest) {
+					this.moderationContext = null;
+					// Other screens still need definitions for cached or default preferences.
+					void this.#loadLabelers(request, false);
+				}
 				throw error;
 			}
 		}
@@ -322,7 +326,7 @@ class Session {
 		persist('session:prefs', raw);
 	}
 
-	async #loadLabelers(request: number) {
+	async #loadLabelers(request: number, confirmed = true) {
 		try {
 			const dids = [...new Set([BSKY_LABELER, ...this.prefs.labelers])];
 			const { views } = await get('app.bsky.labeler.getServices', { dids, detailed: true });
@@ -330,7 +334,7 @@ class Session {
 			this.labelerViews = views;
 			persist('session:labelers', views);
 			this.labelDefs = interpretLabelerDefinitions(views as any) as any;
-			this.moderationContext = crypto.randomUUID();
+			if (confirmed) this.moderationContext = crypto.randomUUID();
 		} catch {
 			if (request === this.#policyRequest) this.moderationContext = null;
 			return;

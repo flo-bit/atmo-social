@@ -48,13 +48,22 @@ export const authorOf = (lookup: {
 			: undefined;
 
 /** Authors by DID, 25 a request. Throws when the app view cannot be asked: nothing is assumed. */
-export async function loadAuthors(dids: string[]): Promise<Map<string, Detailed>> {
+export async function loadAuthors(
+	dids: string[],
+	active?: () => boolean
+): Promise<Map<string, Detailed>> {
 	const unique = [...new Set(dids)];
 	const found = new Map<string, Detailed>();
 	for (let index = 0; index < unique.length; index += 25) {
-		const { profiles } = await get('app.bsky.actor.getProfiles', {
-			actors: unique.slice(index, index + 25) as any
-		});
+		// Check each batch here and again at dispatch after auth restoration.
+		if (active && !active()) throw new DOMException('Moderation changed', 'AbortError');
+		const { profiles } = await get(
+			'app.bsky.actor.getProfiles',
+			{
+				actors: unique.slice(index, index + 25) as any
+			},
+			{ current: active }
+		);
 		for (const profile of profiles) found.set(profile.did, current(profile));
 	}
 	return found;

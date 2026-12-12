@@ -10,7 +10,7 @@ import {
 import { Pager } from '#lib/state/pager.svelte.js';
 import { current, loadAuthors } from '../blog/author.js';
 import { mayName } from './moderation.js';
-import { tangledFetch } from './reader.js';
+import { tangledFetch, tangledReader } from './reader.js';
 
 /** Repositories: the current declaration and the older record. */
 const REPO_COLLECTIONS = ['org.tangled.repo.declaration', 'sh.tangled.repo'];
@@ -47,7 +47,7 @@ const REPOS = 20;
  * An account's public repositories, newest first. The accounts their forks came from are looked
  * up with each page, for the reader's blocks and mutes; a page whose lookup failed is an error.
  */
-export const repoList = (did: string, fetch = tangledFetch()) =>
+export const repoList = (did: string, { fetch, active } = tangledReader()) =>
 	new Pager<ListedRepo>(
 		async (cursor) => {
 			const { repos, cursor: next } = await getRepos(
@@ -58,9 +58,7 @@ export const repoList = (did: string, fetch = tangledFetch()) =>
 			const sourceOf = (repo: TangledRepo) =>
 				repo.source?.kind === 'tangled' ? repo.source.owner?.did : undefined;
 			const dids = repos.flatMap((repo) => sourceOf(repo) ?? []);
-			const found = dids.length
-				? await loadAuthors(dids)
-				: new Map<string, AppBskyActorDefs.ProfileViewDetailed>();
+			const found = await loadAuthors(dids, active);
 			return {
 				items: repos
 					.filter((repo) => repo.owner.did === did)
@@ -75,7 +73,7 @@ export const repoList = (did: string, fetch = tangledFetch()) =>
 	);
 
 /** Kit checks the actor, but activity can also name other repository owners. */
-export async function activityOf(did: string, fetch: typeof globalThis.fetch) {
+export async function activityOf(did: string, { fetch, active }: ReturnType<typeof tangledReader>) {
 	const { months } = await getActivity(did, { months: 6 }, { timeout: 20_000, fetch }).catch(
 		unanswered
 	);
@@ -86,7 +84,7 @@ export async function activityOf(did: string, fetch: typeof globalThis.fetch) {
 			)
 		)
 		.filter((owner) => owner !== did);
-	return { did, months, owners: await loadAuthors(others) };
+	return { did, months, owners: await loadAuthors(others, active) };
 }
 
 export function visibleMonths(
