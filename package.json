@@ -75,7 +75,7 @@
 		"@atcute/client": "^6.0.0",
 		"@atcute/lexicons": "^3.0.0",
 		"@atcute/tid": "^1.1.4",
-		"@atmo-dev/kit": "^0.42.0",
+		"@atmo-dev/kit": "^0.45.0",
 		"@sketchyicons/svelte": "^0.5.0",
 		"@standard-reader/renderer-core": "0.5.0",
 		"@standard-reader/renderer-svelte": "0.5.0",
