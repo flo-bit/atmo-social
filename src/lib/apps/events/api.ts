@@ -77,16 +77,13 @@ export function goingFaces(event: EventResponse) {
 		.flatMap((rsvp) => {
 			// The author is the repo in the record's address.
 			const profile = profiles.get(rsvp.did ?? rsvp.uri.split('/')[2]);
-			const blob = profile?.value?.avatar?.ref?.$link;
 			return profile
 				? [
 						{
 							did: profile.did,
 							handle: profile.handle ?? profile.did,
 							displayName: profile.value?.displayName,
-							avatar: blob
-								? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${blob}@jpeg`
-								: undefined
+							avatar: avatar(profile)
 						}
 					]
 				: [];
@@ -137,7 +134,7 @@ export type Indexed = {
 export const avatar = (profile?: Profile) => {
 	const cid = profile?.value?.avatar?.ref?.$link;
 	return cid && profile
-		? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${cid}@jpeg`
+		? `https://cdn.bsky.app/img/avatar_thumbnail/plain/${profile.did}/${cid}@webp`
 		: undefined;
 };
 

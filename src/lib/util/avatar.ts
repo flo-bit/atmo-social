@@ -1,13 +1,19 @@
 import type { ActorSearch } from '@atmo-dev/kit';
 
-const FULL = /^https:\/\/cdn\.bsky\.app\/img\/avatar\//;
+const AVATAR =
+	/^https:\/\/cdn\.bsky\.app\/img\/(avatar(?:_thumbnail)?)\/plain\/(did:[a-z0-9]+:[a-zA-Z0-9._:-]+\/[a-z0-9]+)(?:@(jpeg|png|webp))?$/;
 
-/**
- * The 128 px thumbnail of a Bluesky CDN avatar, for avatars drawn small. The API returns the
- * 1000 px original; bsky.app shows thumbnails too. Any other URL is returned as is.
- */
-export const avatarThumb = <T extends string | undefined>(src: T): T =>
-	(src?.replace(FULL, 'https://cdn.bsky.app/img/avatar_thumbnail/') ?? src) as T;
+/** Request an alpha-capable rendition only for plain, unsigned Bluesky avatar URLs. */
+export function avatarSrc<T extends string | undefined>(src: T, thumbnail = false): T {
+	const match = src && AVATAR.exec(src);
+	if (!match) return src;
+	const [, preset, blob, format] = match;
+	const size = thumbnail ? 'avatar_thumbnail' : preset;
+	return `https://cdn.bsky.app/img/${size}/plain/${blob}@${format === 'png' ? 'png' : 'webp'}` as T;
+}
+
+/** The 128 px thumbnail for avatars drawn small. */
+export const avatarThumb = <T extends string | undefined>(src: T): T => avatarSrc(src, true);
 
 /** An account search whose suggestions carry thumbnail avatars. */
 export const thumbSearch =

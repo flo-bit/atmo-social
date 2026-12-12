@@ -5,6 +5,7 @@ import {
 	byDate,
 	eventOff,
 	firstPast,
+	goingFaces,
 	withLocal,
 	withViewerAnswer,
 	type Answered,
@@ -37,6 +38,22 @@ const entry = (
 	status
 });
 const names = (entries: Answered[]) => entries.map((item) => item.event.name);
+
+it('requests WebP thumbnails for event attendees with avatar blobs', () => {
+	const did = 'did:plc:guest';
+	const faces = goingFaces({
+		uri: uri('party'),
+		did: 'did:plc:host',
+		rkey: 'party',
+		cid: 'bafyevent',
+		value: {},
+		profiles: [{ did, value: { avatar: { ref: { $link: 'bafkreiavatar' } } } }],
+		rsvps: { going: [{ uri: `at://${did}/community.lexicon.calendar.rsvp/yes` }] }
+	});
+	expect(faces[0].avatar).toBe(
+		`https://cdn.bsky.app/img/avatar_thumbnail/plain/${did}/bafkreiavatar@webp`
+	);
+});
 
 describe('answered', () => {
 	it('keeps going and interested, and leaves out not going', () => {

@@ -28,6 +28,7 @@
 	import { profileState } from '#lib/state/shadow.svelte.js';
 	import { toast } from '#lib/state/toast.svelte.js';
 	import { offerBack, openReport, settings, showPhotos } from '#lib/state/ui.svelte.js';
+	import { avatarSrc } from '#lib/util/avatar.js';
 	import { compact } from '#lib/util/format.js';
 	import { profileHref } from '#lib/util/uri.js';
 	import EditProfile from './EditProfile.svelte';
@@ -53,6 +54,7 @@
 	let media = $derived(profileUi(profile, 'media', session.moderation));
 	let view = $derived(profileUi(profile, 'view', session.moderation));
 	let hideMedia = $derived(media.blurs.length > 0);
+	let avatar = $derived(hideMedia ? undefined : avatarSrc(profile.avatar));
 	let links = $derived(blueskyProfileToProfileData(profile)?.links ?? []);
 	let canMessage = $derived(
 		session.signedIn &&
@@ -116,10 +118,10 @@
 				type="button"
 				class="relative z-10 -mt-10 cursor-pointer rounded-full ring-4 ring-base-50 dark:ring-base-925"
 				aria-label="View avatar"
-				disabled={!profile.avatar || hideMedia}
-				onclick={() => showPhotos([{ src: profile.avatar! }])}
+				disabled={!avatar}
+				onclick={() => showPhotos([{ src: avatar! }])}
 			>
-				<Avatar {name} src={hideMedia ? undefined : profile.avatar} size={84} />
+				<Avatar {name} src={avatar} size={84} />
 			</button>
 			<div class="flex items-center gap-2 pt-3">
 				{#if mine}

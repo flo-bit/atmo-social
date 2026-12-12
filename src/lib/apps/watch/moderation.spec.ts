@@ -91,7 +91,7 @@ describe('whose reviews and logs a list shows', () => {
 					did: shown.did,
 					handle: 'shown.test',
 					displayName: 'shown',
-					avatarUrl: `https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:shown/bafkreiavatar@jpeg`
+					avatarUrl: `https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:shown/bafkreiavatar@webp`
 				}
 			}
 		]);

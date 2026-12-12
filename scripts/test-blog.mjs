@@ -1928,7 +1928,7 @@ test('a profile link is a card only for an account a list would show; no picture
 				await page.waitForTimeout(100);
 			// UserAvatar requests the small CDN rendition, not the full-size profile image.
 			assert.ok(
-				asked(state, pFine).includes(`/img/avatar_thumbnail/plain/${pFine.did}/avatar@jpeg`),
+				asked(state, pFine).includes(`/img/avatar_thumbnail/plain/${pFine.did}/avatar@webp`),
 				`missing avatar thumbnail: ${asked(state, pFine)}`
 			);
 			// Every lookup has been answered by now.
