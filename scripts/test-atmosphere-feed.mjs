@@ -1194,7 +1194,13 @@ for (const width of [1200, 375]) {
 			await first.waitFor({ timeout: 10000 });
 			assert.deepEqual(state.catalogRequests, []);
 			await dialog.getByText('A Film (2001)').waitFor();
-			await page.waitForFunction(() => document.activeElement?.matches('input[type=radio]'));
+			assert.ok(
+				await dialog
+					.getByRole('button', { name: 'Close', exact: true })
+					.evaluate((el) => el === document.activeElement)
+			);
+			assert.equal(await dialog.getByRole('radio', { checked: true }).count(), 0);
+			assert.ok(await dialog.getByRole('button', { name: 'Save rating' }).isDisabled());
 			const rect = await dialog.boundingBox();
 			assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
 			await first.press('Space');

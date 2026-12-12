@@ -171,27 +171,33 @@ export type Values = {
 	[LIST_ITEM_COLLECTION]: PopfeedListItem;
 	[REVIEW_COLLECTION]: PopfeedReview;
 };
-const schemas = {
-	[LIST_COLLECTION]: list,
-	[LIST_ITEM_COLLECTION]: item,
-	[REVIEW_COLLECTION]: review
-};
+
+function realDate(date?: string) {
+	if (date === undefined) return true;
+	if (!/^\d{4}-\d{2}-\d{2}T/.test(date) || !Number.isFinite(Date.parse(date))) return false;
+	const day = date.slice(0, 10);
+	const midnight = Date.parse(`${day}T00:00:00Z`);
+	return Number.isFinite(midnight) && new Date(midnight).toISOString().startsWith(day);
+}
+
 export function valid<K extends keyof Values>(collection: K, value: unknown): value is Values[K] {
-	if (!v.is(schemas[collection], value, { strict: true })) return false;
-	const row = value as Record<string, unknown>;
+	// Only validate dates defined by this record's schema, never same-named extensions.
+	if (collection === LIST_COLLECTION)
+		return v.is(list, value, { strict: true }) && realDate(value.createdAt);
+	if (collection === REVIEW_COLLECTION)
+		return (
+			v.is(review, value, { strict: true }) &&
+			realDate(value.createdAt) &&
+			realDate(value.releaseDate)
+		);
+	if (collection !== LIST_ITEM_COLLECTION || !v.is(item, value, { strict: true })) return false;
 	return [
-		row.createdAt,
-		row.releaseDate,
-		row.addedAt,
-		row.startedAt,
-		row.completedAt,
-		(row.bookProgress as { updatedAt?: unknown } | undefined)?.updatedAt
-	].every((date) => {
-		if (date === undefined) return true;
-		if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) return false;
-		const day = date.slice(0, 10);
-		return new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
-	});
+		value.releaseDate,
+		value.addedAt,
+		value.startedAt,
+		value.completedAt,
+		value.bookProgress?.updatedAt
+	].every(realDate);
 }
 
 // Invalid records never reach Kit's planners. Rule them out only by a separately
@@ -295,11 +301,7 @@ export function reviewForCard(input: ReviewRecordInput) {
 				value.genres.length <= 32 &&
 				value.genres.every((genre) => genre.trim() && !/[\p{Cc}\p{Cf}]/u.test(genre)))) &&
 		(value.releaseDate === undefined ||
-			(v.is(v.datetimeString(), value.releaseDate) &&
-				Number.isFinite(Date.parse(value.releaseDate)) &&
-				new Date(`${value.releaseDate.slice(0, 10)}T00:00:00Z`)
-					.toISOString()
-					.startsWith(value.releaseDate.slice(0, 10))))
+			(v.is(v.datetimeString(), value.releaseDate) && realDate(value.releaseDate)))
 	) {
 		const image = posterUrl(media.poster, 'w342');
 		const blobImage =

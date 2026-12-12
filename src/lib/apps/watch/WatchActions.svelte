@@ -100,7 +100,9 @@
 			busy = false;
 		}
 		await tick();
-		if (open && panel && (!change || !snapshot || document.activeElement === document.body)) {
+		// Opening focuses Close. A slow library response must not pull focus off
+		// that button or a link the reader has already reached.
+		if (open && panel && document.activeElement === document.body) {
 			(
 				panel.querySelector<HTMLElement>('input:checked, button[data-reload]') ??
 				panel.querySelector('input')
@@ -119,7 +121,7 @@
 	}
 >
 	<Dialog.Trigger
-		class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded bg-black/80 text-base-300 backdrop-blur-sm hover:bg-black/90 hover:text-white focus-visible:outline-2 focus-visible:outline-white sm:size-7"
+		class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded bg-black/80 text-base-300 backdrop-blur-sm hover:bg-black/90 hover:text-white focus-visible:outline-2 focus-visible:outline-white sm:size-7 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/poster:opacity-100 [@media(hover:hover)]:group-hover/poster:opacity-100"
 		aria-label={label}
 		title={label}
 	>

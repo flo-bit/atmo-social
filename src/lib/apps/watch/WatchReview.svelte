@@ -24,7 +24,7 @@
 	>
 		{#snippet posterActions(poster, media)}
 			{#if session.did && actionable(media)}
-				<div class="relative">
+				<div class="group/poster relative">
 					{@render poster()}
 					<WatchActions did={session.did} {media} />
 				</div>

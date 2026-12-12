@@ -64,13 +64,22 @@ function context(snapshot: Snapshot, did: string, media: Title) {
 			continue;
 		}
 		if (value.creativeWorkType !== media.creativeWorkType) continue;
-		const { tmdbId, seasonNumber, episodeNumber } = value.identifiers;
+		const { tmdbId, imdbId, seasonNumber, episodeNumber, tmdbTvSeriesId } = value.identifiers;
+		// A validated IMDb-only title has no Watch key. Never treat a present
+		// but malformed TMDB ID (or a series/episode reference) as absent.
+		if (
+			tmdbId === undefined &&
+			imdbId &&
+			/^tt[0-9]+$/.test(imdbId) &&
+			seasonNumber === undefined &&
+			episodeNumber === undefined &&
+			tmdbTvSeriesId === undefined
+		)
+			continue;
 		if (!canonicalId(tmdbId)) throw new WatchConflict('A library entry has an unclear title ID.');
 		if (tmdbId !== String(media.tmdbId)) continue;
 		check(
-			seasonNumber === undefined &&
-				episodeNumber === undefined &&
-				value.identifiers.tmdbTvSeriesId === undefined
+			seasonNumber === undefined && episodeNumber === undefined && tmdbTvSeriesId === undefined
 		);
 		if (value.$type === REVIEW_COLLECTION) reviews.push({ uri, cid, value });
 		else items.push({ uri, cid, value });

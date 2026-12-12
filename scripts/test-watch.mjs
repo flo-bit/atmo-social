@@ -115,9 +115,28 @@ for (const mobile of [false, true]) {
 				</svg>`
 				});
 			});
-			await page.route('**/xrpc/com.atproto.sync.getLatestCommit?*', (route) =>
-				route.fulfill({ json: { cid } })
-			);
+			const release = Promise.withResolvers();
+			const batches = [];
+			let head = cid;
+			await page.route('**/xrpc/com.atproto.sync.getLatestCommit?*', async (route) => {
+				await release.promise;
+				await route.fulfill({ json: { cid: head } });
+			});
+			await page.route('**/xrpc/com.atproto.repo.applyWrites', (route) => {
+				const batch = route.request().postDataJSON();
+				batches.push(batch);
+				head = `bafyrei${'b'.repeat(52)}`;
+				return route.fulfill({
+					json: {
+						commit: { cid: head },
+						results: batch.writes.map(({ $type, collection, rkey }) => ({
+							$type: `${$type}Result`,
+							uri: `at://${alice.did}/${collection}/${rkey}`,
+							cid
+						}))
+					}
+				});
+			});
 			await page.route(`**/xrpc/com.atproto.repo.listRecords?*collection=${item}*`, (route) =>
 				route.fulfill({
 					json: {
@@ -148,27 +167,71 @@ for (const mobile of [false, true]) {
 			assert.ok(
 				b.x > p.x && b.y > p.y && b.x + b.width <= p.x + p.width && b.y + b.height <= p.y + p.height
 			);
+			const opacity = () => trigger.evaluate((el) => getComputedStyle(el).opacity);
+			if (!mobile) {
+				assert.equal(await opacity(), '0');
+				await poster.hover();
+			}
+			assert.equal(await opacity(), '1');
 			await shot('reviews');
 			if (mobile) await trigger.tap();
 			else {
+				await page.mouse.move(0, 0);
 				await poster.focus();
+				assert.equal(await opacity(), '1');
 				await page.keyboard.press('Tab');
 				assert.ok(await trigger.evaluate((el) => el === document.activeElement));
 				await page.keyboard.press('Enter');
 			}
 			const dialog = page.getByRole('dialog');
+			const link = dialog.getByRole('link', { name: 'TMDB 1000' });
+			await link.focus();
+			release.resolve();
 			await dialog.getByRole('button', { name: /Add to watchlist/ }).waitFor({ timeout: 10000 });
 			await dialog.getByText(/Save these title details publicly/).waitFor();
-			await dialog.getByRole('radio').first().press('Space');
+			assert.ok(await link.evaluate((el) => el === document.activeElement));
+			const save = dialog.getByRole('button', { name: /Save rating/ });
+			assert.equal(await dialog.getByRole('radio', { checked: true }).count(), 0);
+			assert.ok(await save.isDisabled());
+			assert.deepEqual(batches, []);
 			await shot('actions');
+			const stars = dialog.getByRole('radio', { name: '4 out of 5 stars', exact: true });
+			if (mobile) await stars.tap();
+			else await stars.press('Space');
+			assert.ok(await stars.isChecked());
+			assert.deepEqual(batches, []);
+			if (mobile) await save.tap();
+			else await save.click();
+			await dialog.getByRole('button', { name: 'Clear latest rating' }).waitFor({ timeout: 10000 });
+			assert.equal(batches.length, 1);
+			assert.equal(batches[0].swapCommit, cid);
+			assert.equal(
+				batches[0].writes.find(({ collection }) => collection === 'social.popfeed.feed.review')
+					.value.rating,
+				8
+			);
 			await page.keyboard.press('Escape');
+			await dialog.waitFor({ state: 'hidden' });
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute('aria-label') ===
+					'Rate or add The Long Field to watchlist'
+			);
 			await page.getByRole('button', { name: 'Rate or add Glass Harbour to watchlist' }).click();
 			await dialog.getByText(/incompatible library entry/).waitFor({ timeout: 10000 });
 			assert.equal(await dialog.getByRole('radio').count(), 0);
 			assert.equal(await dialog.getByRole('button', { name: /Add to watchlist/ }).count(), 0);
 			await shot('conflict');
 			assert.ok(!state.calls.some(({ method }) => method.endsWith('applyWrites')));
+			assert.equal(batches.length, 1);
 			assert.equal(page.context().pages().length, 1);
+			await page.keyboard.press('Escape');
+			await dialog.waitFor({ state: 'hidden' });
+			const opened = page.waitForEvent('popup', { timeout: 5000 });
+			if (mobile) await poster.tap();
+			else await poster.click();
+			const popup = await opened;
+			assert.equal(popup.url(), await poster.getAttribute('href'));
 			assert.deepEqual(errors, []);
 		} finally {
 			await browser.close();

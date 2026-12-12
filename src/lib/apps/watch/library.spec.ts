@@ -473,11 +473,64 @@ it('isolates an incompatible item by movie across rating, watchlisting and cache
 	}
 	expect(api.post).toHaveBeenCalledTimes(2);
 });
+it('keeps IMDb-only movie items and reviews outside Watch plans without blocking them', async () => {
+	const identifiers = { imdbId: 'tt123' };
+	const originals = [
+		row({
+			...movieItem,
+			identifiers,
+			mainCreditRole: 'director',
+			title: 'Other film',
+			createdAt: 'December 1, 2020'
+		}),
+		row({
+			...rating,
+			creativeWorkType: 'movie',
+			identifiers,
+			text: 'Keep me',
+			addedAt: 'December 1, 2020'
+		})
+	];
+	expect(valid(ITEM, originals[0].value)).toBe(true);
+	expect(valid(REVIEW, originals[1].value)).toBe(true);
+	const before = structuredClone(originals);
+	records = [...originals];
+	const lib = libraryFor(did);
+	const card = friendReview({ creativeWorkType: 'movie' });
+	const snapshot = await lib.load();
+	const state = view(snapshot, did, card);
+	expect(state).toMatchObject({ rating: 0, selected: false, written: false });
+	const rated = await lib.change(snapshot, card, { rating: 8, confirmation: state.confirmation });
+	const saved = await lib.change(rated, card, { selected: true });
+	expect(view(saved, did, card)).toMatchObject({ rating: 8, selected: true });
+	expect(records.slice(0, 2)).toEqual(before);
+	expect(api.post).toHaveBeenCalledTimes(2);
+});
+it('only schema dates determine validity and bad calendar dates block only the matching movie', async () => {
+	const item = { ...movieItem, mainCreditRole: 'director', createdAt: 'December 1, 2020' };
+	expect(valid(ITEM, item)).toBe(true);
+	expect(valid(ITEM, { ...item, addedAt: 'December 1, 2020' })).toBe(false);
+	records = [row({ ...item, addedAt: '2026-02-31T12:00:00Z' })];
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	const unrelated = friendReview({ creativeWorkType: 'movie' });
+	const card = friendReview({ creativeWorkType: 'movie', identifiers: { tmdbId: '456' } });
+	const { confirmation } = view(snapshot, did, unrelated);
+	const next = await lib.change(snapshot, unrelated, { selected: true, confirmation });
+	expect(() => view(next, did, card)).toThrow(WatchConflict);
+	await expect(lib.change(next, card, { rating: 8 })).rejects.toThrow(WatchConflict);
+	await expect(lib.change(next, card, { selected: true })).rejects.toThrow(WatchConflict);
+	expect(api.post).toHaveBeenCalledTimes(1);
+});
 it('never treats an ambiguous identity or unreadable destination as absence', async () => {
 	const lib = libraryFor(did);
 	for (const value of [
 		{ ...rating, rating: 11 },
 		{ ...rating, identifiers: {} },
+		{ ...rating, identifiers: { imdbId: 'unknown' } },
+		{ ...rating, identifiers: { imdbId: 'tt123', tmdbId: '0123' } },
+		{ ...rating, identifiers: { imdbId: 'tt123', tmdbId: '' } },
+		{ ...rating, identifiers: { imdbId: 'tt123', tmdbTvSeriesId: '123' } },
 		{ ...rating, identifiers: { tmdbId: '0123' } },
 		{ ...rating, identifiers: { tmdbId: 123 } },
 		{ ...rating, creativeWorkType: 'unknown' },

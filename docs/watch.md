@@ -109,7 +109,8 @@ says "Network error".
   - Incompatible values (for example an unknown `mainCreditRole`) stay in the snapshot but
     never enter write plans. Preview and save both stop if such a record could describe the
     chosen title or a destination list. A different canonical TMDB ID or a different known
-    work kind rules out an unrelated item or review.
+    work kind rules out an unrelated item or review. Valid IMDb-only titles without a TMDB
+    key are outside Watch's plans. An empty identity or malformed TMDB key still blocks edits.
   - `records.ts` checks Popfeed fields without stripping extensions. Existing records keep
     their own metadata and review text. Custom, ordered, multiple or duplicate watchlist
     destinations and enriched removals are refused.
