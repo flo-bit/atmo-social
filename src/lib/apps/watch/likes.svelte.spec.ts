@@ -1,6 +1,7 @@
 import type { ReviewCardModel } from '@atmo-dev/kit/watch';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { accountChanged } from '#lib/state/account-change.js';
+import { toast } from '#lib/state/toast.svelte.js';
 import { likesFor } from './likes.svelte.js';
 
 const api = vi.hoisted(() => ({
@@ -48,12 +49,16 @@ it('shares a paged read, recognizes an optional subjectType and deletes only the
 	await expect(viewer.unlike(review, liked.uri)).rejects.toThrow('Could not update');
 	expect(viewer.view(review)).toMatchObject({ viewerLikeUri: liked.uri, likeCount: 2 });
 	await viewer.unlike(review, liked.uri);
-	expect(api.post).toHaveBeenLastCalledWith('com.atproto.repo.deleteRecord', {
-		repo: did,
-		collection,
-		rkey: '3ldmti2ii3k2s',
-		swapRecord: liked.cid
-	});
+	expect(api.post).toHaveBeenLastCalledWith(
+		'com.atproto.repo.deleteRecord',
+		{
+			repo: did,
+			collection,
+			rkey: '3ldmti2ii3k2s',
+			swapRecord: liked.cid
+		},
+		{ current: expect.any(Function) }
+	);
 	expect(viewer.view(review)).toMatchObject({ viewerLikeUri: null, likeCount: 1 });
 });
 
@@ -102,6 +107,26 @@ it('does not infer absence from a truncated or failed read', async () => {
 	await likesFor(did).load();
 	expect(likesFor(did).available(review)).toBe(false);
 	expect(api.post).not.toHaveBeenCalled();
+});
+
+it('shares a failure notice and waits one minute before retrying a failed scan', async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	try {
+		const viewer = likesFor(did);
+		api.get.mockRejectedValueOnce(new Error('offline'));
+		await Promise.all([viewer.load(), viewer.load()]);
+		expect(toast).toHaveBeenCalledExactlyOnceWith('Could not load review likes.');
+		vi.setSystemTime(Date.now() + 59_999);
+		await viewer.load();
+		expect(viewer.available(review)).toBe(false);
+		expect(api.get).toHaveBeenCalledOnce();
+		vi.setSystemTime(Date.now() + 1);
+		await viewer.load();
+		expect(viewer.available(review)).toBe(true);
+		expect(api.get).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it('keeps duplicates, foreign likes and mismatched review authors read-only', async () => {

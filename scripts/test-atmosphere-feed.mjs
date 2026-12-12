@@ -1047,7 +1047,11 @@ test('Native review and repo rows reveal spoilers, share and star without openin
 		);
 		await repo.scrollIntoViewIfNeeded({ timeout: 10000 });
 		await repo.getByRole('button', { name: 'Star', pressed: false }).click({ timeout: 10000 });
-		await repo.getByRole('button', { name: 'Star', pressed: true }).waitFor({ timeout: 5000 });
+		// Pressed is optimistic; wait for the fixture PDS response as well.
+		await repo
+			.getByRole('button', { name: 'Star', pressed: true })
+			.and(repo.locator('[aria-busy="false"]'))
+			.waitFor({ timeout: 5000 });
 		assert.ok(state.writes.some((write) => write.collection === 'org.tangled.feed.star'));
 		await repo.getByRole('button', { name: 'Share', exact: true }).click();
 		assert.match(
@@ -1191,13 +1195,17 @@ test('Refreshing For You after reading its Atmosphere rows brings different ones
 			};
 		}
 	});
+	// With linked Kit modules Vite can serve more than Chromium’s first 250 resources
+	// before seen.ts. Keep its exact module URL so we read the app’s live instance.
+	await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
 	/** Scroll a row onto the screen and wait until it counts as seen. */
 	const isSeen = (uri) =>
 		page.evaluate(async (uri) => {
 			const entry = performance
 				.getEntriesByType('resource')
 				.find((e) => new URL(e.name).pathname === '/src/lib/atmosphere/seen.ts');
-			return !!entry && (await import(entry.name)).isSeen(uri);
+			if (!entry) throw new Error('Missing seen.ts resource timing entry');
+			return (await import(entry.name)).isSeen(uri);
 		}, uri);
 	const read = async (uri) => {
 		await page.locator(`article[data-atmosphere-uri="${uri}"]`).scrollIntoViewIfNeeded();

@@ -3,14 +3,15 @@
 	import { Icon } from '@atmo-dev/kit';
 	import { MessageCircle, ThumbsUp } from '@sketchyicons/svelte';
 	import { session } from '#lib/state/session.svelte.js';
-	import { atUri, postHref } from '#lib/util/uri.js';
+	import { documentUri } from '@atmo-dev/kit/articles-data';
+	import { postHref } from '#lib/util/uri.js';
 	import { commentsPost } from './comments.js';
-	import { DOCUMENT_COLLECTION, type BlogPost } from './records.js';
+	import type { BlogPost } from './records.js';
 	import { publicationUri, recommendations, validSubject } from './subscriptions.svelte.js';
 	import SubscribeButton from './SubscribeButton.svelte';
 
 	let { post, inlineComments = false }: { post: BlogPost; inlineComments?: boolean } = $props();
-	let document = $derived(atUri(post.did, DOCUMENT_COLLECTION, post.rkey ?? ''));
+	let document = $derived(documentUri(post.did, post.rkey ?? ''));
 	let publication = $derived(publicationUri(post.did, post.publication ?? ''));
 	let announcement = $derived(!inlineComments && commentsPost(post.did, post.bskyPost));
 	let valid = $derived(validSubject(document, 'document'));

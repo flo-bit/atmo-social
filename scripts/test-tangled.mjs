@@ -467,6 +467,19 @@ async function open({ signedIn = false, hold = false, mobile = false } = {}) {
 				cid: 'bafyreidummy'
 			});
 		}
+		if (
+			nsid === 'com.atproto.repo.getRecord' &&
+			params.get('collection') === 'org.tangled.feed.star'
+		) {
+			const written = state.written[0];
+			if (params.get('repo') !== alice.did || params.get('rkey') !== '3kstar1' || !written)
+				return missing(route);
+			return json(route, {
+				uri: `at://${alice.did}/org.tangled.feed.star/3kstar1`,
+				value: written.record,
+				cid: 'fresh-star-revision'
+			});
+		}
 		if (nsid === 'com.atproto.repo.deleteRecord') {
 			state.deleted.push({ host: url.hostname, ...request.postDataJSON() });
 			return json(route, {});
@@ -597,17 +610,15 @@ test('signed in, Star writes a star to the account’s repository and takes it b
 		await frame(page, 0).getByRole('button', { name: 'Star', pressed: false }).waitFor();
 		for (let tries = 0; tries < 50 && !state.deleted.length; tries++)
 			await page.waitForTimeout(100);
-		assert.deepEqual(
-			state.deleted.map(({ host, repo, collection, rkey }) => ({ host, repo, collection, rkey })),
-			[
-				{
-					host: 'alice.pds.fixture.invalid',
-					repo: alice.did,
-					collection: 'org.tangled.feed.star',
-					rkey: '3kstar1'
-				}
-			]
-		);
+		assert.deepEqual(state.deleted, [
+			{
+				host: 'alice.pds.fixture.invalid',
+				repo: alice.did,
+				collection: 'org.tangled.feed.star',
+				rkey: '3kstar1',
+				swapRecord: 'fresh-star-revision'
+			}
+		]);
 		assert.equal(state.written.length, 1, 'nothing else written');
 		assert.deepEqual(errors, []);
 	} finally {

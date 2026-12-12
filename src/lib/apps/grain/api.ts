@@ -1,3 +1,4 @@
+import { isCanonicalResourceUri } from '@atcute/lexicons/syntax';
 import { resolveDid } from '#lib/api.js';
 import { selfLabels } from '#lib/apps/blog/records.js';
 import { pdsOf, repoRecords, type RepoRecord } from '#lib/pages/data.js';
@@ -75,6 +76,8 @@ export function joinGalleries(
 	}
 	return galleries
 		.flatMap(({ uri, value }) => {
+			// Only pass verified gallery subjects to the action adapter, which validates on construction.
+			if (!isCanonicalResourceUri(uri) || !uri.startsWith(`at://${did}/${GALLERY}/`)) return [];
 			const found = placed.get(uri);
 			if (!found) return [];
 			const { name, locality, region, country } = value.address ?? {};

@@ -18,21 +18,34 @@ vi.mock('#lib/state/session.svelte.js', () => ({
 }));
 vi.mock('#lib/state/account-change.js', () => ({ onAccountChange: vi.fn() }));
 vi.mock('#lib/state/toast.svelte.js', () => ({ toast: vi.fn() }));
+const { get, post, createRecord } = vi.hoisted(() => ({
+	get: vi.fn(),
+	post: vi.fn(),
+	createRecord: vi.fn()
+}));
 vi.mock('#lib/api.js', async (original) => ({
 	...(await original<typeof import('#lib/api.js')>()),
-	get: vi.fn(),
-	post: vi.fn()
+	requestAccount: () => state.did,
+	get: (method: string, input: unknown, options: { current(): boolean }) => {
+		expect(options.current()).toBe(true);
+		return get(method, input);
+	},
+	post: (method: string, input: { repo: string }, options: { current(): boolean }) => {
+		expect(options.current()).toBe(true);
+		expect(input.repo).toBe(state.did);
+		return method === 'com.atproto.repo.createRecord' ? createRecord(input) : post(method, input);
+	}
 }));
-vi.mock('#lib/actions.js', () => ({ createRecord: vi.fn() }));
 
-import { createRecord } from '#lib/actions.js';
-import { ApiError, get, post } from '#lib/api.js';
-import { toast } from '#lib/state/toast.svelte.js';
+import { ApiError } from '#lib/api.js';
 import {
 	RECOMMEND_COLLECTION,
-	recommendations,
 	SUBSCRIPTION_COLLECTION,
-	bySubject,
+	articleGraphBySubject
+} from '@atmo-dev/kit/articles-data';
+import { toast } from '#lib/state/toast.svelte.js';
+import {
+	recommendations,
 	publicationUri,
 	subscribeState,
 	subscriptions
@@ -82,9 +95,14 @@ describe('recommendations', () => {
 		expect(recommendations.has(document)).toBe(true);
 		await Promise.all([saving, recommendations.set(document, true)]);
 		expect(createRecord).toHaveBeenCalledTimes(1);
-		expect(createRecord).toHaveBeenCalledWith(RECOMMEND_COLLECTION, {
-			document,
-			createdAt: expect.any(String)
+		expect(createRecord).toHaveBeenCalledWith({
+			repo: state.did,
+			collection: RECOMMEND_COLLECTION,
+			record: {
+				$type: RECOMMEND_COLLECTION,
+				document,
+				createdAt: expect.any(String)
+			}
 		});
 		await recommendations.set(document, false);
 		expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
@@ -100,6 +118,7 @@ describe('recommendations', () => {
 		await recommendations.set(document, true);
 		expect(recommendations.has(document)).toBe(false);
 		expect(toast).toHaveBeenCalledWith('Down');
+		expect(recommendations.error).toBe('Down');
 		vi.mocked(get).mockResolvedValueOnce({ records: [entry('saved')] } as never);
 		await recommendations.set(document, true);
 		expect(recommendations.has(document)).toBe(true);
@@ -267,7 +286,7 @@ describe.each([
 
 describe('bySubject', () => {
 	it('groups records by the publication they name and leaves out the rest', () => {
-		const found = bySubject(
+		const found = articleGraphBySubject(
 			[
 				listed('a', publication),
 				listed('b', other),
@@ -275,7 +294,8 @@ describe('bySubject', () => {
 				listed('d', 'at://did:plc:writer/site.standard.document/3doc'),
 				listed('e', 42)
 			],
-			state.did!
+			state.did!,
+			'publication'
 		);
 		expect([...found]).toEqual([
 			[
@@ -336,9 +356,10 @@ describe('subscriptions', () => {
 		const saving = subscriptions.set(publication, true);
 		await vi.waitFor(() => expect(createRecord).toHaveBeenCalled());
 		expect(subscriptions.has(publication)).toBe(true);
-		const [collection, record, rkey] = vi.mocked(createRecord).mock.calls[0];
+		const [{ collection, record, rkey }] = vi.mocked(createRecord).mock.calls[0];
 		expect(collection).toBe('site.standard.graph.subscription');
-		expect(Object.keys(record).sort()).toEqual(['createdAt', 'publication']);
+		expect(Object.keys(record).sort()).toEqual(['$type', 'createdAt', 'publication']);
+		expect(record.$type).toBe(collection);
 		expect(record.publication).toBe(publication);
 		expect(new Date(record.createdAt as string).toISOString()).toBe(record.createdAt);
 		// The server chooses the key, as for atmo.blog's.

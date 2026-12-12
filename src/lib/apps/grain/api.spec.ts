@@ -16,6 +16,17 @@ const item = (gallery: string, photo: string, position: number) => ({
 	}
 });
 
+test('malformed or foreign gallery subjects cannot reach the action adapter', () => {
+	for (const uri of [
+		at('social.grain.gallery', '..'),
+		at('social.grain.gallery', 'valid').replace(did, 'did:plc:other')
+	]) {
+		const entry = item('valid', 'a', 0);
+		entry.value.gallery = uri;
+		expect(joinGalleries(did, [{ uri, value: {} }], [entry], [photo('a', 'cid-a')])).toEqual([]);
+	}
+});
+
 test('galleries come newest first with their photos in position order', () => {
 	const galleries = joinGalleries(
 		did,

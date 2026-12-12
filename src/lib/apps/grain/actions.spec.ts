@@ -3,7 +3,7 @@ import { setHandler, settleAuth } from '#lib/api.js';
 import { accountChanged } from '#lib/state/account-change.js';
 import { parsePrefs } from '#lib/state/prefs.js';
 import { patchProfile, clearShadows } from '#lib/state/shadow.svelte.js';
-import { galleryActions, validComment, visibleComment } from './actions.svelte.js';
+import { galleryActions, validComment } from './actions.svelte.js';
 
 const session = vi.hoisted(() => ({
 	did: '' as string | null,
@@ -76,15 +76,16 @@ it('batches visible cards by 25 through the Grain proxy and shares one optimisti
 		collection: 'social.grain.favorite',
 		record: { $type: 'social.grain.favorite', subject: uri, createdAt: expect.any(String) }
 	});
-	write.resolve(json({ uri: favorite }));
+	const saved = `at://${me}/social.grain.favorite/${body(2).rkey}`;
+	write.resolve(json({ uri: saved }));
 	await pending;
-	expect(mine().favorite).toBe(favorite);
+	expect(mine().favorite).toBe(saved);
 });
 
 it('only deletes a matching favorite of this viewer, with a CID guard, and rolls back denial', async () => {
 	handle
 		.mockResolvedValueOnce(summary(favorite))
-		.mockResolvedValueOnce(json({ value: { subject: uri }, cid: 'cid' }))
+		.mockResolvedValueOnce(json({ uri: favorite, value: { subject: uri }, cid: 'cid' }))
 		.mockResolvedValueOnce(denied());
 	expect(await mine().setFavorite(false)).toContain('permissions');
 	expect(body(2)).toEqual({
@@ -95,11 +96,13 @@ it('only deletes a matching favorite of this viewer, with a CID guard, and rolls
 	});
 	expect(mine().likes).toBe(3);
 	expect(mine().favorite).toBe(favorite);
-	handle.mockResolvedValueOnce(json({ value: { subject: uri + 'other' }, cid: 'cid' }));
+	handle.mockResolvedValueOnce(
+		json({ uri: favorite, value: { subject: uri + 'other' }, cid: 'cid' })
+	);
 	await mine().setFavorite(false);
 	expect(handle).toHaveBeenCalledTimes(4);
 	handle
-		.mockResolvedValueOnce(json({ value: { subject: uri }, cid: 'cid' }))
+		.mockResolvedValueOnce(json({ uri: favorite, value: { subject: uri }, cid: 'cid' }))
 		.mockResolvedValueOnce(json({}));
 	await mine().setFavorite(false);
 	expect(mine().favorite).toBeUndefined();
@@ -140,6 +143,20 @@ it('discards late results across account changes and does not write when signed 
 	expect(handle).toHaveBeenCalledOnce();
 });
 
+it('drops queued batches across logout even when the same DID signs back in', async () => {
+	const previous = mine();
+	const queued = previous.load();
+	accountChanged();
+	const next = mine();
+	handle.mockResolvedValueOnce(summary(favorite));
+	await Promise.all([expect(queued).rejects.toThrow('account changed'), next.load()]);
+	expect(handle).toHaveBeenCalledOnce();
+	expect(previous.ready).toBe(false);
+	expect(next.favorite).toBe(favorite);
+	await previous.setFavorite(false);
+	expect(handle).toHaveBeenCalledOnce();
+});
+
 it('checks Grain mutes, Bluesky profiles, live blocks and muted words before showing comments', async () => {
 	const row = {
 		author: { did: other },
@@ -154,21 +171,19 @@ it('checks Grain mutes, Bluesky profiles, live blocks and muted words before sho
 				comments: [
 					row,
 					{ ...row, uri: row.uri + '2', text: 'spoiler' },
-					{ ...row, uri: row.uri + '3', muted: true }
+					{ ...row, uri: row.uri + '3', muted: true },
+					{ ...row, uri: row.uri + '4', privateSpace: 'at:space/test' }
 				]
 			})
 		)
 		.mockResolvedValueOnce(json({ profiles: [{ did: other, handle: 'other.test' }] }));
 	await mine().comments();
 	expect(handle.mock.calls[1][0]).toContain('social.grain.comment.getThread?subject=');
-	expect(mine().rows).toHaveLength(2);
-	expect(
-		mine()
-			.rows.filter(visibleComment)
-			.map((r) => r.text)
-	).toEqual(['hello']);
+	expect(mine().rows.map((r) => r.text)).toEqual(['hello']);
+	session.moderation = { viewerDid: me, prefs: parsePrefs([]).moderation };
+	expect(mine().rows.map((r) => r.text)).toEqual(['hello', 'spoiler']);
 	patchProfile(other, { blocking: 'at://block' });
-	expect(mine().rows.filter(visibleComment)).toEqual([]);
+	expect(mine().rows).toEqual([]);
 });
 
 it('fails closed on unreadable threads and retries failed comments without a second record key', async () => {
@@ -259,6 +274,7 @@ it('revalidates only stale opens, replaces deleted and muted comments, and resta
 	handle.mockResolvedValueOnce(denied());
 	await mine().comments();
 	expect(mine().refreshFailed).toBe(true);
+	expect(mine().rows).toEqual([]);
 	expect(await mine().comment('not posted')).toBe(false);
 	handle
 		.mockResolvedValueOnce(
@@ -288,7 +304,8 @@ it('protects in-flight and unindexed comments, then follows server visibility wi
 	vi.setSystemTime(Date.now() + 31_000);
 	await mine().comments();
 	expect(handle).toHaveBeenCalledTimes(3);
-	write.resolve(json({ uri: row('local', me).uri }));
+	const local = { ...row('local', me), uri: row(body(2).rkey, me).uri };
+	write.resolve(json({ uri: local.uri }));
 	await posting;
 	handle.mockResolvedValueOnce(json({ comments: [], totalCount: 0 }));
 	await mine().comments();
@@ -296,7 +313,7 @@ it('protects in-flight and unindexed comments, then follows server visibility wi
 	expect(mine().count).toBe(1);
 	vi.setSystemTime(Date.now() + 31_000);
 	handle
-		.mockResolvedValueOnce(json({ comments: [row('local', me)], totalCount: 1 }))
+		.mockResolvedValueOnce(json({ comments: [local], totalCount: 1 }))
 		.mockResolvedValueOnce(profiles());
 	await mine().comments();
 	expect(texts()).toEqual(['local']);

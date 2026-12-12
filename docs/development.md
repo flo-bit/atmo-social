@@ -57,6 +57,9 @@ are saved on this device and applied before first paint.
 ## Structure
 
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling
+- `src/lib/apps/viewer-records.ts` — sign-in-bound PDS transport for Kit’s article graphs,
+  Grain actions, review likes and Tangled stars. The app drops adapters on account change and
+  checks the active login again after the auth wait, immediately before dispatch.
 - `src/lib/device.ts` — app-owned IndexedDB connections and device cleanup; excludes OAuth storage
 - `src/lib/reset.ts` — reset coordination with the optional live editor and a final reload
 - `src/lib/state/` — session and preferences, cached lists and queries, optimistic

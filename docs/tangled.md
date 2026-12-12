@@ -10,7 +10,8 @@ Git hosting on the Atmosphere, from [Tangled](https://tangled.org). The app is
   are.
 - **Stars** (`write.ts`): signed in, a repository card has a Star button. It writes an
   `org.tangled.feed.star` record with the app's own sign-in, which `transition:generic` covers,
-  and deletes it again. The writer a card is given belongs to the account signed in at the
+  and deletes it again. Kit’s `createStarWriter` verifies the star and repository DID on the
+  PDS before deleting with `swapRecord`. The writer belongs to the account signed in at the
   time: it writes nothing else, takes back only that account's stars, and refuses once another
   account is signed in. Signed out there is no button, and the count stands with the others.
 - **Profile** (`TangledProfile.svelte`, `api.ts`): offered for accounts with repositories

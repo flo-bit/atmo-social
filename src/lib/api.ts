@@ -116,7 +116,15 @@ const failure = (res: {
 		res.status === 429 ? (parseRetryAfter(res.headers) ?? 30_000) : undefined
 	);
 
-type Options = { signal?: AbortSignal; proxy?: `${string}#${string}` };
+type Options = { signal?: AbortSignal; proxy?: `${string}#${string}`; current?: () => boolean };
+
+// A viewer-bound operation may have queued behind login restoration. Check its
+// sign-in immediately before selecting the client, even on a same-DID return.
+function dispatch(nsid: string, options: Options) {
+	if (options.current && !options.current())
+		throw new ApiError('AccountChanged', 'The account changed', 409);
+	return pick(nsid, options.proxy) as Client<any, any>;
+}
 
 export async function get<K extends keyof XRPCQueries & string>(
 	nsid: K,
@@ -127,7 +135,7 @@ export async function get<K extends keyof XRPCQueries & string>(
 	const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
 	await authPending;
 	const started = epoch;
-	const client = pick(nsid, options.proxy) as Client<any, any>;
+	const client = dispatch(nsid, options);
 	const res = await client.get(nsid, { params: clean, signal: options.signal });
 	// Never hand one account's data to screens and caches that now belong to another.
 	sameAccount(started);
@@ -142,7 +150,7 @@ export async function post<K extends keyof XRPCProcedures & string>(
 ): Promise<ProcedureOutput<K>> {
 	await authPending;
 	const started = epoch;
-	const client = pick(nsid, options.proxy) as Client<any, any>;
+	const client = dispatch(nsid, options);
 	const res = await client.post(nsid, {
 		input,
 		params: options.params,

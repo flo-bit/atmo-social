@@ -6,7 +6,7 @@
 	import { compact } from '#lib/util/format.js';
 	import { filled } from '#lib/util/icons.js';
 	import { profileHref } from '#lib/util/uri.js';
-	import { galleryActions, validComment, visibleComment } from './actions.svelte.js';
+	import { galleryActions, validComment } from './actions.svelte.js';
 	import type { GrainGallery } from './api.js';
 
 	let { gallery }: { gallery: GrainGallery } = $props();
@@ -101,7 +101,7 @@
 {#if actions && actions === dialog}
 	<Modal bind:open title="Gallery comments" dismissible={!actions.posting}>
 		<div data-no-nav class="grid gap-3">
-			{#each actions.refreshFailed ? [] : actions.rows.filter(visibleComment) as row (row.uri)}
+			{#each actions.rows as row (row.uri)}
 				<div class="min-w-0 text-sm wrap-anywhere">
 					<a class="font-medium hover:underline" href={profileHref(row.author)}>
 						@{row.author.handle}
