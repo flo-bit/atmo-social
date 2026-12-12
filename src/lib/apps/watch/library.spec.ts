@@ -183,6 +183,114 @@ it('does not convert tagged ratings or delete notes, even among duplicates', asy
 	await expect(lib.change(snapshot, media, { selected: false })).rejects.toThrow(WatchConflict);
 	expect(api.post).not.toHaveBeenCalled();
 });
+function friendReview(extra: Record<string, unknown> = {}) {
+	const author = 'did:plc:friend';
+	const value = {
+		...rating,
+		text: 'Their review',
+		tags: ['private meaning'],
+		containsSpoilers: true,
+		isRevisit: true,
+		customKey: 'never',
+		releaseDate: '2000-01-01T00:00:00.000Z',
+		posterUrl: 'https://image.tmdb.org/t/p/w500/title.jpg',
+		...extra
+	};
+	return reviewForCard({ uri: `at://${author}/${REVIEW}/3ldmti2ii3k2s`, did: author, value })!
+		.media;
+}
+it('requires explicit current confirmation and copies only visible work fields on first watchlisting', async () => {
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	const card = friendReview();
+	const state = view(snapshot, did, card);
+	expect(state.artwork).toBe('https://image.tmdb.org/t/p/w500/title.jpg');
+	expect(state.year).toBe('2000');
+	await expect(lib.change(snapshot, card, { selected: true })).rejects.toThrow(WatchConflict);
+	await expect(
+		lib.change(snapshot, friendReview({ genres: ['Other'] }), {
+			selected: true,
+			confirmation: state.confirmation
+		})
+	).rejects.toThrow(WatchConflict);
+	expect(api.post).not.toHaveBeenCalled();
+	await lib.change(snapshot, card, { selected: true, confirmation: state.confirmation });
+	expect(records[1].value).toEqual({
+		$type: ITEM,
+		...fields,
+		listUri: records[0].uri,
+		listType: 'tv_show_watchlist',
+		addedAt: expect.any(String),
+		releaseDate: '2000-01-01T00:00:00.000Z',
+		posterUrl: state.artwork
+	});
+});
+it('writes my own review, omits unavailable genres and hidden artwork, and never replaces written text', async () => {
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	const card = { ...friendReview({ genres: undefined }), poster: null };
+	const state = view(snapshot, did, card);
+	expect(state.artwork).toBeUndefined();
+	const next = await lib.change(snapshot, card, {
+		rating: 3,
+		text: ' My words ',
+		spoilers: true,
+		confirmation: state.confirmation
+	});
+	const review = records[0].value;
+	expect(review).toMatchObject({
+		text: 'My words',
+		containsSpoilers: true,
+		rating: 3,
+		isRevisit: false,
+		tags: [],
+		title: fields.title
+	});
+	expect(review.createdAt).not.toBe(date);
+	for (const field of ['genres', 'posterUrl', 'poster', 'customKey'])
+		expect(review).not.toHaveProperty(field);
+	await expect(lib.change(next, card, { rating: 5, text: 'Replacement' })).rejects.toThrow(
+		WatchConflict
+	);
+	expect(api.post).toHaveBeenCalledTimes(1);
+});
+it('rejects unsafe first-time metadata and never requests arbitrary images', async () => {
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	for (const bad of [
+		{ genres: [''] },
+		{ title: 'Broken\u202etitle' },
+		{ releaseDate: '2026-02-31T12:00:00.000Z' }
+	])
+		expect(() => view(snapshot, did, friendReview(bad))).toThrow(WatchConflict);
+	const card = friendReview({ posterUrl: 'https://elsewhere.test/other.jpg' });
+	expect(view(snapshot, did, card).artwork).toBeUndefined();
+	expect(api.post).not.toHaveBeenCalled();
+});
+it('never dispatches the batch if a poster upload completes under a new login', async () => {
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	const card = friendReview({
+		poster: { $type: 'blob', ref: { $link: cid() }, mimeType: 'image/jpeg', size: 10 }
+	});
+	const state = view(snapshot, did, card);
+	expect(state.blobImage).toBe(true);
+	const pending = Promise.withResolvers<unknown>();
+	api.post.mockReturnValueOnce(pending.promise);
+	const writing = lib.change(snapshot, card, {
+		rating: 3,
+		confirmation: state.confirmation,
+		poster: new Blob(['poster'], { type: 'image/jpeg' })
+	});
+	expect(api.post.mock.calls[0][0]).toBe('com.atproto.repo.uploadBlob');
+	accountChanged();
+	libraryFor(did);
+	pending.resolve({
+		blob: { $type: 'blob', mimeType: 'image/jpeg', size: 6, ref: { $link: cid(1) } }
+	});
+	await expect(writing).rejects.toThrow();
+	expect(api.post).toHaveBeenCalledTimes(1);
+});
 it('rejects missing metadata before creating even a list', async () => {
 	const lib = libraryFor(did);
 	const snapshot = await lib.load();

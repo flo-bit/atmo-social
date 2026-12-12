@@ -285,6 +285,8 @@ async function open({
 		libraryReads: 0,
 		catalogRequests: [],
 		ownedTitle: 'A Film',
+		reviewPoster: false,
+		uploads: [],
 		watchHead: `bafyrei${'a'.repeat(52)}`,
 		failNext: null,
 		gallery: { uri: GRAIN_URI, favCount: 2, commentCount: 0 },
@@ -310,7 +312,12 @@ async function open({
 
 		if (url.hostname === 'cdn.bsky.app') {
 			state.images.push(decodeURIComponent(url.pathname));
-			return route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
+			return route.fulfill({
+				status: 200,
+				headers: { 'access-control-allow-origin': '*' },
+				contentType: 'image/gif',
+				body: GIF
+			});
 		}
 		if (url.hostname === 'plc.directory') {
 			const did = decodeURIComponent(url.pathname.slice(1));
@@ -420,6 +427,10 @@ async function open({
 					creativeWorkType: 'movie',
 					title: 'A Film',
 					genres: ['Drama'],
+					...(state.reviewPoster && {
+						poster: blob(PHOTO_1),
+						posterUrl: 'https://image.tmdb.org/t/p/original/not-shown.jpg'
+					}),
 					identifiers: { tmdbId: '123' },
 					text: 'The big twist',
 					containsSpoilers: true,
@@ -513,7 +524,16 @@ async function open({
 			state.libraryReads++;
 			return json(route, { cid: state.watchHead, rev: '3ldmti2ii3k2s' });
 		}
+		if (nsid === 'com.atproto.repo.uploadBlob') {
+			const size = route.request().postDataBuffer().length;
+			state.uploads.push({ size, host: url.hostname });
+			return json(route, { blob: { ...blob(PHOTO_2), size } });
+		}
 		if (nsid === 'com.atproto.repo.applyWrites') {
+			if (state.failNext === nsid) {
+				state.failNext = null;
+				return json(route, { error: 'InvalidSwap' }, 400);
+			}
 			const input = route.request().postDataJSON();
 			if (input.repo !== alice.did || input.swapCommit !== state.watchHead)
 				return json(route, { error: 'InvalidSwap' }, 400);
@@ -1178,6 +1198,9 @@ for (const width of [1200, 375]) {
 			const rect = await dialog.boundingBox();
 			assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
 			await first.press('Space');
+			assert.equal(state.writes.length, 0);
+			assert.equal(await first.evaluate((el) => el === document.activeElement), true);
+			await dialog.getByRole('button', { name: 'Save rating' }).click();
 			await dialog.getByRole('button', { name: 'Clear latest rating', disabled: false }).waitFor();
 			assert.equal(state.writes.at(-1).writes[0].value.rating, 1);
 			assert.deepEqual(state.writes.at(-1).writes[0].value.genres, ['Comedy']);
@@ -1203,6 +1226,72 @@ for (const width of [1200, 375]) {
 		}
 	});
 }
+
+test('a first review confirms public details, saves only my text and uploads the displayed poster', async () => {
+	const { browser, page, state, errors } = await open({ skeleton: [{ record: reviewUri }] });
+	try {
+		state.ownedTitle = null;
+		state.reviewPoster = true;
+		await page.goto(`${base}/`);
+		await page.getByRole('button', { name: 'Rate or add A Film to watchlist' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Rate or add A Film to watchlist' });
+		await dialog.getByText('Drama').waitFor({ timeout: 10000 });
+		await dialog.getByRole('img', { name: 'Poster for A Film' }).waitFor();
+		assert.equal(
+			await dialog.getByRole('link', { name: 'TMDB 123' }).getAttribute('href'),
+			'https://www.themoviedb.org/movie/123'
+		);
+		await dialog.getByRole('radio').first().press('Space');
+		await dialog.getByRole('textbox', { name: 'Your review' }).fill('My own take');
+		assert.deepEqual(state.writes, []);
+		assert.deepEqual(state.uploads, []);
+		await dialog.getByRole('button', { name: 'Save review' }).click();
+		await dialog.getByRole('button', { name: 'Clear latest rating' }).waitFor({ timeout: 10000 });
+		assert.equal(state.uploads.length, 1);
+		assert.equal(state.writes.length, 1);
+		const review = state.writes[0].writes[0].value;
+		assert.equal(review.text, 'My own take');
+		assert.equal(review.containsSpoilers, false);
+		assert.equal(review.rating, 1);
+		assert.equal(review.poster.ref.$link, PHOTO_2);
+		assert.equal(review.posterUrl, undefined);
+		assert.deepEqual(state.catalogRequests, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('a rejected first review keeps the draft on reload and never retries the batch', async () => {
+	const { browser, page, state, errors } = await open({ skeleton: [{ record: reviewUri }] });
+	try {
+		state.ownedTitle = null;
+		state.failNext = 'com.atproto.repo.applyWrites';
+		await page.goto(`${base}/`);
+		await page.getByRole('button', { name: 'Rate or add A Film to watchlist' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Rate or add A Film to watchlist' });
+		await dialog.getByRole('radio').first().press('Space');
+		const draft = dialog.getByRole('textbox', { name: 'Your review' });
+		await draft.fill('Still here');
+		const spoiler = dialog.getByRole('checkbox', { name: 'Contains spoilers' });
+		await spoiler.check();
+		await dialog.getByRole('button', { name: 'Save review' }).click();
+		await dialog.getByText('Change not confirmed. Reload to check.').waitFor({ timeout: 10000 });
+		await dialog.getByRole('button', { name: 'Reload' }).click();
+		assert.equal(await draft.inputValue(), 'Still here');
+		assert.ok(await spoiler.isChecked());
+		assert.deepEqual(state.writes, []);
+		await dialog.getByRole('button', { name: 'Add to watchlist' }).click();
+		await dialog.getByRole('button', { name: 'Remove from watchlist' }).waitFor({ timeout: 10000 });
+		assert.equal(state.writes.length, 1);
+		assert.equal(state.writes[0].writes[1].value.title, 'A Film');
+		assert.equal(state.writes[0].writes[1].value.text, undefined);
+		assert.deepEqual(state.catalogRequests, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
 
 test('a different owned title blocks edits and links to Watch', async () => {
 	const { browser, page, state, errors } = await open({ skeleton: [{ record: reviewUri }] });

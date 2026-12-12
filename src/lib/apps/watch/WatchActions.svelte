@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Popover } from '@atmo-dev/kit';
+	import { Button, Icon, Popover, Textarea } from '@atmo-dev/kit';
 	import { RatingInput } from '@atmo-dev/kit/watch';
 	import { toMediaRouteKind } from '@atmo-dev/kit/watch-data';
 	import { Star, Bookmark } from '@sketchyicons/svelte';
@@ -19,7 +19,13 @@
 	let snapshot = $state.raw<Awaited<ReturnType<typeof library.load>>>();
 	let rating = $state(0);
 	let selected = $state(false);
+	let draft = $state('');
+	let spoilers = $state(false);
+	let preview = $state<HTMLImageElement>();
+	let imageReady = $state(false);
+	let imageFailed = $state(false);
 	let target = $state.raw<ReturnType<typeof view>>();
+	let waiting = $derived(!!target?.artwork && !imageReady && !imageFailed);
 	const watchUrl = `https://atmo.watch/${toMediaRouteKind(media.creativeWorkType)}/${media.tmdbId}`;
 	let busy = $state(false);
 	let message = $state('');
@@ -27,30 +33,61 @@
 	let panel = $state<HTMLDivElement>();
 	const label = $derived(`Rate or add ${media.title} to watchlist`);
 
+	// Re-encode the exact displayed CDN thumbnail only after Save/Add. No
+	// second fetch, original metadata, arbitrary URL or foreign blob reference.
+	async function posterBlob(image: HTMLImageElement) {
+		const { naturalWidth: width, naturalHeight: height } = image;
+		if (!width || !height || width > 2048 || height > 2048)
+			throw new WatchConflict('Poster is too large.');
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		canvas.getContext('2d')!.drawImage(image, 0, 0);
+		const blob = await new Promise<Blob | null>((resolve) =>
+			canvas.toBlob(resolve, 'image/jpeg', 0.9)
+		);
+		if (!blob || blob.size > 2000000) throw new WatchConflict('Could not prepare the poster.');
+		return blob;
+	}
+
 	async function update(change?: Change) {
-		if (disposed || busy) return;
+		if (disposed || busy || (change && waiting)) return;
 		busy = true;
 		message = '';
 		const previous = snapshot;
 		if (!change) {
 			snapshot = undefined;
 			target = undefined;
+			imageReady = imageFailed = false;
 		}
 		try {
+			if (change && target?.confirmation) {
+				change.confirmation = target.confirmation;
+				change.omitArtwork = imageFailed;
+				if (target.blobImage && !imageFailed) {
+					if (!preview || preview.currentSrc !== target.artwork)
+						throw new WatchConflict('Check the poster before saving.');
+					change.poster = await posterBlob(preview);
+					if (disposed || !open) return;
+				}
+			}
 			const next =
 				change && previous ? await library.change(previous, media, change) : await library.load();
 			if (disposed) return;
 			// Removing the last owned entry can leave no verifiable target.
 			snapshot = undefined;
 			target = view(next, did, media);
-			rating = target.rating;
+			if (!change || 'rating' in change) rating = target.rating;
+			if (change && 'rating' in change && change.text?.trim()) {
+				draft = '';
+				spoilers = false;
+			}
 			selected = target.selected;
 			snapshot = next;
 			if (change && 'rating' in change && !change.rating && rating)
 				message = 'Cleared. Showing your previous rating.';
 		} catch (error) {
 			if (error instanceof WatchConflict) {
-				if (change && snapshot && target) rating = target.rating;
 				message = change && !snapshot ? 'Saved. No other entry in your library.' : error.message;
 			} else {
 				snapshot = undefined;
@@ -96,17 +133,45 @@
 		</button>
 	{/snippet}
 	<div bind:this={panel}>
+		{#if target?.artwork && !imageFailed}
+			<img
+				bind:this={preview}
+				class="float-right ml-2 h-20 w-14 rounded object-contain"
+				src={target.artwork}
+				crossorigin={target.blobImage ? 'anonymous' : undefined}
+				referrerpolicy="no-referrer"
+				alt={`Poster for ${target.title}`}
+				onload={() => (imageReady = true)}
+				onerror={() => (imageFailed = true)}
+			/>
+		{/if}
 		<p class="font-semibold break-words">
 			{target?.title ?? media.title}{target?.year ? ` (${target.year})` : ''}
 		</p>
 		<p class="text-xs muted">
-			{media.creativeWorkType === 'movie' ? 'Film' : 'TV show'} · TMDB {media.tmdbId}
+			{media.creativeWorkType === 'movie' ? 'Film' : 'TV show'} ·
+			<a
+				href={`https://www.themoviedb.org/${toMediaRouteKind(media.creativeWorkType)}/${media.tmdbId}`}
+				class="underline"
+				target="_blank"
+				rel="noreferrer"
+			>
+				TMDB {media.tmdbId}
+			</a>
 		</p>
-		<p class="mb-2 text-xs muted">Ratings and watchlists are public.</p>
-		{#if snapshot}
+		{#if target?.confirmation && target.genres?.length}<p class="text-xs break-words muted">
+				{target.genres.join(' · ')}
+			</p>{/if}
+		{#if imageFailed}<p class="text-xs muted">Poster unavailable. Saving without it.</p>{/if}
+		<p class="clear-both mb-2 pt-1 text-xs muted">
+			{target?.confirmation
+				? 'Save these title details publicly with your review or watchlist entry.'
+				: 'Ratings, reviews and watchlists are public.'}
+		</p>
+		{#if snapshot && target}
 			<div class="flex items-center justify-between">
-				<RatingInput bind:value={rating} {busy} onchange={(rating) => update({ rating })} />
-				{#if rating}
+				<RatingInput bind:value={rating} {busy} />
+				{#if target.rating}
 					<Button
 						size="sm"
 						variant="ghost"
@@ -118,11 +183,41 @@
 					</Button>
 				{/if}
 			</div>
+			{#if !target.written || draft}
+				<Textarea
+					class="mt-2"
+					rows={2}
+					placeholder="Write a review (optional)"
+					aria-label="Your review"
+					bind:value={draft}
+					disabled={busy}
+					readonly={target.written}
+				/>
+				{#if target.written}<p class="text-xs muted">
+						Your library already has a review. This draft won’t replace it.
+					</p>
+				{:else if draft.trim()}<label class="mt-1 flex items-center gap-2 text-xs">
+						<input type="checkbox" bind:checked={spoilers} disabled={busy} />Contains spoilers
+					</label>{/if}
+			{/if}
 			<Button
-				class="mt-3 w-full"
+				class="mt-2 w-full"
+				aria-label={`${draft.trim() ? 'Save review' : 'Save rating'} for ${target.title}`}
+				disabled={busy ||
+					waiting ||
+					!rating ||
+					(target.written && !!draft.trim()) ||
+					(rating === target.rating && !draft.trim())}
+				onclick={() => update({ rating, text: draft, spoilers })}
+			>
+				{draft.trim() ? 'Save review' : 'Save rating'}
+			</Button>
+			<Button
+				class="mt-2 w-full"
 				variant="secondary"
+				aria-label={`${selected ? 'Remove from watchlist' : 'Add to watchlist'}: ${target.title}`}
 				aria-pressed={selected}
-				aria-disabled={busy}
+				aria-disabled={busy || waiting}
 				onclick={() => update({ selected: !selected })}
 			>
 				<Icon img={Bookmark} size={16} aria-hidden="true" />

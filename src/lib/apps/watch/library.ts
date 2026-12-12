@@ -20,13 +20,15 @@ import {
 } from '@atmo-dev/kit/watch-data';
 import { get, post, requestAccount, waitForAuth } from '#lib/api.js';
 import { onAccountChange } from '#lib/state/account-change.js';
-import { actionable, valid, type Title, type Values } from './records.js';
+import { actionable, proposal, safePoster, valid, type Title, type Values } from './records.js';
 
 type Collection = keyof Values;
 type Value = Values[Collection];
 type Entry = WatchRecord<Value>;
 type Snapshot = { commit: string; records: Map<string, Entry> };
-export type Change = { rating: number } | { selected: boolean };
+export type Change = (
+	{ rating: number; text?: string; spoilers?: boolean } | { selected: boolean }
+) & { confirmation?: string; poster?: Blob; omitArtwork?: boolean };
 export class WatchConflict extends Error {}
 
 function check(ok: unknown): asserts ok {
@@ -71,10 +73,20 @@ function context(snapshot: Snapshot, did: string, media: Title) {
 	};
 }
 
-// The card is a hint, never a metadata source. Resolve the actual destination
-// from the same complete, commit-bound viewer snapshot used to plan the write.
+// Never mix reviewer metadata into existing library entries. Only a genuinely
+// new work can use the proposal, confirmed against this panel and snapshot.
 function destination(input: ReturnType<typeof context>, media: Title) {
 	const records = [...input.reviews, ...input.items].map(({ value }) => value);
+	if (!records.length) {
+		const details = proposal(media);
+		if (!details) throw new WatchConflict('This review is missing reliable title details.');
+		return {
+			...details,
+			confirmation: JSON.stringify([media.actionKey, details]),
+			poster: undefined,
+			posterUrl: details.blobImage ? undefined : details.artwork
+		};
+	}
 	const title = records.find((value) => value.title?.trim())?.title?.trim();
 	if (!title) throw new WatchConflict('This title is not verified in your library.');
 	const normalize = (text: string) => text.trim().normalize('NFC').toLowerCase();
@@ -96,7 +108,19 @@ function destination(input: ReturnType<typeof context>, media: Title) {
 	const genres = records.find(
 		(value) => value.genres?.length && value.genres.every((genre) => genre.trim())
 	)?.genres;
-	return { title, genres, releaseDate, year };
+	const poster = records.find((value) => value.poster)?.poster;
+	const posterUrl = safePoster(records.find((value) => safePoster(value.posterUrl))?.posterUrl);
+	return {
+		title,
+		genres,
+		releaseDate,
+		year,
+		poster,
+		posterUrl,
+		confirmation: undefined,
+		artwork: undefined,
+		blobImage: false
+	};
 }
 
 function checkWatchlist(input: ReturnType<typeof context>) {
@@ -116,7 +140,7 @@ function checkWatchlist(input: ReturnType<typeof context>) {
 
 export function view(snapshot: Snapshot, did: string, media: Title) {
 	const input = context(snapshot, did, media);
-	const { title, year } = destination(input, media);
+	const { title, year, genres, confirmation, artwork, blobImage } = destination(input, media);
 	const latest = input.reviews
 		.filter((r) => r.value.rating > 0)
 		.sort(
@@ -126,6 +150,11 @@ export function view(snapshot: Snapshot, did: string, media: Title) {
 	return {
 		title,
 		year,
+		genres,
+		confirmation,
+		artwork,
+		blobImage,
+		written: input.reviews.some(({ value }) => value.text?.trim()),
 		rating: latest?.value.rating ?? 0,
 		selected: planWatchlist({ ...input, selected: true }).kind === 'none'
 	};
@@ -134,9 +163,28 @@ export function view(snapshot: Snapshot, did: string, media: Title) {
 type Mutation = { uri: string; value?: Value; previous?: Entry };
 function mutations(snapshot: Snapshot, did: string, media: Title, change: Change) {
 	const input = context(snapshot, did, media);
-	const owned = destination(input, media);
+	const details = destination(input, media);
+	if (
+		details.confirmation !== change.confirmation ||
+		(details.confirmation && ('rating' in change ? !change.rating : !change.selected))
+	)
+		throw new WatchConflict('Confirm the title details before saving.');
+	if (details.blobImage && !change.omitArtwork && !change.poster)
+		throw new WatchConflict('Check the poster before saving.');
+	if (
+		change.poster &&
+		(change.omitArtwork ||
+			!details.blobImage ||
+			change.poster.type !== 'image/jpeg' ||
+			!change.poster.size ||
+			change.poster.size > 2000000)
+	)
+		throw new WatchConflict('Could not verify the poster.');
 	const writes: Mutation[] = [];
 	function save(value: Value, previous?: Entry) {
+		// Kit requires genres in LogMetadata; the Lexicon does not. Do not invent them.
+		if (value.$type !== LIST_COLLECTION && !details.genres && !value.genres?.length)
+			delete value.genres;
 		check(valid(value.$type, value));
 		const uri = previous?.uri ?? `at://${did}/${value.$type}/${TID.now()}`;
 		check(previous ? previous.value.$type === value.$type : !snapshot.records.has(uri));
@@ -147,17 +195,22 @@ function mutations(snapshot: Snapshot, did: string, media: Title, change: Change
 		writes.push({ uri: previous.uri, previous });
 	}
 	function prepare(existing?: PopfeedReview | PopfeedListItem) {
-		const title = existing?.title ?? owned.title;
-		const genres = existing?.genres ?? owned.genres;
-		if (!genres || genres.some((genre) => !genre.trim()))
+		const title = existing?.title ?? details.title;
+		const genres = existing?.genres ?? details.genres ?? [];
+		if (genres.some((genre) => !genre.trim()))
 			throw new WatchConflict('Your library is missing title details.');
 		return {
-			media: input.media,
+			media: {
+				...input.media,
+				posterUrl:
+					existing || (details.confirmation && change.omitArtwork) ? undefined : details.posterUrl
+			},
+			poster: existing ? existing.poster : details.poster,
 			metadata: {
 				title,
 				genres,
 				backdrop: null,
-				releaseDate: existing ? undefined : owned.releaseDate
+				releaseDate: existing ? undefined : details.releaseDate
 			},
 			existing
 		};
@@ -203,9 +256,20 @@ function mutations(snapshot: Snapshot, did: string, media: Title, change: Change
 					: 'This entry has extra data. Use the app that created it.'
 			);
 		const existing = plan.target?.value;
+		const text = change.text?.trim();
+		if (text) {
+			if (
+				!change.rating ||
+				!plan.review ||
+				input.reviews.some(({ value }) => value.text?.trim() || value.facets?.length) ||
+				new TextEncoder().encode(text).length > 100000
+			)
+				throw new WatchConflict('Cannot replace an existing review or save this text.');
+			plan.review = { ...plan.review, text, containsSpoilers: change.spoilers === true };
+		}
 		if (plan.review)
 			save(
-				buildReviewRecord({ ...prepare(existing), poster: plan.poster, log: plan.review }),
+				buildReviewRecord({ ...prepare(existing), log: plan.review }),
 				existing?.$type === REVIEW_COLLECTION ? plan.target : undefined
 			);
 		if (plan.watched) {
@@ -215,7 +279,6 @@ function mutations(snapshot: Snapshot, did: string, media: Title, change: Change
 			save(
 				buildListItemRecord({
 					...prepare(existing),
-					poster: plan.poster,
 					listUri,
 					listType,
 					addedAt,
@@ -344,6 +407,32 @@ class Library {
 		this.#busy = true;
 		this.#snapshot = undefined;
 		try {
+			// A CDN preview is re-encoded by the panel. Only attach a fresh blob
+			// returned by this viewer's PDS, never the source author's reference.
+			if (change.poster) {
+				const { blob } = await post(
+					'com.atproto.repo.uploadBlob',
+					change.poster,
+					this.#options(15000)
+				);
+				this.#check();
+				check(
+					blob?.$type === 'blob' &&
+						blob.mimeType === change.poster.type &&
+						blob.size === change.poster.size &&
+						isCid(blob.ref?.$link)
+				);
+				for (const { value } of changes)
+					if (value && value.$type !== LIST_COLLECTION) {
+						value.poster = {
+							$type: 'blob',
+							mimeType: blob.mimeType,
+							size: blob.size,
+							ref: { $link: blob.ref.$link }
+						};
+						check(valid(value.$type, value));
+					}
+			}
 			const { commit, results } = await post(
 				APPLY,
 				{ repo: this.did, swapCommit: snapshot.commit, writes },

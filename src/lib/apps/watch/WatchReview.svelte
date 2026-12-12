@@ -14,7 +14,7 @@
 	});
 </script>
 
-{#key JSON.stringify( [session.generation, session.did, review.uri, review.media.creativeWorkType, review.media.tmdbId, review.media.title, review.media.year] )}
+{#key JSON.stringify([session.generation, session.did, review.uri, review.media])}
 	<ReviewCard
 		{links}
 		{...props}

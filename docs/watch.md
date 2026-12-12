@@ -93,20 +93,31 @@ says "Network error".
     Other clients' changes require a reload; concurrent writes from other sessions can still
     race. Public counts follow index ingestion and can lag.
 - **Ratings and watchlists** (`WatchActions.svelte`, `library.ts`): signed-in review cards
-  offer half-star ratings and watchlist membership under the poster. Both are **public**.
+  offer half-star ratings, an optional original review with spoiler flag and watchlist
+  membership under the poster. All are **public**. Selecting stars does not save.
   Rating also logs the watch. Clear removes the latest rating, not the watch or review text;
   an older rating can become current. The reader's own favourites still link to atmo.watch.
   - Opening the controls first checks a canonical film/show ID (1–9 digits, no leading
-    zeros or episode/season IDs). Only matching owned titles allow changes. Missing or
-    conflicting titles or years (including translations) block edits and link to Watch.
+    zeros or episode/season IDs). Existing records must match the title. Missing or
+    conflicting owned titles or years (including translations) block edits and link to Watch.
     Changing the review target or login remounts the controls. No catalog request or new scope.
   - The browser then reads the viewer's full lists, items and reviews from their PDS.
     Reads are shared per login and repository commit. The whole scan has 30 seconds; each
     collection gets at most 100 pages of 100. Incomplete pagination, incompatible records or
     a changing commit stop the action. A failed scan cancels sibling reads.
   - `records.ts` checks Popfeed fields without stripping extensions. Existing records keep
-    their own metadata. New entries use owned title details only. Custom, ordered,
-    multiple or duplicate watchlist destinations and enriched removals are refused.
+    their own metadata and review text. Custom, ordered, multiple or duplicate watchlist
+    destinations and enriched removals are refused.
+  - For a first entry only, the panel proposes the moderated review’s title, kind, TMDB ID and
+    link, optional release year, genres and displayed poster. This is another person's data,
+    **not** an independent title lookup. Only Save or Add confirms those details. No review
+    body, flags, viewing dates, tags or other identifiers are borrowed. Missing genres are
+    omitted. A safe displayed TMDB URL can be reused. For a blob poster, the displayed CDN
+    thumbnail is drawn to a bounded canvas after confirmation and uploaded as a fresh JPEG
+    (≤2 MB) to the viewer's PDS; no other artwork is fetched or foreign blob ref reused.
+    An unavailable preview is omitted. An upload can remain unreferenced if the subsequent
+    commit fails. Drafts survive failed saves and library reload in the same mounted panel,
+    not navigation, account changes or a browser reload.
   - Kit's `planRating`, `planWatchlist` and record builders decide what to change. List creation,
     replacements and cleanup go into **one** `com.atproto.repo.applyWrites` transaction, not
     separate writes. `swapCommit` guards the whole snapshot including membership, absence and

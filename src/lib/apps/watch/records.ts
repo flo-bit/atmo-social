@@ -1,10 +1,13 @@
 import * as v from '@atcute/lexicons/validations';
+import { isCanonicalResourceUri, isCid } from '@atcute/lexicons/syntax';
 
 import {
 	LIST_COLLECTION,
 	LIST_ITEM_COLLECTION,
 	REVIEW_COLLECTION,
 	mediaKey,
+	posterBlobUrl,
+	posterUrl,
 	reviewFromRecord,
 	type ReviewRecordInput,
 	type MediaSummary,
@@ -188,7 +191,42 @@ export function valid<K extends keyof Values>(collection: K, value: unknown): va
 	});
 }
 
-export type Title = MediaSummary & { actionKey?: string };
+export type Title = MediaSummary & {
+	actionKey?: string;
+	source?: {
+		title: string;
+		genres?: string[];
+		releaseDate?: string;
+		artwork?: string;
+		blobImage?: boolean;
+	};
+};
+
+export function safePoster(url?: string) {
+	return url &&
+		/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d{2,4})\/[\w-]{1,128}\.(?:jpg|jpeg|png|webp)$/.test(
+			url
+		)
+		? url
+		: undefined;
+}
+
+// Only the exact poster Kit renders on the moderated card is eligible. A covered
+// card loses media.poster, so even a previously parsed URL cannot restore it.
+export function proposal(media: Title) {
+	const source = media.source;
+	if (!source || source.title !== media.title) return;
+	const displayed = posterUrl(media.poster, 'w342');
+	const artwork = source.artwork && displayed === source.artwork ? displayed : undefined;
+	return {
+		title: source.title,
+		genres: source.genres,
+		releaseDate: source.releaseDate,
+		year: source.releaseDate?.slice(0, 4),
+		artwork,
+		blobImage: !!artwork && !!source.blobImage
+	};
+}
 
 export function actionable(media: Title) {
 	return (
@@ -201,7 +239,7 @@ export function actionable(media: Title) {
 }
 
 // Kit can display loose historical IDs, but only canonical full-title records can open actions.
-// This key is not a source of write metadata; check the viewer's library first.
+// Keep a separate allowlist for a first-time proposal, never a copy of the review.
 export function reviewForCard(input: ReviewRecordInput) {
 	const card = reviewFromRecord(input);
 	const value = input.value as Partial<PopfeedReview> | null;
@@ -219,5 +257,37 @@ export function reviewForCard(input: ReviewRecordInput) {
 		!value.title.trim()
 	)
 		return card;
-	return { ...card, media: { ...card.media, actionKey: mediaKey(card.media) } };
+	const media: Title = { ...card.media, actionKey: mediaKey(card.media) };
+	const prefix = `at://${input.did}/${REVIEW_COLLECTION}/`;
+	if (
+		isCanonicalResourceUri(input.uri) &&
+		input.uri.startsWith(prefix) &&
+		value.title === value.title.trim() &&
+		!/[\p{Cc}\p{Cf}]/u.test(value.title) &&
+		(value.genres === undefined ||
+			(v.is(tags, value.genres) &&
+				value.genres.length <= 32 &&
+				value.genres.every((genre) => genre.trim() && !/[\p{Cc}\p{Cf}]/u.test(genre)))) &&
+		(value.releaseDate === undefined ||
+			(v.is(v.datetimeString(), value.releaseDate) &&
+				Number.isFinite(Date.parse(value.releaseDate)) &&
+				new Date(`${value.releaseDate.slice(0, 10)}T00:00:00Z`)
+					.toISOString()
+					.startsWith(value.releaseDate.slice(0, 10))))
+	) {
+		const image = posterUrl(media.poster, 'w342');
+		const blobImage =
+			!!image &&
+			image === posterBlobUrl(input.did, value.poster) &&
+			image.startsWith('https://cdn.bsky.app/img/feed_thumbnail/plain/') &&
+			isCid(image.split('/').at(-1)?.split('@')[0] ?? '');
+		media.source = {
+			title: value.title,
+			genres: value.genres?.slice(),
+			releaseDate: value.releaseDate,
+			artwork: blobImage ? image : safePoster(image),
+			blobImage
+		};
+	}
+	return { ...card, media };
 }
