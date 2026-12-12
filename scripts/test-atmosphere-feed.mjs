@@ -283,6 +283,8 @@ async function open({
 		images: [],
 		writes: [],
 		libraryReads: 0,
+		catalogRequests: [],
+		ownedTitle: 'A Film',
 		watchHead: `bafyrei${'a'.repeat(52)}`,
 		failNext: null,
 		gallery: { uri: GRAIN_URI, favCount: 2, commentCount: 0 },
@@ -503,6 +505,10 @@ async function open({
 			}
 			return json(route, { error: 'RecordNotFound' }, 400);
 		}
+		if (nsid === 'watch.atmo.catalog.getTitle') {
+			state.catalogRequests.push(url.href);
+			return json(route, {}, 404);
+		}
 		if (nsid === 'com.atproto.sync.getLatestCommit') {
 			state.libraryReads++;
 			return json(route, { cid: state.watchHead, rev: '3ldmti2ii3k2s' });
@@ -525,6 +531,26 @@ async function open({
 		if (nsid === 'com.atproto.repo.listRecords') {
 			const who = find(url.searchParams.get('repo'));
 			const collection = url.searchParams.get('collection');
+			if (who === alice && collection === 'social.popfeed.feed.review' && state.ownedTitle) {
+				return json(route, {
+					records: [
+						{
+							uri: `at://${alice.did}/${collection}/3ldmti2ii3k2s`,
+							cid: state.watchHead,
+							value: {
+								$type: collection,
+								creativeWorkType: 'movie',
+								identifiers: { tmdbId: '123' },
+								title: state.ownedTitle,
+								genres: ['Comedy'],
+								releaseDate: '2001-02-03T00:00:00.000Z',
+								createdAt: date,
+								rating: 0
+							}
+						}
+					]
+				});
+			}
 			if (who === photographer && collection === 'social.grain.gallery') {
 				return json(route, {
 					records: [
@@ -1141,16 +1167,20 @@ for (const width of [1200, 375]) {
 			const trigger = page.getByRole('button', { name: 'Rate or add A Film to watchlist' });
 			await trigger.waitFor({ timeout: 20000 });
 			assert.equal(state.libraryReads, 0);
+			assert.deepEqual(state.catalogRequests, []);
 			await trigger.press('Enter');
 			const dialog = page.getByRole('dialog', { name: 'Rate or add A Film to watchlist' });
 			const first = dialog.getByRole('radio').first();
 			await first.waitFor({ timeout: 10000 });
+			assert.deepEqual(state.catalogRequests, []);
+			await dialog.getByText('A Film (2001)').waitFor();
 			await page.waitForFunction(() => document.activeElement?.matches('input[type=radio]'));
 			const rect = await dialog.boundingBox();
 			assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
 			await first.press('Space');
 			await dialog.getByRole('button', { name: 'Clear latest rating', disabled: false }).waitFor();
 			assert.equal(state.writes.at(-1).writes[0].value.rating, 1);
+			assert.deepEqual(state.writes.at(-1).writes[0].value.genres, ['Comedy']);
 			assert.equal(await first.evaluate((el) => el === document.activeElement), true);
 			await dialog.getByRole('button', { name: 'Add to watchlist' }).click();
 			await dialog.getByRole('button', { name: 'Remove from watchlist' }).click();
@@ -1173,6 +1203,28 @@ for (const width of [1200, 375]) {
 		}
 	});
 }
+
+test('a different owned title blocks edits and links to Watch', async () => {
+	const { browser, page, state, errors } = await open({ skeleton: [{ record: reviewUri }] });
+	try {
+		state.ownedTitle = 'A different film';
+		await page.goto(`${base}/`);
+		await page.getByRole('button', { name: 'Rate or add A Film to watchlist' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Rate or add A Film to watchlist' });
+		await dialog.getByText(/library lists “A different film”/).waitFor({ timeout: 10000 });
+		assert.equal(
+			await dialog.getByRole('link', { name: 'Open on atmo.watch' }).getAttribute('href'),
+			'https://atmo.watch/movie/123'
+		);
+		assert.equal(await dialog.getByRole('radio').count(), 0);
+		assert.equal(await dialog.getByRole('button', { name: 'Add to watchlist' }).count(), 0);
+		assert.deepEqual(state.catalogRequests, []);
+		assert.deepEqual(state.writes, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
 
 test('Native review and repo rows reveal spoilers, share and star without opening the row', async () => {
 	const { browser, page, state, errors } = await open({

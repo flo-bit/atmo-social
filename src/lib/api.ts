@@ -54,6 +54,8 @@ const publicClient = new Client({
 });
 let clients: Clients | null = null;
 let owner: string | null = null;
+let login: unknown = null;
+let loginCurrent: (() => boolean) | undefined;
 /** Counts account changes, so a response for the previous account can be told apart. */
 let epoch = 0;
 const sameAccount = (started: number) => {
@@ -64,8 +66,16 @@ const sameAccount = (started: number) => {
 export const requestAccount = () => owner;
 
 /** Called by the session when the signed-in account changes. */
-export function setHandler(handler: { handle: FetchHandler } | null, did: string | null = null) {
-	if (did !== owner) epoch++;
+export function setHandler(
+	handler: { handle: FetchHandler } | null,
+	did: string | null = null,
+	generation: unknown = handler,
+	current?: () => boolean
+) {
+	const replaced = owner !== null && owner === did && login !== generation;
+	if (did !== owner || replaced) epoch++;
+	login = generation;
+	loginCurrent = current;
 	owner = did;
 	if (!handler) {
 		clients = null;
@@ -78,6 +88,7 @@ export function setHandler(handler: { handle: FetchHandler } | null, did: string
 		pds: new Client({ handler: base }),
 		base
 	};
+	return replaced;
 }
 export function setLabelers(dids: string[]) {
 	labelers = [...new Set([BSKY_LABELER, ...dids])].slice(0, 20);
@@ -126,7 +137,11 @@ type Options = {
 // Recheck viewer-bound requests after auth restoration, immediately before
 // picking the client. A return to the same DID is still a different login.
 function dispatch(nsid: string, requested: number, { account, current, proxy }: Options) {
-	if (account !== undefined || current) sameAccount(requested);
+	if (account !== undefined || current) {
+		sameAccount(requested);
+		if (loginCurrent && !loginCurrent())
+			throw new ApiError('AccountChanged', 'The account changed', 409);
+	}
 	if ((account !== undefined && account !== owner) || (current && !current()))
 		throw new ApiError('AccountChanged', 'The account changed', 409);
 	return pick(nsid, proxy) as Client<any, any>;
@@ -169,7 +184,9 @@ export async function post<K extends keyof XRPCProcedures & string>(
 	sameAccount(started);
 	if (!res.ok) throw failure(res);
 	const body = res.data as Blob;
-	return (body.size ? JSON.parse(await body.text()) : undefined) as ProcedureOutput<K>;
+	const data = body.size ? JSON.parse(await body.text()) : undefined;
+	sameAccount(started);
+	return data as ProcedureOutput<K>;
 }
 
 export function errorMessage(e: unknown): string {

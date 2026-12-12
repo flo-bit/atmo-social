@@ -141,7 +141,9 @@
 				/>
 				<div class="flex items-center justify-end gap-3">
 					{#if draft.trim() && !validComment(draft.trim())}<span class="text-sm muted" role="alert">
-							Comment too long (300 characters max)
+							{typeof Intl.Segmenter === 'function'
+								? 'Comment too long (300 characters max)'
+								: 'Update your browser to post comments.'}
 						</span>{/if}
 					<Button
 						size="sm"

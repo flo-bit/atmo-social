@@ -582,6 +582,53 @@ test('each kind of Tangled link is its card, signed out with no Star button', as
 	}
 });
 
+test('same-DID reauthorization replaces the mounted star writer and repeats lookups', async () => {
+	const { browser, page, state, errors } = await open({ signedIn: true });
+	try {
+		await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
+		await page.goto(`${base}/profile/poster.test/post/star`);
+		await settled(page, 2);
+		await frame(page, 1).getByRole('button', { name: 'Star', pressed: true }).waitFor();
+		const key = await page.evaluate(async (did) => {
+			const loaded = (path) =>
+				performance
+					.getEntriesByType('resource')
+					.find((entry) => new URL(entry.name).pathname === path).name;
+			const { auth } = await import(loaded('/src/lib/atproto.ts'));
+			const { writerFor } = await import(loaded('/src/lib/apps/tangled/write.ts'));
+			const old = writerFor(did);
+			window.writerReplaced = () => writerFor(did) !== old;
+			return `svelte-atproto:session:${auth.metadata.client_id}:${did}`;
+		}, alice.did);
+		const lookups = () =>
+			state.tangled.filter((request) => request.includes('org.tangled.feed.getStar')).length;
+		const before = lookups();
+		assert.ok(before > 0);
+		const tab = await page.context().newPage();
+		await tab.goto(`${base}/favicon.svg`);
+		const fixture = await login();
+		fixture.revision++;
+		fixture.value.token.access = 'TEST-ONLY-second-alice';
+		await tab.evaluate(
+			({ key, fixture }) => {
+				localStorage.setItem(key, 'second-login');
+				localStorage.setItem(
+					`atcute-oauth:sessions:${fixture.value.info.sub}`,
+					JSON.stringify(fixture)
+				);
+			},
+			{ key, fixture }
+		);
+		await page.waitForFunction(() => window.writerReplaced(), null, { timeout: 10000 });
+		await frame(page, 1).getByRole('button', { name: 'Star', pressed: true }).waitFor();
+		assert.ok(lookups() > before);
+		assert.deepEqual(state.written, []);
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('signed in, Star writes a star to the account’s repository and takes it back', async () => {
 	const { browser, page, state, errors } = await open({ signedIn: true });
 	try {

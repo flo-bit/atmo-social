@@ -11,6 +11,7 @@ import {
 	REVIEW_COLLECTION,
 	buildListItemRecord,
 	buildReviewRecord,
+	isWatchlist,
 	planRating,
 	planWatchlist,
 	type PopfeedReview,
@@ -19,7 +20,7 @@ import {
 } from '@atmo-dev/kit/watch-data';
 import { get, post, requestAccount, waitForAuth } from '#lib/api.js';
 import { onAccountChange } from '#lib/state/account-change.js';
-import { valid, type Title, type Values } from './records.js';
+import { actionable, valid, type Title, type Values } from './records.js';
 
 type Collection = keyof Values;
 type Value = Values[Collection];
@@ -33,7 +34,7 @@ function check(ok: unknown): asserts ok {
 }
 
 function context(snapshot: Snapshot, did: string, media: Title) {
-	check(Number.isSafeInteger(media.tmdbId) && media.tmdbId > 0);
+	check(actionable(media));
 	const lists: WatchRecord<Values[typeof LIST_COLLECTION]>[] = [];
 	const reviews: WatchRecord<PopfeedReview>[] = [];
 	const items: WatchRecord<PopfeedListItem>[] = [];
@@ -46,7 +47,10 @@ function context(snapshot: Snapshot, did: string, media: Title) {
 		const { tmdbId, seasonNumber, episodeNumber } = value.identifiers;
 		if (Number(tmdbId) !== media.tmdbId) continue;
 		check(
-			tmdbId === String(media.tmdbId) && seasonNumber === undefined && episodeNumber === undefined
+			tmdbId === String(media.tmdbId) &&
+				seasonNumber === undefined &&
+				episodeNumber === undefined &&
+				value.identifiers.tmdbTvSeriesId === undefined
 		);
 		if (value.$type === REVIEW_COLLECTION) reviews.push({ uri, cid, value });
 		else items.push({ uri, cid, value });
@@ -67,8 +71,52 @@ function context(snapshot: Snapshot, did: string, media: Title) {
 	};
 }
 
+// The card is a hint, never a metadata source. Resolve the actual destination
+// from the same complete, commit-bound viewer snapshot used to plan the write.
+function destination(input: ReturnType<typeof context>, media: Title) {
+	const records = [...input.reviews, ...input.items].map(({ value }) => value);
+	const title = records.find((value) => value.title?.trim())?.title?.trim();
+	if (!title) throw new WatchConflict('This title is not verified in your library.');
+	const normalize = (text: string) => text.trim().normalize('NFC').toLowerCase();
+	const releaseDate = records.find((value) => value.releaseDate)?.releaseDate;
+	const year = releaseDate?.slice(0, 4);
+	if (
+		normalize(title) !== normalize(media.title) ||
+		(year && media.year && year !== media.year) ||
+		records.some(
+			(value) =>
+				!value.title?.trim() ||
+				normalize(value.title) !== normalize(title) ||
+				(value.releaseDate && value.releaseDate.slice(0, 4) !== year)
+		)
+	)
+		throw new WatchConflict(
+			`Title mismatch. Your library lists “${title}”${year ? ` (${year})` : ''}.`
+		);
+	const genres = records.find(
+		(value) => value.genres?.length && value.genres.every((genre) => genre.trim())
+	)?.genres;
+	return { title, genres, releaseDate, year };
+}
+
+function checkWatchlist(input: ReturnType<typeof context>) {
+	const other = input.media.creativeWorkType === 'movie' ? 'tv_show_watchlist' : 'movie_watchlist';
+	const lists = input.lists.filter(({ value }) => isWatchlist(value) && value.listType !== other);
+	const list = lists[0]?.value;
+	if (
+		lists.length > 1 ||
+		(list &&
+			(!list.listType ||
+				list.ordered ||
+				list.itemOrder?.length ||
+				!['Watchlist', 'Show Watchlist'].includes(list.name)))
+	)
+		throw new WatchConflict('Custom or multiple watchlists. Use the app that created them.');
+}
+
 export function view(snapshot: Snapshot, did: string, media: Title) {
 	const input = context(snapshot, did, media);
+	const { title, year } = destination(input, media);
 	const latest = input.reviews
 		.filter((r) => r.value.rating > 0)
 		.sort(
@@ -76,6 +124,8 @@ export function view(snapshot: Snapshot, did: string, media: Title) {
 				Date.parse(b.value.createdAt) - Date.parse(a.value.createdAt) || (a.uri < b.uri ? 1 : -1)
 		)[0];
 	return {
+		title,
+		year,
 		rating: latest?.value.rating ?? 0,
 		selected: planWatchlist({ ...input, selected: true }).kind === 'none'
 	};
@@ -84,6 +134,7 @@ export function view(snapshot: Snapshot, did: string, media: Title) {
 type Mutation = { uri: string; value?: Value; previous?: Entry };
 function mutations(snapshot: Snapshot, did: string, media: Title, change: Change) {
 	const input = context(snapshot, did, media);
+	const owned = destination(input, media);
 	const writes: Mutation[] = [];
 	function save(value: Value, previous?: Entry) {
 		check(valid(value.$type, value));
@@ -96,29 +147,40 @@ function mutations(snapshot: Snapshot, did: string, media: Title, change: Change
 		writes.push({ uri: previous.uri, previous });
 	}
 	function prepare(existing?: PopfeedReview | PopfeedListItem) {
-		const owned = [...input.reviews, ...input.items].find(
-			({ value }) => value.title?.trim() && value.genres?.length
-		)?.value;
-		const title = existing?.title?.trim() ? existing.title : (owned?.title ?? media.title);
-		const genres = existing?.genres ?? owned?.genres ?? media.genres;
-		if (!genres || !title.trim())
-			throw new WatchConflict('Title details are missing. Try atmo.watch.');
+		const title = existing?.title ?? owned.title;
+		const genres = existing?.genres ?? owned.genres;
+		if (!genres || genres.some((genre) => !genre.trim()))
+			throw new WatchConflict('Your library is missing title details.');
 		return {
-			media: { ...input.media, posterUrl: existing ? undefined : media.posterUrl },
+			media: input.media,
 			metadata: {
 				title,
 				genres,
 				backdrop: null,
-				releaseDate: existing ? undefined : (owned?.releaseDate ?? media.releaseDate)
+				releaseDate: existing ? undefined : owned.releaseDate
 			},
 			existing
 		};
 	}
 	if ('selected' in change) {
-		const plan = planWatchlist({ ...input, ...change });
+		checkWatchlist(input);
+		const plan = planWatchlist({ ...input, selected: change.selected });
 		if (plan.kind === 'conflict')
-			throw new WatchConflict('This watchlist entry has extra data. Manage it on atmo.watch.');
-		if (plan.kind === 'remove') plan.items.forEach(remove);
+			throw new WatchConflict('This watchlist entry has extra data. Use the app that created it.');
+		if (plan.kind === 'remove') {
+			const item = plan.items[0].value;
+			if (
+				plan.items.length !== 1 ||
+				(item.listType !== undefined &&
+					item.listType !==
+						input.lists.find((list) => list.uri === item.listUri)?.value.listType) ||
+				Object.keys(item.identifiers).some((key) => !['$type', 'tmdbId', 'imdbId'].includes(key))
+			)
+				throw new WatchConflict(
+					'Multiple entries or extra details. Use the app that created them.'
+				);
+			remove(plan.items[0]);
+		}
 		if (plan.kind === 'create' || plan.kind === 'add') {
 			// No separate create/reload race: list and membership commit together or neither does.
 			const listUri = plan.kind === 'create' ? save(plan.record) : plan.list.uri;
@@ -133,12 +195,12 @@ function mutations(snapshot: Snapshot, did: string, media: Title, change: Change
 			);
 		}
 	} else {
-		const plan = planRating({ ...input, ...change });
+		const plan = planRating({ ...input, rating: change.rating });
 		if (plan.conflict)
 			throw new WatchConflict(
 				plan.conflict === 'list-type'
 					? 'The watched list has a different type.'
-					: 'This entry has extra data. Manage it on atmo.watch.'
+					: 'This entry has extra data. Use the app that created it.'
 			);
 		const existing = plan.target?.value;
 		if (plan.review)
@@ -177,12 +239,21 @@ class Library {
 		check(current === this && requestAccount() === this.did);
 	}
 
-	async #head() {
+	#options(timeout: number, signal?: AbortSignal) {
+		const limit = AbortSignal.timeout(timeout);
+		return {
+			account: this.did,
+			current: () => current === this,
+			signal: signal ? AbortSignal.any([signal, limit]) : limit
+		};
+	}
+
+	async #head(signal: AbortSignal) {
 		this.#check();
 		const { cid } = await get(
 			'com.atproto.sync.getLatestCommit',
 			{ did: this.did },
-			{ account: this.did, signal: AbortSignal.timeout(10000) }
+			this.#options(10000, signal)
 		);
 		this.#check();
 		check(isCid(cid));
@@ -191,7 +262,22 @@ class Library {
 
 	async #read() {
 		await waitForAuth();
-		const commit = await this.#head();
+		const scan = new AbortController();
+		const deadline = setTimeout(() => scan.abort(), 30000);
+		try {
+			return await this.#scan(scan.signal);
+		} catch (error) {
+			if (scan.signal.aborted || (error instanceof Error && error.name === 'TimeoutError'))
+				throw new WatchConflict('Library took too long to load. Try again later.');
+			throw error;
+		} finally {
+			clearTimeout(deadline);
+			scan.abort();
+		}
+	}
+
+	async #scan(signal: AbortSignal) {
+		const commit = await this.#head(signal);
 		if (this.#snapshot?.commit === commit) return this.#snapshot;
 		const records = new Map<string, Entry>();
 		await Promise.all(
@@ -204,28 +290,35 @@ class Library {
 						const result = await get(
 							'com.atproto.repo.listRecords',
 							{ repo: this.did, collection, limit: 100, cursor },
-							{ account: this.did, signal: AbortSignal.timeout(10000) }
+							this.#options(10000, signal)
 						);
 						this.#check();
-						check(Array.isArray(result.records));
+						signal.throwIfAborted();
+						check(Array.isArray(result.records) && result.records.length <= 100);
 						for (const { uri, cid, value } of result.records) {
 							check(isCanonicalResourceUri(uri) && isCid(cid) && !records.has(uri));
 							const parsed = parseCanonicalResourceUri(uri);
 							check(
 								parsed.repo === this.did && parsed.collection === collection && isTid(parsed.rkey)
 							);
-							check(valid(collection, value));
+							if (!valid(collection, value))
+								throw new WatchConflict(
+									`Could not read a ${collection.split('.').at(-1)} record. Check it in the app that created it.`
+								);
 							records.set(uri, { uri, cid, value });
 						}
 						cursor = result.cursor;
 						if (cursor === undefined) break;
-						check(typeof cursor === 'string' && cursor && !seen.has(cursor) && seen.size < 99);
+						if (seen.size >= 99)
+							throw new WatchConflict('Library too large to load here. Open atmo.watch.');
+						check(typeof cursor === 'string' && cursor && !seen.has(cursor));
 						seen.add(cursor);
 					} while (cursor);
 				}
 			)
 		);
-		check((await this.#head()) === commit);
+		check((await this.#head(signal)) === commit);
+		signal.throwIfAborted();
 		return (this.#snapshot = { commit, records });
 	}
 
@@ -254,7 +347,7 @@ class Library {
 			const { commit, results } = await post(
 				APPLY,
 				{ repo: this.did, swapCommit: snapshot.commit, writes },
-				{ account: this.did, signal: AbortSignal.timeout(20000) }
+				this.#options(20000)
 			);
 			this.#check();
 			check(

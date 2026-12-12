@@ -502,7 +502,7 @@
 	>
 		<ConnectionStatus />
 		{#if session.ready}
-			{#key session.did}
+			{#key `${session.did}:${session.generation}`}
 				{#if homeVisited || path === '/'}
 					<div hidden={path !== '/'} data-home-view>
 						<Home active={path === '/'} />

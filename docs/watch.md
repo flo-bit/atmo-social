@@ -96,14 +96,17 @@ says "Network error".
   offer half-star ratings and watchlist membership under the poster. Both are **public**.
   Rating also logs the watch. Clear removes the latest rating, not the watch or review text;
   an older rating can become current. The reader's own favourites still link to atmo.watch.
-  - On demand, the browser reads the viewer's full lists, items and reviews from their PDS.
-    Reads are shared per account and repository commit. Incomplete pagination (over 100 pages
-    per collection), malformed records or a changing commit stop the action. No new scopes.
-  - `records.ts` checks Popfeed fields without stripping extensions. The viewer's target
-    supplies existing metadata. New entries use the displayed review's title and genres and
-    optionally a validated release date and TMDB poster URL, never another person's blob.
-    This is user-supplied data, not a separate TMDB lookup. Missing genres without an owned
-    source prevent creation. No TMDB credentials or new services are involved.
+  - Opening the controls first checks a canonical film/show ID (1–9 digits, no leading
+    zeros or episode/season IDs). Only matching owned titles allow changes. Missing or
+    conflicting titles or years (including translations) block edits and link to Watch.
+    Changing the review target or login remounts the controls. No catalog request or new scope.
+  - The browser then reads the viewer's full lists, items and reviews from their PDS.
+    Reads are shared per login and repository commit. The whole scan has 30 seconds; each
+    collection gets at most 100 pages of 100. Incomplete pagination, incompatible records or
+    a changing commit stop the action. A failed scan cancels sibling reads.
+  - `records.ts` checks Popfeed fields without stripping extensions. Existing records keep
+    their own metadata. New entries use owned title details only. Custom, ordered,
+    multiple or duplicate watchlist destinations and enriched removals are refused.
   - Kit's `planRating`, `planWatchlist` and record builders decide what to change. List creation,
     replacements and cleanup go into **one** `com.atproto.repo.applyWrites` transaction, not
     separate writes. `swapCommit` guards the whole snapshot including membership, absence and
@@ -111,7 +114,7 @@ says "Network error".
     A conflict stops the write. An unconfirmed result requires reloading the library, never
     automatic replay. The public index and profile grids can lag behind successful changes.
   - Development requires the Kit watch-data write plans and conversion fixes (local build
-    `262804f`; see [development](./development.md) for `kit:local`). Update the registry
+    `c4f31c0`; see [development](./development.md) for `kit:local`). Update the registry
     dependency to a release containing them before shipping.
 
 **What is requested, and from whom.**

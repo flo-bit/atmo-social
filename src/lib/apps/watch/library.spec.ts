@@ -6,7 +6,7 @@ import {
 } from '@atmo-dev/kit/watch-data';
 import { accountChanged } from '#lib/state/account-change.js';
 import { libraryFor, view, WatchConflict } from './library.js';
-import { reviewForCard, valid, type Title } from './records.js';
+import { actionable, reviewForCard, valid, type Title } from './records.js';
 
 const api = vi.hoisted(() => ({
 	get: vi.fn(),
@@ -21,8 +21,8 @@ const date = '2026-03-20T12:00:00.000Z';
 const media: Title = {
 	creativeWorkType: 'tv_show',
 	tmdbId: 123,
-	title: 'A show',
-	genres: ['Drama'],
+	title: 'Original',
+	actionKey: 'tv_show:123',
 	poster: null
 };
 const fields = {
@@ -69,7 +69,7 @@ beforeEach(() => {
 	api.post.mockImplementation(commit);
 });
 
-it('takes checked metadata, never a foreign poster blob, bad date or arbitrary host', () => {
+it('never promotes reviewer genres, a foreign poster blob, bad date or arbitrary host to write metadata', () => {
 	const value = {
 		...rating,
 		releaseDate: '2000-01-01',
@@ -77,7 +77,7 @@ it('takes checked metadata, never a foreign poster blob, bad date or arbitrary h
 		poster: { cid: 'fake' }
 	};
 	const card = reviewForCard({ uri: 'example', did, value });
-	expect(card?.media).toMatchObject({ genres: ['Mystery'] });
+	expect(card?.media).not.toHaveProperty('genres');
 	expect(card?.media).not.toHaveProperty('posterUrl');
 	expect(card?.media).not.toHaveProperty('releaseDate');
 	expect(valid(REVIEW, value)).toBe(false);
@@ -93,34 +93,44 @@ it('takes checked metadata, never a foreign poster blob, bad date or arbitrary h
 });
 it('shares complete reads and commits typed watchlist and item together, then removes only membership', async () => {
 	const lib = libraryFor(did);
+	records = [row(rating)];
 	const [a, b] = await Promise.all([lib.load(), lib.load()]);
 	expect(a).toBe(b);
 	expect(api.get).toHaveBeenCalledTimes(5);
 	const next = await lib.change(a, media, { selected: true });
 	expect(view(next, did, media).selected).toBe(true);
-	expect(records[0].value.listType).toBe('tv_show_watchlist');
-	expect(records[1].value).toMatchObject({
-		listUri: records[0].uri,
+	expect(records[1].value.listType).toBe('tv_show_watchlist');
+	expect(records[2].value).toMatchObject({
+		listUri: records[1].uri,
 		title: media.title,
-		genres: media.genres
+		genres: fields.genres
 	});
 	expect(await lib.load()).toBe(next);
 	expect(api.get).toHaveBeenCalledTimes(6);
 	await expect(lib.change(b, media, { selected: true })).rejects.toThrow();
 	await lib.change(next, media, { selected: false });
-	expect(records.map((r) => r.value.$type)).toEqual([LIST]);
+	expect(records.map((r) => r.value.$type)).toEqual([REVIEW, LIST]);
 });
 it('creates a rating with its marker, clears to a log, then promotes that log without duplicate watches', async () => {
 	const lib = libraryFor(did);
+	const source = row({
+		...fields,
+		$type: ITEM,
+		listUri: `at://${did}/${LIST}/3ldmti2ii3k2s`,
+		addedAt: date
+	});
+	records = [source];
+	const changedTypes = () => records.filter((r) => r !== source).map((r) => r.value.$type);
 	const next = await lib.change(await lib.load(), media, { rating: 9 });
-	expect(records.map((r) => r.value.$type)).toEqual([REVIEW, LIST, ITEM]);
-	expect(records[2].value.addedAt).toBe(records[2].value.completedAt);
+	expect(changedTypes()).toEqual([REVIEW, LIST, ITEM]);
+	expect(records[3].value.addedAt).toBe(records[3].value.completedAt);
 	const cleared = await lib.change(next, media, { rating: 0 });
 	expect(view(cleared, did, media).rating).toBe(0);
-	expect(records.map((r) => r.value.$type)).toEqual([LIST, ITEM]);
-	expect(records[1].value.addedAt).not.toBe(records[1].value.completedAt);
+	expect(changedTypes()).toEqual([LIST, ITEM]);
+	expect(records[2].value.addedAt).not.toBe(records[2].value.completedAt);
 	await lib.change(cleared, media, { rating: 10 });
-	expect(records.map((r) => r.value.$type)).toEqual([LIST, REVIEW]);
+	expect(changedTypes()).toEqual([LIST, REVIEW]);
+	expect(records).toContain(source);
 });
 it('keeps the original full record on edit and retags identifiers in both conversions', async () => {
 	const identifiers = {
@@ -176,10 +186,136 @@ it('does not convert tagged ratings or delete notes, even among duplicates', asy
 it('rejects missing metadata before creating even a list', async () => {
 	const lib = libraryFor(did);
 	const snapshot = await lib.load();
-	await expect(
-		lib.change(snapshot, { ...media, genres: undefined }, { selected: true })
-	).rejects.toThrow(WatchConflict);
+	await expect(lib.change(snapshot, media, { selected: true })).rejects.toThrow(WatchConflict);
 	expect(api.post).not.toHaveBeenCalled();
+});
+it('displays loose review identities but never lets them target an owned rating', async () => {
+	records = [row(rating)];
+	const lib = libraryFor(did);
+	const snapshot = await lib.load();
+	for (const identifiers of [
+		{ tmdbId: '0123' },
+		{ tmdbId: '1234567890' },
+		{ tmdbId: 123 },
+		{ tmdbId: '123', seasonNumber: 3 },
+		{ tmdbId: '123', episodeNumber: 1 },
+		{ tmdbId: '123', tmdbTvSeriesId: '456' }
+	]) {
+		const card = reviewForCard({ uri: 'example', did, value: { ...rating, identifiers } });
+		expect(card).toBeTruthy();
+		expect(actionable(card!.media)).toBe(false);
+		expect(() => view(snapshot, did, card!.media)).toThrow();
+		await expect(lib.change(snapshot, card!.media, { rating: 0 })).rejects.toThrow();
+	}
+	await expect(lib.change(snapshot, { ...media, tmdbId: 456 }, { rating: 0 })).rejects.toThrow();
+	await expect(
+		lib.change(snapshot, { ...media, title: 'Unrelated' }, { rating: 0 })
+	).rejects.toThrow('Original');
+	records = [row({ ...rating, title: 'Different title' })];
+	revision++;
+	await expect(lib.change(await lib.load(), media, { rating: 0 })).rejects.toThrow(
+		'Different title'
+	);
+	expect(api.post).not.toHaveBeenCalled();
+});
+it('never borrows genres, dates or artwork from another person, even with a canonical ID', async () => {
+	const lib = libraryFor(did);
+	const value = {
+		...rating,
+		genres: ['Injected'],
+		releaseDate: date,
+		posterUrl: 'https://image.tmdb.org/t/p/w500/a.jpg'
+	};
+	const card = reviewForCard({ uri: 'example', did, value })!;
+	expect(actionable(card.media)).toBe(true);
+	await expect(lib.change(await lib.load(), card.media, { rating: 8 })).rejects.toThrow(
+		WatchConflict
+	);
+	expect(api.post).not.toHaveBeenCalled();
+	records = [row(rating)];
+	revision++;
+	await lib.change(await lib.load(), card.media, { selected: true });
+	const item = records.at(-1)!.value;
+	expect(item.genres).toEqual(fields.genres);
+	expect(item.posterUrl).toBeUndefined();
+	expect(item.releaseDate).toBeUndefined();
+});
+it('does not make speculative ID-only writes from an unnamed record or a mismatched release year', async () => {
+	const lib = libraryFor(did);
+	for (const record of [
+		{ ...rating, title: undefined },
+		{ ...rating, releaseDate: date }
+	]) {
+		records = [row(record)];
+		revision++;
+		const snapshot = await lib.load();
+		await expect(lib.change(snapshot, { ...media, year: '1999' }, { rating: 0 })).rejects.toThrow(
+			WatchConflict
+		);
+	}
+	expect(api.post).not.toHaveBeenCalled();
+});
+it('refuses custom or ambiguous lists, duplicate copies and nested extensions before deletion', async () => {
+	const lib = libraryFor(did);
+	const list = row({
+		$type: LIST,
+		name: 'Watchlist',
+		listType: 'tv_show_watchlist',
+		createdAt: date
+	});
+	const custom = row(
+		{ $type: LIST, name: 'Summer watchlist with friends', ordered: true, createdAt: date },
+		'3ldmti2ii3k2t'
+	);
+	const item = { ...fields, $type: ITEM, addedAt: date, listUri: list.uri };
+	const copy = row({ ...item, listUri: custom.uri }, '3ldmti2ii3k2t');
+	for (const rows of [
+		[custom, copy],
+		[list, custom, row(item), copy],
+		[list, row(item), row(item, '3ldmti2ii3k2t')],
+		[list, row({ ...item, identifiers: { ...fields.identifiers, customKey: 'keep' } })]
+	]) {
+		records = rows;
+		revision++;
+		await expect(lib.change(await lib.load(), media, { selected: false })).rejects.toThrow(
+			WatchConflict
+		);
+	}
+	expect(api.post).not.toHaveBeenCalled();
+});
+it('rejects impossible dates and malformed progress without stripping real book progress', () => {
+	const item = {
+		...fields,
+		$type: ITEM,
+		addedAt: date,
+		listUri: `at://${did}/${LIST}/3ldmti2ii3k2s`
+	};
+	expect(valid(REVIEW, { ...rating, createdAt: '2026-02-31T12:00:00Z' })).toBe(false);
+	expect(valid(ITEM, { ...item, bookProgress: 42 })).toBe(false);
+	expect(
+		valid(ITEM, { ...item, bookProgress: { status: 'paused', updatedAt: date, currentPage: 28 } })
+	).toBe(true);
+});
+it('cancels the whole scan on the shared deadline without publishing partial reads', async () => {
+	vi.useFakeTimers();
+	try {
+		const signals: AbortSignal[] = [];
+		api.get.mockImplementation(async (nsid, _, { signal }) => {
+			if (nsid.endsWith('getLatestCommit')) return { cid: cid() };
+			signals.push(signal);
+			return new Promise((_, reject) =>
+				signal.addEventListener('abort', () => reject(signal.reason))
+			);
+		});
+		const pending = expect(libraryFor(did).load()).rejects.toThrow('too long');
+		await vi.advanceTimersByTimeAsync(30000);
+		await pending;
+		expect(signals).toHaveLength(3);
+		expect(signals.every((signal) => signal.aborted)).toBe(true);
+		expect(api.post).not.toHaveBeenCalled();
+	} finally {
+		vi.useRealTimers();
+	}
 });
 it('rejects a partial, malformed or changing snapshot', async () => {
 	const lib = libraryFor(did);
@@ -200,6 +336,7 @@ it('rejects a partial, malformed or changing snapshot', async () => {
 	expect(api.post).not.toHaveBeenCalled();
 });
 it('serializes pending writes and fences an account switch back to the same DID', async () => {
+	records = [row({ ...rating, rating: 0 })];
 	const lib = libraryFor(did);
 	const snapshot = await lib.load();
 	const pending = Promise.withResolvers<unknown>();

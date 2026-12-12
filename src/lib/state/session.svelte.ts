@@ -49,6 +49,7 @@ class Session {
 	/** Whether the account's own preferences (not the defaults) are in `prefs`. */
 	prefsReady = $state(false);
 	did = $state<string | null>(null);
+	generation = $state(0);
 	profile = $state.raw<AppBskyActorDefs.ProfileViewDetailed | null>(null);
 	prefs = $state.raw<Prefs>(parsePrefs([]));
 	labelDefs = $state.raw<Record<string, InterpretedLabelMapping>>({});
@@ -106,7 +107,21 @@ class Session {
 		let queue = boot;
 		auth.user.subscribe((user) => {
 			if (user.isInitializing) return;
-			queue = queue.then(() => this.#authenticated(user)).catch(() => {});
+			// OAuth rotates the login marker on authorization, not on token refresh.
+			// Capture it before queuing so an older event cannot adopt the next login.
+			const key = `svelte-atproto:session:${auth.metadata.client_id}:${user.did}`;
+			const marker = user.did ? localStorage.getItem(key) : null;
+			queue = queue
+				.then(() =>
+					this.#authenticated(
+						user,
+						marker,
+						() =>
+							localStorage.getItem(CURRENT_LOGIN) === user.did &&
+							localStorage.getItem(key) === marker
+					)
+				)
+				.catch(() => {});
 		});
 		void auth.init().catch(() => {
 			settleAuth();
@@ -134,16 +149,24 @@ class Session {
 		this.ready = true;
 	}
 
-	async #authenticated(user: {
-		did: string | null;
-		agent: any;
-		authorizationError: string | null;
-	}) {
+	async #authenticated(
+		user: {
+			did: string | null;
+			agent: any;
+			authorizationError: string | null;
+		},
+		marker: string | null,
+		current: () => boolean
+	) {
 		if (user.authorizationError) toast(authErrors[user.authorizationError] ?? 'Sign-in failed');
 		// Nobody is active (an expired login, or a sign-out elsewhere) but another account
 		// is still signed in: continue as that one instead of showing the signed-out app.
 		if (!user.did && (await this.#fallback())) return;
-		setHandler(user.agent, user.did);
+		// Legacy sessions lack a marker: conservatively replace adapters for a new agent.
+		if (setHandler(user.agent, user.did, marker ?? user.agent, current)) {
+			accountChanged();
+			this.generation++;
+		}
 		const previous = this.did;
 		if (user.did !== previous) {
 			// The account on screen is not the one that is signed in (a switch, here or in

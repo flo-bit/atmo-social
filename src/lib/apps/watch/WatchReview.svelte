@@ -4,6 +4,7 @@
 	import { likesFor } from './likes.svelte.js';
 	import { links } from './links.js';
 	import WatchActions from './WatchActions.svelte';
+	import { actionable } from './records.js';
 
 	// The caller supplies an already moderated review. Never use viewer state from the index.
 	let { review, ...props }: Omit<ReviewCardProps, 'viewerDid' | 'likes' | 'onsignin'> = $props();
@@ -13,7 +14,7 @@
 	});
 </script>
 
-{#key `${session.did}/${review.uri}`}
+{#key JSON.stringify( [session.generation, session.did, review.uri, review.media.creativeWorkType, review.media.tmdbId, review.media.title, review.media.year] )}
 	<ReviewCard
 		{links}
 		{...props}
@@ -23,7 +24,7 @@
 	>
 		{#snippet posterActions(poster, media)}
 			{@render poster()}
-			{#if session.did}
+			{#if session.did && actionable(media)}
 				<WatchActions did={session.did} {media} />
 			{/if}
 		{/snippet}

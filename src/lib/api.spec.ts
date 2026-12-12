@@ -124,6 +124,36 @@ describe('api get() proxy routing', () => {
 		expect(handler.handle).not.toHaveBeenCalled();
 	});
 
+	it('fences direct same-DID reauthorization but preserves a refresh in the same login', async () => {
+		const account = 'did:plc:first';
+		const first = { handle: vi.fn(async () => json({})) };
+		const second = { handle: vi.fn(async () => json({})) };
+		setHandler(first, account);
+		const reading = get('com.atproto.repo.listRecords', { repo: account }, { current: () => true });
+		const writing = post(
+			'com.atproto.repo.createRecord',
+			{ repo: account },
+			{ current: () => true }
+		);
+		const batch = post('com.atproto.repo.applyWrites', { repo: account }, { account });
+		expect(setHandler(second, account)).toBe(true);
+		for (const pending of [reading, writing, batch])
+			await expect(pending).rejects.toMatchObject({ error: 'AccountChanged' });
+		expect(first.handle).not.toHaveBeenCalled();
+		expect(second.handle).not.toHaveBeenCalled();
+		setHandler(first, account, 'login');
+		const refresh = get('com.atproto.repo.listRecords', { repo: account }, { account });
+		expect(setHandler(second, account, 'login')).toBe(false);
+		await expect(refresh).resolves.toEqual({});
+		expect(second.handle).toHaveBeenCalledTimes(1);
+		let active = true;
+		setHandler(second, account, 'login', () => active);
+		const stale = post('com.atproto.repo.applyWrites', { repo: account }, { account });
+		active = false;
+		await expect(stale).rejects.toMatchObject({ error: 'AccountChanged' });
+		expect(second.handle).toHaveBeenCalledTimes(1);
+	});
+
 	it('attaches retryAfter on 429 responses from a proxied endpoint', async () => {
 		setHandler(
 			{

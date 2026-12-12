@@ -1,9 +1,10 @@
 import * as v from '@atcute/lexicons/validations';
-import { isDatetime } from '@atcute/lexicons/syntax';
+
 import {
 	LIST_COLLECTION,
 	LIST_ITEM_COLLECTION,
 	REVIEW_COLLECTION,
+	mediaKey,
 	reviewFromRecord,
 	type ReviewRecordInput,
 	type MediaSummary,
@@ -94,6 +95,18 @@ const item = v.object({
 	position: v.optional(v.integer()),
 	description: v.optional(string(5000)),
 	status: v.optional(v.string()),
+	bookProgress: v.optional(
+		v.object({
+			$type: v.optional(v.literal(`${LIST_ITEM_COLLECTION}#bookProgress`)),
+			status: v.literalEnum(['in_progress', 'completed', 'paused']),
+			updatedAt: v.datetimeString(),
+			currentChapter: v.optional(v.integer()),
+			currentPage: v.optional(v.integer()),
+			percent: v.optional(v.integer()),
+			totalChapters: v.optional(v.integer()),
+			totalPages: v.optional(v.integer())
+		})
+	),
 	watchedEpisodes: v.optional(
 		v.array(
 			v.object({
@@ -158,13 +171,37 @@ const schemas = {
 	[REVIEW_COLLECTION]: review
 };
 export function valid<K extends keyof Values>(collection: K, value: unknown): value is Values[K] {
-	return v.is(schemas[collection], value, { strict: true });
+	if (!v.is(schemas[collection], value, { strict: true })) return false;
+	const row = value as Record<string, unknown>;
+	return [
+		row.createdAt,
+		row.releaseDate,
+		row.addedAt,
+		row.startedAt,
+		row.completedAt,
+		(row.bookProgress as { updatedAt?: unknown } | undefined)?.updatedAt
+	].every((date) => {
+		if (date === undefined) return true;
+		if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) return false;
+		const day = date.slice(0, 10);
+		return new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+	});
 }
 
-export type Title = MediaSummary & { genres?: string[]; releaseDate?: string; posterUrl?: string };
+export type Title = MediaSummary & { actionKey?: string };
 
-// Carry only public title data from the moderated review. Never copy a foreign blob, note,
-// arbitrary image URL or identifiers into the viewer's repo. No placeholder genres.
+export function actionable(media: Title) {
+	return (
+		(media.creativeWorkType === 'movie' || media.creativeWorkType === 'tv_show') &&
+		Number.isSafeInteger(media.tmdbId) &&
+		media.tmdbId > 0 &&
+		media.tmdbId <= 999999999 &&
+		media.actionKey === mediaKey(media)
+	);
+}
+
+// Kit can display loose historical IDs, but only canonical full-title records can open actions.
+// This key is not a source of write metadata; check the viewer's library first.
 export function reviewForCard(input: ReviewRecordInput) {
 	const card = reviewFromRecord(input);
 	const value = input.value as Partial<PopfeedReview> | null;
@@ -175,20 +212,12 @@ export function reviewForCard(input: ReviewRecordInput) {
 		value.identifiers?.tmdbId !== String(card.media.tmdbId) ||
 		value.identifiers.seasonNumber !== undefined ||
 		value.identifiers.episodeNumber !== undefined ||
+		value.identifiers.tmdbTvSeriesId !== undefined ||
+		('$type' in value.identifiers &&
+			value.identifiers.$type !== `${REVIEW_COLLECTION}#identifiers`) ||
 		!v.is(string(1000), value.title) ||
-		!v.is(tags, value.genres) ||
-		!value.genres.length ||
-		value.genres.some((genre) => !genre.trim())
+		!value.title.trim()
 	)
 		return card;
-	const title: Title = { ...card.media, genres: value.genres };
-	if (isDatetime(value.releaseDate)) title.releaseDate = value.releaseDate;
-	if (
-		typeof value.posterUrl === 'string' &&
-		/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)\/[\w-]+\.(?:jpg|png|webp)$/.test(
-			value.posterUrl
-		)
-	)
-		title.posterUrl = value.posterUrl;
-	return { ...card, media: title };
+	return { ...card, media: { ...card.media, actionKey: mediaKey(card.media) } };
 }

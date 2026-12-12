@@ -1,16 +1,26 @@
 <script lang="ts">
 	import { Button, Icon, Popover } from '@atmo-dev/kit';
 	import { RatingInput } from '@atmo-dev/kit/watch';
+	import { toMediaRouteKind } from '@atmo-dev/kit/watch-data';
 	import { Star, Bookmark } from '@sketchyicons/svelte';
-	import { tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { libraryFor, view, WatchConflict, type Change } from './library.js';
 	import type { Title } from './records.js';
 
-	let { did, media }: { did: string; media: Title } = $props();
-	let library = $derived(libraryFor(did));
+	let props: { did: string; media: Title } = $props();
+	// WatchReview remounts on login or target changes. Never read a newer prop
+	// with an older panel's selection or snapshot, even during teardown.
+	const { did, media } = untrack(() => ({ did: props.did, media: { ...props.media } }));
+	const library = libraryFor(did);
+	let disposed = false;
+	onDestroy(() => {
+		disposed = true;
+	});
 	let snapshot = $state.raw<Awaited<ReturnType<typeof library.load>>>();
 	let rating = $state(0);
 	let selected = $state(false);
+	let target = $state.raw<ReturnType<typeof view>>();
+	const watchUrl = `https://atmo.watch/${toMediaRouteKind(media.creativeWorkType)}/${media.tmdbId}`;
 	let busy = $state(false);
 	let message = $state('');
 	let open = $state(false);
@@ -18,24 +28,30 @@
 	const label = $derived(`Rate or add ${media.title} to watchlist`);
 
 	async function update(change?: Change) {
-		if (busy) return;
+		if (disposed || busy) return;
 		busy = true;
 		message = '';
 		const previous = snapshot;
-		if (!change) snapshot = undefined;
+		if (!change) {
+			snapshot = undefined;
+			target = undefined;
+		}
 		try {
 			const next =
 				change && previous ? await library.change(previous, media, change) : await library.load();
-			const state = view(next, did, media);
-			rating = state.rating;
-			selected = state.selected;
+			if (disposed) return;
+			// Removing the last owned entry can leave no verifiable target.
+			snapshot = undefined;
+			target = view(next, did, media);
+			rating = target.rating;
+			selected = target.selected;
 			snapshot = next;
 			if (change && 'rating' in change && !change.rating && rating)
 				message = 'Cleared. Showing your previous rating.';
 		} catch (error) {
-			if (error instanceof WatchConflict && previous) {
-				rating = view(previous, did, media).rating;
-				message = error.message;
+			if (error instanceof WatchConflict) {
+				if (change && snapshot && target) rating = target.rating;
+				message = change && !snapshot ? 'Saved. No other entry in your library.' : error.message;
 			} else {
 				snapshot = undefined;
 				message = change
@@ -80,7 +96,12 @@
 		</button>
 	{/snippet}
 	<div bind:this={panel}>
-		<p class="line-clamp-2 font-semibold break-words">{media.title}</p>
+		<p class="font-semibold break-words">
+			{target?.title ?? media.title}{target?.year ? ` (${target.year})` : ''}
+		</p>
+		<p class="text-xs muted">
+			{media.creativeWorkType === 'movie' ? 'Film' : 'TV show'} · TMDB {media.tmdbId}
+		</p>
 		<p class="mb-2 text-xs muted">Ratings and watchlists are public.</p>
 		{#if snapshot}
 			<div class="flex items-center justify-between">
@@ -113,6 +134,11 @@
 		</p>
 		{#if !snapshot && !busy}
 			<Button data-reload size="sm" variant="ghost" onclick={() => update()}>Reload</Button>
+		{/if}
+		{#if message && !busy}
+			<a class="inline-block py-2 underline" href={watchUrl} rel="noreferrer" target="_blank">
+				Open on atmo.watch
+			</a>
 		{/if}
 	</div>
 </Popover>

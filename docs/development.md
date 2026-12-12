@@ -59,7 +59,11 @@ are saved on this device and applied before first paint.
 - `src/lib/api.ts` — XRPC clients (AppView, chat, PDS, public) and error handling
 - `src/lib/apps/viewer-records.ts` — sign-in-bound PDS transport for Kit’s article graphs,
   Grain actions, review likes and Tangled stars. The app drops adapters on account change and
-  checks the active login again after the auth wait, immediately before dispatch.
+  checks the active login again after the auth wait, immediately before dispatch. Direct
+  same-DID reauthorization also resets adapters and remounts account-bound screens. The
+  pinned OAuth browser SDK rotates its `svelte-atproto:session:<client_id>:<did>` marker on
+  login, not token refresh. Recheck that convention on SDK upgrades. For legacy sessions
+  without a marker, a replacement agent conservatively resets the adapters.
 - `src/lib/device.ts` — app-owned IndexedDB connections and device cleanup; excludes OAuth storage
 - `src/lib/reset.ts` — reset coordination with the optional live editor and a final reload
 - `src/lib/state/` — session and preferences, cached lists and queries, optimistic
