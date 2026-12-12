@@ -17,7 +17,8 @@ export const profileHref = (actor: Actor | string) =>
 export function postHref(post: { uri: string; author?: Actor }) {
 	const p = parseAtUri(post.uri);
 	if (!p) return '/';
-	return `/profile/${encodeURIComponent(post.author ? actorId(post.author) : p.repo)}/post/${p.rkey}`;
+	// A handle can change owners. Keep the record's repository even across a reload.
+	return `${profileHref(p.repo)}/post/${p.rkey}`;
 }
 
 /** In-app route for any record URI the app can display. */

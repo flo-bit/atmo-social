@@ -22,6 +22,9 @@ const post = (
 	replyCount: 1,
 	repostCount: 0
 });
+const postPath = (id) => `/profile/${encodeURIComponent(author.did)}/post/${id}`;
+const homeLink = (page, id = 'post-0') =>
+	page.locator(`[data-home-view] a[href="${postPath(id)}"]`).first();
 const posts = Array.from({ length: 300 }, (_, index) => post(`post-${index}`));
 const deferred = () => {
 	let resolve;
@@ -64,7 +67,8 @@ async function open({
 	signedIn = false,
 	mobile = false,
 	touch = false,
-	lead = null
+	lead = null,
+	onThread
 } = {}) {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({
@@ -119,6 +123,8 @@ async function open({
 		}
 		if (nsid === 'app.bsky.actor.searchActorsTypeahead') return json(route, { actors: [author] });
 		if (nsid === 'app.bsky.actor.searchActors') return json(route, { actors: [author] });
+		if (onThread && nsid.endsWith('.getPostThread'))
+			return onThread(route, url.searchParams.get('uri'));
 		if (nsid === 'app.bsky.feed.getPostThread') {
 			if (state.threadGate) await state.threadGate.promise;
 			const id = url.searchParams.get('uri').split('/').at(-1);
@@ -451,7 +457,7 @@ test('messages appear before acknowledgment, allow continued typing, and retain 
 test('a text reply closes the composer and appears in place before the write completes', async () => {
 	const { browser, page, state, errors } = await open({
 		signedIn: true,
-		path: '/profile/author.test/post/post-6'
+		path: postPath('post-6')
 	});
 	try {
 		await page.getByRole('button', { name: /Write your reply/ }).click();
@@ -645,7 +651,7 @@ test('feed rows say when they are replies and where they sit in a thread', async
 });
 
 test('the thread line runs straight from an ancestor into the focused post', async () => {
-	const path = '/profile/author.test/post/post-0';
+	const path = postPath('post-0');
 	const { browser, page, errors } = await open({ signedIn: true, path });
 	try {
 		const lines = page.locator(
@@ -713,10 +719,7 @@ test('opening a reply from a thread lands on that reply, and the thread is numbe
 				items.push(item(second, 3));
 			return fulfill(route, { thread: items });
 		});
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		const view = page.locator('[data-thread-view]');
 		const focus = page.locator('[data-thread-focus] article');
 		const reply = view.getByText('The thread goes on');
@@ -768,6 +771,140 @@ const threadNode = (view, replies) => ({
 });
 const fulfillJson = (route, body) =>
 	route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+
+test('a renamed root keeps its DID through prefetch, retry, nested navigation and reload', async () => {
+	const lead = post('renamed', 'Original root');
+	const root = { ...lead, author: { ...author, handle: 'handle.invalid' } };
+	const middle = {
+		...post('middle', 'Middle reply'),
+		author: me,
+		uri: `at://${me.did}/app.bsky.feed.post/middle`
+	};
+	const last = {
+		...post('nested', 'Nested reply'),
+		author: { did: 'did:plc:third', handle: 'third.test' },
+		uri: 'at://did:plc:third/app.bsky.feed.post/nested',
+		replyCount: 0
+	};
+	const ref = ({ uri, cid }) => ({ uri, cid });
+	middle.record.reply = { root: ref(root), parent: ref(root) };
+	last.record.reply = { root: ref(root), parent: ref(middle) };
+	const branch = threadNode(middle, [threadNode(last, [])]);
+	const reads = [];
+	const started = deferred();
+	const gate = deferred();
+	const { browser, page, errors } = await open({
+		lead,
+		onThread: async (route, uri) => {
+			if (!uri.endsWith('/renamed') && !uri.endsWith('/middle'))
+				return fulfillJson(route, { thread: threadNode(posts[0]) });
+			reads.push(uri);
+			if (reads.length === 1) {
+				started.resolve();
+				await gate.promise;
+				return route.fulfill({
+					status: 400,
+					json: { error: 'NotFound', message: 'Temporary miss' }
+				});
+			}
+			return fulfillJson(route, {
+				thread:
+					uri === root.uri ? threadNode(root, [branch]) : { ...branch, parent: threadNode(root) }
+			});
+		}
+	});
+	try {
+		await Promise.race([started.promise, wait(5000)]);
+		assert.deepEqual(reads, [root.uri]);
+		await homeLink(page, 'renamed').click();
+		const view = page.locator('[data-thread-view]');
+		await view.getByText('Original root').waitFor();
+		gate.resolve();
+		await view.getByRole('button', { name: 'Try again' }).click();
+		await view.getByText('Nested reply').waitFor();
+		await view.getByText('Middle reply').click();
+		await page.locator('[data-thread-focus]').getByText('Middle reply').waitFor();
+		await view.getByText('Nested reply').waitFor();
+		await view.getByText('Original root').waitFor();
+		await page.goBack();
+		await view.getByText('Nested reply').waitFor();
+		assert.deepEqual(reads, [root.uri, root.uri, middle.uri]);
+		await page.reload();
+		await view.getByText('Nested reply').waitFor();
+		assert.deepEqual(reads, [root.uri, root.uri, middle.uri, root.uri]);
+		assert.deepEqual(errors, []);
+	} finally {
+		gate.resolve();
+		await browser.close();
+	}
+});
+
+test('a reused handle never inherits a seed or a previous visit, including when missing', async () => {
+	const lead = post('same', 'Old owner');
+	const next = {
+		...post('same', 'New owner'),
+		author: { ...author, did: me.did },
+		uri: `at://${me.did}/app.bsky.feed.post/same`
+	};
+	const gate = deferred();
+	const requests = [];
+	const { browser, page, errors } = await open({
+		lead,
+		onThread: async (route, uri) => {
+			if (uri === next.uri) {
+				requests.push(uri);
+				return fulfillJson(route, { thread: threadNode(next) });
+			}
+			if (!uri.startsWith(`at://${author.handle}/`))
+				return fulfillJson(route, { thread: threadNode(lead) });
+			requests.push(uri);
+			await gate.promise;
+			return fulfillJson(route, {
+				thread:
+					requests.length === 1
+						? threadNode(next)
+						: { $type: 'app.bsky.feed.defs#notFoundPost', uri, notFound: true }
+			});
+		}
+	});
+	try {
+		await homeLink(page, 'same').hover();
+		const path = `/profile/${author.handle}/post/same`;
+		const visit = () =>
+			page.evaluate((path) => {
+				const link = document.createElement('a');
+				link.href = path;
+				document.body.append(link);
+				link.click();
+				link.remove();
+			}, path);
+		await visit();
+		await page.waitForURL(base + path);
+		assert.equal(await page.locator('[data-thread-focus]').count(), 0);
+		gate.resolve();
+		await page.locator('[data-thread-focus]').getByText('New owner').waitFor();
+		// Refresh the post already on screen, not whoever the handle names now.
+		await page.evaluate(async () => {
+			const module = performance
+				.getEntriesByType('resource')
+				.find((entry) => new URL(entry.name).pathname === '/src/lib/state/ui.svelte.ts');
+			const { pullRefresh } = await import(module.name);
+			await pullRefresh();
+		});
+		const direct = `at://${author.handle}/app.bsky.feed.post/same`;
+		assert.deepEqual(requests, [direct, next.uri]);
+		await page.goBack();
+		await homeLink(page, 'same').waitFor();
+		await visit();
+		await page.getByText('Post not found.', { exact: true }).waitFor();
+		assert.equal(await page.locator('[data-thread-focus]').count(), 0);
+		assert.deepEqual(requests, [direct, next.uri, direct]);
+		assert.deepEqual(errors, []);
+	} finally {
+		gate.resolve();
+		await browser.close();
+	}
+});
 
 test('the last reply keeps the chain’s text inset without extending its line', async () => {
 	const { browser, page, errors } = await open({ signedIn: true, mobile: true });
@@ -843,10 +980,7 @@ test('replies run straight until they branch, load further ones in place, and sw
 			}
 			return fulfillJson(route, { thread: threadNode(posts[0], [chain, fork]) });
 		});
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		const view = page.locator('[data-thread-view]');
 		const left = (id) =>
 			view
@@ -866,7 +1000,7 @@ test('replies run straight until they branch, load further ones in place, and sw
 		assert.equal(await view.getByText('Reply a6').count(), 0);
 		await view.getByRole('button', { name: 'Show more' }).click();
 		await view.getByText('Reply a6').waitFor();
-		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-0');
+		assert.equal(new URL(page.url()).pathname, postPath('post-0'));
 		assert.equal(fetchedReplies, 1);
 		assert.ok((await left('a5')) > (await left('a4')));
 
@@ -938,10 +1072,7 @@ test('a straight conversation reads on in place', async () => {
 			);
 			saveSettings({ threadView: 'linear' });
 		});
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		const view = page.locator('[data-thread-view]');
 		await view.getByText('Reply c5').waitFor();
 		assert.equal(await view.getByText('Reply c6').count(), 0);
@@ -950,7 +1081,7 @@ test('a straight conversation reads on in place', async () => {
 		await view.getByText('Reply c6').waitFor();
 		await view.getByText('Reply c7').waitFor();
 		assert.equal(await view.getByRole('button', { name: 'Show more' }).count(), 0);
-		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-0');
+		assert.equal(new URL(page.url()).pathname, postPath('post-0'));
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();
@@ -981,10 +1112,7 @@ test('a thread without branches looks the same either way and offers no switch',
 			}, threadView);
 			return page.locator('[data-thread-view]').evaluate((node) => node.innerHTML);
 		};
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		await page.locator('[data-thread-view]').getByText('Reply e3').waitFor();
 		assert.equal(await page.getByRole('button', { name: 'Nest replies' }).count(), 0);
 		assert.equal(await shown('linear'), await shown('tree'));
@@ -1002,8 +1130,11 @@ test("an author's thread reads as one post, with replies linked per part", async
 			{ ...post('part-2', 'The second part'), replyCount: 3 },
 			{ ...post('part-3', 'The third part'), replyCount: 0 }
 		];
-		await page.route(/\/xrpc\/app\.bsky\.unspecced\.getPostThreadV2/, (route) =>
-			fulfillJson(route, {
+		const anchors = [];
+		await page.route(/\/xrpc\/app\.bsky\.unspecced\.getPostThreadV2/, (route) => {
+			const params = new URL(route.request().url()).searchParams;
+			if (params.get('anchor').endsWith('/post-0')) anchors.push(params.get('anchor'));
+			return fulfillJson(route, {
 				thread: parts.map((view, index) => ({
 					uri: view.uri,
 					depth: index,
@@ -1014,12 +1145,9 @@ test("an author's thread reads as one post, with replies linked per part", async
 						opThreadPostCount: 3
 					}
 				}))
-			})
-		);
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+			});
+		});
+		await homeLink(page).click();
 		const box = (control) => control.evaluate((node) => node.getBoundingClientRect().toJSON());
 		const enter = page.getByRole('link', { name: 'Read thread' });
 		const entered = await box(enter);
@@ -1027,6 +1155,7 @@ test("an author's thread reads as one post, with replies linked per part", async
 		await page.waitForURL('**/post/post-0/thread');
 		const reader = page.locator('[data-thread-reader]');
 		await reader.getByText('The third part').waitFor();
+		assert.deepEqual(anchors, [posts[0].uri, posts[0].uri], 'numbering and reader use the DID');
 		// The same control, in the same place, leaves the reader again.
 		const leave = page.getByRole('button', { name: 'Read thread' });
 		assert.equal(await leave.getAttribute('aria-pressed'), 'true');
@@ -1458,10 +1587,7 @@ test('a thread author hides a reply for everyone and takes their post out of a q
 				return json({ uri: 'at://x', cid: 'bafynew' });
 			}
 		);
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		const tree = page.locator('[data-thread-view]');
 		await tree.getByText('A rude reply').waitFor();
 		// A reply hidden before is out of the thread until asked for.
@@ -1664,19 +1790,13 @@ test('a thread ends with room under its last reply, and under a reply being writ
 					document.documentElement.scrollHeight - scrollY - last.getBoundingClientRect().bottom
 				);
 			}, selector);
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		await page.locator('[data-thread-view]').getByText('Post reply-11').waitFor();
 		assert.ok((await room('[data-thread-view] article')) >= 90, 'room under the last reply');
 		// A post nobody has answered, with its reply field open and taller than the window.
 		await page.setViewportSize({ width: 1200, height: 420 });
 		await page.getByRole('link', { name: 'Home', exact: true }).click();
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-1"]')
-			.first()
-			.click();
+		await homeLink(page, 'post-1').click();
 		await page.getByRole('button', { name: /Write your reply/ }).click();
 		await page.locator('[data-inline-reply]').waitFor();
 		assert.ok((await room('[data-inline-reply]')) >= 90, 'room under the reply field');
@@ -1748,10 +1868,7 @@ test('the top bar is back whenever Home is at its top, and Profile is marked on 
 		assert.equal(await marked(), 'page');
 		// A post is not a profile, though its address is under one.
 		await page.goBack();
-		await page
-			.locator('[data-home-view] a[href="/profile/author.test/post/post-0"]')
-			.first()
-			.click();
+		await homeLink(page).click();
 		await page.waitForURL('**/post/post-0');
 		assert.equal(await marked(), null);
 		assert.deepEqual(errors, []);
@@ -1833,7 +1950,7 @@ test('on a phone the menu opens from the top bar or a swipe, a pull refreshes, a
 		await wait(400);
 		await swipe([120, 500], [190, 504]);
 		await wait(400);
-		assert.equal(new URL(page.url()).pathname, '/profile/author.test/post/post-3');
+		assert.equal(new URL(page.url()).pathname, postPath('post-3'));
 		assert.equal(await menu.count(), 0);
 		await swipe([120, 500], [340, 508]);
 		await page.waitForURL((url) => url.pathname === '/');

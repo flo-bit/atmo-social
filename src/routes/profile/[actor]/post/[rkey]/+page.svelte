@@ -41,13 +41,16 @@
 	let actor = $derived(page.params.actor!);
 	let rkey = $derived(page.params.rkey!);
 	let uri = $derived(atUri(actor, 'app.bsky.feed.post', rkey));
-	let thread = $derived(query(...threadQuery(actor, rkey)));
+	let thread = $derived.by(() => {
+		const [key, read] = threadQuery(uri);
+		return query(actor.startsWith('did:') ? key : null, read);
+	});
 	$effect(() => {
 		const current = thread;
 		return onPullRefresh(() => current.reload());
 	});
 	// The post as last seen in a list, shown until the thread arrives.
-	let seed = $derived(seededPost(actor, rkey));
+	let seed = $derived(seededPost(uri));
 
 	let root = $derived(thread.data && isThread(thread.data.thread) ? thread.data.thread : undefined);
 	let unavailable = $derived(
@@ -103,6 +106,7 @@
 	// Each thread can be shown differently from the setting; the choice follows its posts.
 	let threadKey = $derived(
 		(focused?.record as { reply?: { root?: { uri?: string } } } | undefined)?.reply?.root?.uri ??
+			focused?.uri ??
 			uri
 	);
 	let view = $derived(threadViews.get(threadKey) ?? settings.threadView);

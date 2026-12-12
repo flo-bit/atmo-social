@@ -22,7 +22,7 @@
 	} from '#lib/state/ui.svelte.js';
 	import { ReplyTree, isThread, postTime, type ThreadNode } from '#lib/thread-replies.svelte.js';
 	import { whenNear } from '#lib/util/near.js';
-	import { actorId, postHref } from '#lib/util/uri.js';
+	import { postHref } from '#lib/util/uri.js';
 	import { COMMENTS_STEP, loadComments } from './comments.js';
 
 	// The comments under a blog post: the replies to the Bluesky post that announced it, drawn
@@ -30,21 +30,17 @@
 	// (likes, reposts, replying, moderation, hidden replies, the reader's thread settings).
 	// The thread is asked for when the reader comes near the end of the post, not on open. A
 	// deleted announcement leaves no section at all.
-	let { post }: { post: { uri: string; did: string; rkey: string } } = $props();
+	let { post }: { post: { uri: string } } = $props();
 
 	let seen = $state(false);
 
 	let thread = $derived.by(() => {
 		if (!seen) return undefined;
-		const [key, read] = threadQuery(post.did, post.rkey);
+		const [key, read] = threadQuery(post.uri);
 		return query(`blog:comments:${post.uri}`, async () => {
 			const found = await loadComments(read);
-			// The thread page opens with what was read here, and reads it again; it is reached
-			// by the author's handle.
-			if (found) {
-				seed(key, found);
-				seed(threadQuery(actorId(found.thread.post.author), post.rkey)[0], found);
-			}
+			// The thread page opens with what was read here, and reads it again.
+			if (found) seed(key, found);
 			return found;
 		});
 	});

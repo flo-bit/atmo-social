@@ -11,10 +11,14 @@
 	import { query } from '#lib/state/query.svelte.js';
 	import { isDeleted, postState } from '#lib/state/shadow.svelte.js';
 	import { compact, displayName, fullDate, plural } from '#lib/util/format.js';
-	import { postHref, profileHref } from '#lib/util/uri.js';
+	import { atUri, postHref, profileHref } from '#lib/util/uri.js';
 
 	// An author's own thread, read as one post.
-	let thread = $derived(query(...authorThreadQuery(page.params.actor!, page.params.rkey!)));
+	let thread = $derived.by(() => {
+		const actor = page.params.actor!;
+		const [key, read] = authorThreadQuery(atUri(actor, 'app.bsky.feed.post', page.params.rkey!));
+		return query(actor.startsWith('did:') ? key : null, read);
+	});
 	let parts = $derived(thread.data?.filter((post) => !isDeleted(post.uri)));
 	let first = $derived(parts?.[0]);
 	let author = $derived(first?.author);

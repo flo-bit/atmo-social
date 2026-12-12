@@ -85,27 +85,31 @@ async function authorThread(uri: string): Promise<PostView[]> {
 	}
 	return [...parts].sort((a, b) => a[0] - b[0]).map(([, post]) => post);
 }
-export const authorThreadQuery = (actor: string, rkey: string) =>
-	[
-		`author-thread:${actor}/${rkey}`,
-		() => authorThread(atUri(actor, 'app.bsky.feed.post', rkey))
-	] as const;
-export const threadQuery = (actor: string, rkey: string) =>
-	[
-		`thread:${actor}/${rkey}`,
+export const authorThreadQuery = (uri: string) =>
+	[`author-thread:${uri}`, () => authorThread(uri)] as const;
+export function threadQuery(uri: string) {
+	return [
+		`thread:${uri}`,
 		async () => {
-			const uri = atUri(actor, 'app.bsky.feed.post', rkey);
 			// A post that starts a conversation nobody has answered is not part of a thread.
-			const known = seededPost(actor, rkey);
+			const known = seededPost(uri);
 			const alone = known && !(known.record as { reply?: unknown }).reply && known.replyCount === 0;
 			const [thread, numbers] = await Promise.all([
 				get('app.bsky.feed.getPostThread', { uri, depth: THREAD_DEPTH, parentHeight: 80 }),
 				alone ? ({} as Record<string, ThreadNumber>) : threadNumbers(uri)
 			]);
 			seedThread(thread.thread);
+			// A direct handle link is resolved by the AppView. Refresh this visit by DID,
+			// without teaching subsequent visits who owns that handle.
+			if (
+				!uri.startsWith('at://did:') &&
+				thread.thread.$type === 'app.bsky.feed.defs#threadViewPost'
+			)
+				uri = thread.thread.post.uri;
 			return { ...thread, numbers };
 		}
 	] as const;
+}
 /** Whether an account's banner may be asked for ahead of its profile being opened. */
 function bannerShown(profile: AppBskyActorDefs.ProfileViewDetailed): boolean {
 	if (!session.prefsReady) return false;
@@ -169,18 +173,13 @@ export const exploreQueries = {
 const posts = new Map<string, PostView>();
 /** Remember a post on screen so its thread can show it before the thread loads. */
 export function seedPost(post: PostView) {
-	const rkey = parseAtUri(post.uri)?.rkey;
-	if (!rkey) return;
-	// Routes may use either the handle or the DID.
-	for (const actor of new Set([actorId(post.author), post.author.did])) {
-		const key = `${actor}/${rkey}`;
-		posts.delete(key);
-		posts.set(key, post);
-	}
+	if (!post.uri.startsWith('at://did:')) return;
+	posts.delete(post.uri);
+	posts.set(post.uri, post);
 	while (posts.size > 1500) posts.delete(posts.keys().next().value!);
 	seedProfile(post.author);
 }
-export const seededPost = (actor: string, rkey: string) => posts.get(`${actor}/${rkey}`);
+export const seededPost = (uri: string) => posts.get(uri);
 
 /** The post quoted by another, as a post view, when it is available. */
 export function quotedPost(post: PostView): PostView | undefined {
@@ -268,10 +267,10 @@ export function prefetchHref(href: string): Promise<unknown> | void {
 	if (section !== 'profile' || !actor) return;
 	if (parts.length === 2) {
 		void prefetchProfile(actor);
-	} else if (kind === 'post' && rkey && parts.length === 4) {
-		void prefetch(...threadQuery(actor, rkey));
-	} else if (kind === 'post' && rkey && parts[4] === 'thread' && parts.length === 5) {
-		void prefetch(...authorThreadQuery(actor, rkey));
+	} else if (kind === 'post' && rkey && actor.startsWith('did:')) {
+		const uri = atUri(actor, 'app.bsky.feed.post', rkey);
+		if (parts.length === 4) void prefetch(...threadQuery(uri));
+		else if (parts[4] === 'thread' && parts.length === 5) void prefetch(...authorThreadQuery(uri));
 	} else if (kind === 'feed' && rkey && parts.length === 4) {
 		return prefetch(...feedInfoQuery(actor, rkey)).then(
 			(info) => info && warm(feedPager({ type: 'feed', uri: info.view.uri }))
@@ -442,8 +441,7 @@ export function whenRead(post: PostView, onread?: () => void) {
 						// A quoted post is one tap away too.
 						const quote = quotedPost(post);
 						for (const target of quote ? [post, quote] : [post]) {
-							const key = parseAtUri(target.uri)?.rkey;
-							if (!key) continue;
+							if (!target.uri.startsWith('at://did:')) continue;
 							seedPost(target);
 							// Without hover there is no later hint, so the author's profile and
 							// first page of posts are loaded along with the thread.
@@ -451,7 +449,7 @@ export function whenRead(post: PostView, onread?: () => void) {
 								profiled.add(target.author.did);
 								queue.push(() => prefetchProfile(actorId(target.author)));
 							}
-							queue.push(() => prefetch(...threadQuery(actorId(target.author), key)));
+							queue.push(() => prefetch(...threadQuery(target.uri)));
 						}
 						if (queue.length > 30) queue.splice(0, queue.length - 30);
 						pump();

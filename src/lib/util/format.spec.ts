@@ -30,7 +30,7 @@ describe('uri', () => {
 				uri: 'at://did:plc:abc/app.bsky.feed.post/3k',
 				author: { did: 'did:plc:abc', handle: 'a.test' }
 			})
-		).toBe('/profile/a.test/post/3k');
+		).toBe('/profile/did%3Aplc%3Aabc/post/3k');
 		expect(
 			postHref({
 				uri: 'at://did:plc:abc/app.bsky.feed.post/3k',

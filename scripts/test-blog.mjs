@@ -1420,7 +1420,7 @@ test('comments are under the post: read near its end, moderated, and answered in
 		// The whole thread is one link away, in this app.
 		assert.equal(
 			await section.getByRole('link', { name: 'Open thread' }).getAttribute('href'),
-			'/profile/clean.test/post/talk'
+			`/profile/${encodeURIComponent(clean.did)}/post/talk`
 		);
 		assert.equal(await page.getByRole('link', { name: 'Comments', exact: true }).count(), 0);
 		await shot(page, 'reader-comments');
@@ -1600,7 +1600,8 @@ test('a post or profile linked on its own line is this app’s card and opens he
 		// A press on the card's words opens the thread here: same tab, no new window.
 		await card.scrollIntoViewIfNeeded();
 		await card.getByText('Embedded post embedded').click();
-		await page.waitForURL(/\/profile\/poster\.test\/post\/embedded$/);
+		const embedded = `${base}/profile/${encodeURIComponent(poster.did)}/post/embedded`;
+		await page.waitForURL(embedded);
 		await page.locator('[data-thread-focus]').getByText('Embedded post embedded').waitFor();
 		assert.equal(context.pages().length, 1, 'a new window opened');
 		// And Back returns to the article.
@@ -1615,7 +1616,7 @@ test('a post or profile linked on its own line is this app’s card and opens he
 			.getByText('Embedded post embedded')
 			.click({ modifiers: ['ControlOrMeta'] });
 		const tab = await opened;
-		assert.match(tab.url(), new RegExp(`^${base}/profile/poster\\.test/post/embedded$`));
+		assert.equal(tab.url(), embedded);
 		assert.match(page.url(), new RegExp(`/blog/${LINKED}$`));
 		assert.ok(!state.hosts.includes('bsky.app'), 'bsky.app was opened');
 		assert.deepEqual(errors, []);

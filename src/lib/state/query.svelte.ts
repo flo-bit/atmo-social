@@ -45,13 +45,13 @@ export class Query<T> {
 	data = $state.raw<T | undefined>();
 	error = $state<string | null>(null);
 	loading = $state(false);
-	#key: string;
+	#key: string | null;
 	#fetch: () => Promise<T>;
 
-	constructor(key: string, fetch: () => Promise<T>, fresh = FRESH) {
+	constructor(key: string | null, fetch: () => Promise<T>, fresh = FRESH) {
 		this.#key = key;
 		this.#fetch = fetch;
-		const hit = store.get(key);
+		const hit = key === null ? undefined : store.get(key);
 		this.data = hit?.data as T | undefined;
 		if (hit && Date.now() - hit.at < fresh) return;
 		// Start outside the reactive computation that created the query.
@@ -62,7 +62,7 @@ export class Query<T> {
 		this.loading = true;
 		this.error = null;
 		try {
-			this.data = await request(this.#key, this.#fetch);
+			this.data = await (this.#key === null ? this.#fetch() : request(this.#key, this.#fetch));
 		} catch (e) {
 			this.error = errorMessage(e);
 		} finally {
@@ -73,13 +73,13 @@ export class Query<T> {
 	/** Local edit after a mutation; also updates the cached copy. */
 	set(data: T) {
 		this.data = data;
-		remember(this.#key, data);
+		if (this.#key !== null) remember(this.#key, data);
 	}
 }
 
-/** `fresh`: how long a cached answer is shown without asking again (30 s by default). */
+/** A null key keeps a read local to this screen. `fresh` defaults to 30 seconds. */
 export const query = <T>(
-	key: string,
+	key: string | null,
 	fetch: () => Promise<T>,
 	{ fresh }: { fresh?: number } = {}
 ) => new Query(key, fetch, fresh);
