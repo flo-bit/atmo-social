@@ -114,7 +114,7 @@
 		? 'translate-y-[62px]'
 		: ''} {top
 		? 'top-[calc(3.5rem+0.75rem+env(safe-area-inset-top))] right-3'
-		: 'bottom-[calc(62px+0.75rem+env(safe-area-inset-bottom))] left-3 sm:right-4 sm:bottom-4 sm:left-auto'}"
+		: 'bottom-[calc(62px+0.75rem+env(safe-area-inset-bottom))] left-3 sm:right-4 sm:bottom-21 sm:left-auto'}"
 >
 	<!-- The player is moved in here (`watching.svelte.ts`); its own controls are not shown. -->
 	<div

@@ -300,7 +300,7 @@ test('on a phone the channel fits the screen: the message box in view, no bottom
 	}
 });
 
-test('on a wide screen the channel is as before: chat beside the player, New post in the sidebar', async () => {
+test('on a wide screen the channel keeps chat beside the player without a floating button over it', async () => {
 	const { browser, page, errors } = await open();
 	try {
 		await page.goto(`${base}/profile/streamer.test/live`);
@@ -309,7 +309,14 @@ test('on a wide screen the channel is as before: chat beside the player, New pos
 		const player = await page.locator('[data-channel-player]').boundingBox();
 		assert.ok(chat.x >= player.x + player.width - 1, 'the chat is not beside the player');
 		assert.equal(Math.round(chat.height), 900 - 56);
-		assert.equal(await page.getByRole('button', { name: 'New post' }).count(), 1);
+		const compose = page.getByRole('button', { name: 'New post', exact: true });
+		assert.equal(await compose.count(), 0);
+		await page.goto(`${base}/live`);
+		await compose.waitFor();
+		const box = await compose.boundingBox();
+		const { width, height } = page.viewportSize();
+		assert.equal(width - box.x - box.width, 16);
+		assert.equal(height - box.y - box.height, 16);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser.close();

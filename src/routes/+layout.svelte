@@ -288,14 +288,7 @@
 				href: own,
 				active: onProfile
 			},
-			settings,
-			{
-				label: 'New post',
-				icon: SquarePen,
-				primary: true,
-				variant: 'primary',
-				onclick: () => compose()
-			}
+			settings
 		];
 	});
 	// The bottom bar holds the main destinations; the rest live in the drawer, opened with a
@@ -498,7 +491,9 @@
 			? ''
 			: 'border-x line max-sm:border-x-0'} {immersive || bare
 			? ''
-			: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
+			: session.signedIn && !watching
+				? 'max-sm:pb-[calc(146px+env(safe-area-inset-bottom))] sm:max-lg:pb-21'
+				: 'max-sm:pb-[calc(62px+env(safe-area-inset-bottom))]'}"
 	>
 		<ConnectionStatus />
 		{#if session.ready}
@@ -516,15 +511,12 @@
 	</main>
 </div>
 
-{#if small.current && session.signedIn && !watching && !bare && !composer.open}
+{#if session.signedIn && !watching && !bare && !composer.open}
 	<IconButton
 		label="New post"
 		variant="primary"
 		size="lg"
-		inert={chrome.hidden}
-		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full transition-transform duration-200 motion-reduce:transition-none {chrome.hidden
-			? 'translate-y-48'
-			: ''}"
+		class="fixed right-4 bottom-[calc(78px+env(safe-area-inset-bottom))] z-30 size-13 rounded-full sm:bottom-4"
 		onclick={() => compose()}
 	>
 		<Icon img={SquarePen} size={22} />

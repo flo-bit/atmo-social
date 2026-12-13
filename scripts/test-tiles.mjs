@@ -434,10 +434,10 @@ test('Saved is a tab of the reader’s own profile, and /saved leads there', asy
 				'Events',
 				'Blog',
 				'Video',
+				'Movies & TV',
 				'Mini-apps',
 				'Profile',
-				'Settings',
-				'New post'
+				'Settings'
 			]
 		);
 		// An old link: the reader's profile, on Saved, with its search, in the address too.
