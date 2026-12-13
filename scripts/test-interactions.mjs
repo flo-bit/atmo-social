@@ -2512,6 +2512,44 @@ test('your events: the next ones first, a cancelled one marked, and Past set apa
 	}
 });
 
+test('post reports use the reasons supported by Bluesky moderation', async () => {
+	const { browser, page, errors } = await open({ signedIn: true });
+	try {
+		const endpoint = 'https://fixture.invalid/xrpc/com.atproto.moderation.createReport';
+		await page.route(endpoint, (route) => route.fulfill({ json: { id: 1 } }));
+		const row = page.locator('[data-home-view] article', { hasText: 'Post post-2' }).first();
+		const dialog = page.getByRole('dialog');
+		for (const [label, code] of [
+			['Spam', 'reasonMisleadingSpam'],
+			['Harmful or illegal content', 'reasonRuleOther'],
+			['Other', 'reasonOther']
+		]) {
+			await row.getByRole('button', { name: 'More' }).click();
+			await page.getByRole('menuitem', { name: 'Report post' }).click();
+			await dialog.getByLabel('Reason').selectOption({ label });
+			await dialog.getByLabel('Details').fill('Example details');
+			const sent = page.waitForRequest(endpoint);
+			await dialog.getByRole('button', { name: 'Send report' }).click();
+			const request = await sent;
+			assert.equal(
+				request.headers()['atproto-proxy'],
+				'did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler'
+			);
+			assert.deepEqual(request.postDataJSON(), {
+				reasonType: `tools.ozone.report.defs#${code}`,
+				reason: 'Example details',
+				subject: { $type: 'com.atproto.repo.strongRef', uri: posts[2].uri, cid: posts[2].cid }
+			});
+			await dialog.getByText('Report sent.').waitFor();
+			await dialog.getByRole('button', { name: 'Done' }).click();
+			await dialog.waitFor({ state: 'detached' });
+		}
+		assert.deepEqual(errors, []);
+	} finally {
+		await browser.close();
+	}
+});
+
 test('a dialog opened from a menu takes the focus, and closing it lets the page scroll again', async () => {
 	const { browser, page, errors } = await open({ signedIn: true });
 	try {
