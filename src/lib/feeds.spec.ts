@@ -267,6 +267,28 @@ describe('companionSourcesFor and sourceKey', () => {
 	});
 });
 
+describe('Following pagination', () => {
+	it.each([{ cycle: ['a'] }, { cycle: ['a', 'b'] }])(
+		'stops when the timeline repeats a cursor: $cycle',
+		async ({ cycle }) => {
+			for (const cursor of cycle) mocks.get.mockResolvedValueOnce({ feed: [makePost(1)], cursor });
+			mocks.get.mockResolvedValueOnce({ feed: [makePost(2)], cursor: 'a' });
+			const list = feedPager({ type: 'following' });
+			for (let i = 0; i < cycle.length; i++) await list.more();
+			expect(list.done).toBe(false);
+			await list.more();
+			expect(list.done).toBe(true);
+			expect(list.items.at(-1)).toEqual({ kind: 'post', item: makePost(2) });
+			await list.more();
+			expect(mocks.get).toHaveBeenCalledTimes(cycle.length + 1);
+
+			mocks.get.mockResolvedValueOnce({ feed: [makePost(3)], cursor: 'a' });
+			await list.refresh();
+			expect(list.done).toBe(false);
+		}
+	);
+});
+
 describe('feedPager companion blending', () => {
 	it('blends one Atmosphere item in four rows on For You across pages', async () => {
 		mocks.get.mockImplementation(async (_nsid: string, params: { cursor?: string }) => {

@@ -42,6 +42,7 @@ export class Pager<T> {
 	/** The cursor came with a restored snapshot and may no longer be accepted. */
 	#restored = false;
 	#cursor: string | undefined;
+	#consumed = new Set<string>();
 	#generation = 0;
 	/** Showing a restored snapshot whose cursor is unknown, as older versions saved them. */
 	#stale = false;
@@ -80,7 +81,7 @@ export class Pager<T> {
 	#apply(page: Page<T>) {
 		this.items = page.items;
 		this.#cursor = page.cursor;
-		// An unchanged or missing cursor ends pagination.
+		this.#consumed.clear();
 		this.done = !page.cursor;
 		this.loaded = true;
 		this.pending = null;
@@ -118,8 +119,10 @@ export class Pager<T> {
 				});
 			}
 			this.items = [...this.items, ...items];
+			// Keep the last page, but never automatically request a successful page twice.
+			if (this.#cursor) this.#consumed.add(this.#cursor);
 			this.#cursor = page.cursor;
-			this.done = !page.cursor;
+			this.done = !page.cursor || this.#consumed.has(page.cursor);
 			this.#restored = false;
 		} catch (e) {
 			if (generation !== this.#generation) return;
