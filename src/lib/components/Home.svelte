@@ -156,6 +156,7 @@
 			align="start"
 			items={[
 				...tabs.map((t) => ({
+					key: t.value,
 					label: t.label,
 					icon:
 						t.source.type === 'following'

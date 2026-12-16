@@ -278,7 +278,8 @@ test('visited Home feeds retain their DOM and scroll, with a three-feed bound', 
 			const { feedMeta } = await load('/src/lib/state/feed-meta.svelte.ts');
 			const feeds = ['One', 'Two', 'Three'].map((name) => {
 				const value = `at://did:plc:author/app.bsky.feed.generator/${name.toLowerCase()}`;
-				feedMeta[value] = { name };
+				// Different pinned feeds can share a display name.
+				feedMeta[value] = { name: name === 'Three' ? 'Two' : name };
 				return { id: name, value, type: 'feed', pinned: true };
 			});
 			session.prefs = parsePrefs([
@@ -290,9 +291,9 @@ test('visited Home feeds retain their DOM and scroll, with a three-feed bound', 
 			window.homeRow = document.querySelector('[data-home-feed="following"] article');
 			scrollTo(0, 1400);
 		});
-		const choose = async (from, to) => {
+		const choose = async (from, to, index = 0) => {
 			await page.getByRole('button', { name: from, exact: true }).click();
-			await page.getByRole('menuitem', { name: to, exact: true }).click();
+			await page.getByRole('menuitem', { name: to, exact: true }).nth(index).click();
 			await page.getByRole('button', { name: to, exact: true }).waitFor();
 		};
 		await page.getByRole('button', { name: 'Following', exact: true }).waitFor();
@@ -313,7 +314,9 @@ test('visited Home feeds retain their DOM and scroll, with a three-feed bound', 
 		assert.ok(Math.abs(restoredFeedY - feedY) < 3, `feed scroll ${feedY} -> ${restoredFeedY}`);
 		await choose('Following', 'One');
 		await choose('One', 'Two');
-		await choose('Two', 'Three');
+		await page.locator('[data-home-feed$="/two"]').waitFor();
+		await choose('Two', 'Two', 1);
+		await page.locator('[data-home-feed$="/three"]').waitFor();
 		await page.waitForTimeout(100);
 		assert.equal(await page.locator('[data-home-feed]').count(), 3);
 		assert.equal(await page.locator('[data-home-feed="following"]').count(), 0);
