@@ -11,3 +11,7 @@ allowBuilds:
 # Kit 0.46.1 preserves avatar transparency. Remove after 2026-12-13 14:00 UTC.
 minimumReleaseAgeExclude:
   - '@atmo-dev/kit@0.46.1'
+# Miniflare pins ws exactly, at most 8.23.1; 8.23.4 fixes GHSA-8862-65x6-997w and
+# GHSA-25qv-j4h4-x525. Remove once Wrangler's Miniflare pins ws 8.23.4 or later.
+overrides:
+  'miniflare>ws': 8.23.4
